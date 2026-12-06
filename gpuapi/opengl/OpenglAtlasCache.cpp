@@ -131,7 +131,7 @@ bool gpuapi_texture_cache_section_begin(
     glScissor(rect.x, rect.y, rect.width, rect.height);
 
     // Clear area before drawing
-    f32 clear_color[] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const f32 clear_color[] = {0.0f, 0.0f, 0.0f, 0.0f};
     glClearNamedFramebufferfv(cache->fbo, GL_COLOR, 0, clear_color);
 
     glEnable(GL_BLEND);
@@ -144,7 +144,7 @@ bool gpuapi_texture_cache_section_begin(
 void gpuapi_texture_cache_begin(OpenglAtlasCache* const __restrict cache) NO_EXCEPT
 {
     glBindFramebuffer(GL_FRAMEBUFFER, cache->fbo);
-    f32 clear_color[] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const f32 clear_color[] = {0.0f, 0.0f, 0.0f, 0.0f};
     glClearNamedFramebufferfv(cache->fbo, GL_COLOR, 0, clear_color);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);

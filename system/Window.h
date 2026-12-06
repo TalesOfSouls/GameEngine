@@ -8,7 +8,11 @@
 #define COMS_SYSTEM_WINDOW_H
 
 #include "../stdlib/Stdlib.h"
-#include "../platform/win32/Window.h"
+#if _WIN32
+    #include "../platform/win32/Window.h"
+#elif __linux__
+    #include "../platform/linux/Window.h"
+#endif
 #include "Display.h"
 
 struct WindowState {

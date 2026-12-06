@@ -67,9 +67,12 @@ static void test_ui_table_row_values() {
     TEST_EQUALS(((uintptr_t) values) % alignof(int32), 0);
 
     // Zero initialized
+    int32 wrong = 0;
     for (int32 i = 0; i < table->row_capacity; ++i) {
-        TEST_EQUALS(values[i], 0);
+        wrong += values[i] != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The values don't overlap with the cells
     for (int32 i = 0; i < table->row_capacity; ++i) {
@@ -79,9 +82,12 @@ static void test_ui_table_row_values() {
     }
 
     ui_table_set_footer(&layout, table, titles);
+    wrong = 0;
     for (int32 i = 0; i < table->row_capacity; ++i) {
-        TEST_EQUALS(values[i], 100 + i);
+        wrong += values[i] != 100 + i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The values are kept if rows are hidden
     ui_table_set_row_count(&layout, table, 4);
@@ -355,21 +361,21 @@ static void test_input_key_names() {
     TEST_EQUALS(strcmp(shift.str, "Left Shift"), 0);
     TEST_EQUALS(shift.length, 10);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < (int32) ARRAY_COUNT(_input_keyboard_names); ++i) {
-        if (_input_keyboard_names[i].str) {
-            TEST_EQUALS(_input_keyboard_names[i].length, (int32) strlen(_input_keyboard_names[i].str));
-        } else {
-            TEST_EQUALS(_input_keyboard_names[i].length, 0);
-        }
+        wrong += _input_keyboard_names[i].length
+            != (_input_keyboard_names[i].str ? (int32) strlen(_input_keyboard_names[i].str) : 0);
     }
 
     for (int32 i = 1; i < (int32) ARRAY_COUNT(_input_mouse_names); ++i) {
-        TEST_EQUALS(_input_mouse_names[i].length, (int32) strlen(_input_mouse_names[i].str));
+        wrong += _input_mouse_names[i].length != (int32) strlen(_input_mouse_names[i].str);
     }
 
     for (int32 i = 0; i < (int32) CONTROLLER_BUTTON_SIZE; ++i) {
-        TEST_EQUALS(_input_controller_names[i].length, (int32) strlen(_input_controller_names[i].str));
+        wrong += _input_controller_names[i].length != (int32) strlen(_input_controller_names[i].str);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Unknown keys
     TEST_EQUALS(input_key_name_string(INPUT_KEYBOARD_PREFIX | 0x00).str, NULL);

@@ -9,22 +9,31 @@
 #include "../../network/packet/NetMessage.cpp"
 #include "../../network/NetConnection.cpp"
 #include "../../network/NetServer.cpp"
+#include "../../network/SocketConnection.h"
+#include "../../network/Server.h"
 
 /**
  * Network envelope tests
  *
  * Server and client run in memory, datagrams are passed by hand. That allows
  * simulating loss, duplicates, reordering and attacks deterministically.
+ * Datagrams the server/connection sends itself go through a loopback socket (NetTestWire).
  */
 
 #define NET_TEST_CAPACITY 8
 #define NET_TEST_RESEND 64
 
+// Sharded tables: 4 shards with 2 slots each
+#define NET_TEST_SHARDS 4
+
 struct NetTestServer {
     NetServer server;
     NetConnection connections[NET_TEST_CAPACITY];
+    uint32 active_slots[NET_TEST_CAPACITY];
+    int32 pending_buckets[net_server_bucket_count(NET_TEST_CAPACITY)];
     NetResendBuffer buffers[NET_TEST_RESEND];
     int32 next[NET_TEST_RESEND];
+    NetServerShard shards[NET_TEST_SHARDS];
 };
 
 struct NetTestClient {
@@ -34,19 +43,93 @@ struct NetTestClient {
     int32 next[NET_TEST_RESEND];
 };
 
-// Last datagram "sent" by the server
+// Loopback "wire": the datagrams the code under test sends are received through a real UDP socket
 struct NetTestWire {
+    // Unconnected socket (server side, sends to the address of a connection)
+    socketid send_sd;
+
+    // Connected to recv_sd (client side, net_connection_resend(..., NULL))
+    socketid client_sd;
+
+    // Receives the datagrams, its address is the address of the test client
+    socketid recv_sd;
+    sockaddr_in6 addr;
+
+    // Datagrams of the last net_test_wire_collect()
     byte data[8][NET_MAX_PACKET_SIZE];
     int32 size[8];
     int32 count;
 };
 
-static void net_test_wire_push(NetTestWire* wire, const byte* data, int32 size) {
-    if (wire->count < 8) {
-        memcpy(wire->data[wire->count], data, size);
-        wire->size[wire->count] = size;
-        ++wire->count;
+static bool net_test_wire_open(NetTestWire* wire) {
+    SocketConnection receiver = {};
+    if (!socket_server_udp_create(&receiver)) {
+        return false;
     }
+
+    // collect() reads until nothing arrives anymore
+    socket_receive_timeout_set(receiver.sd, 50);
+
+    sockaddr_in6 bound;
+    socklen_t bound_length = sizeof(bound);
+    getsockname(receiver.sd, (sockaddr *) &bound, &bound_length);
+
+    memset(&wire->addr, 0, sizeof(wire->addr));
+    wire->addr.sin6_family = AF_INET6;
+    wire->addr.sin6_port = bound.sin6_port;
+    wire->addr.sin6_addr = in6addr_loopback;
+    wire->recv_sd = receiver.sd;
+
+    SocketConnection sender = {};
+    if (!socket_server_udp_create(&sender)) {
+        return false;
+    }
+
+    wire->send_sd = sender.sd;
+    wire->client_sd = socket_udp_connect("::1", ntohs(bound.sin6_port));
+    wire->count = 0;
+
+    return wire->client_sd != SOCKET_INVALID;
+}
+
+// Receives the datagrams that were sent since the last call
+static int32 net_test_wire_collect(NetTestWire* wire) {
+    wire->count = 0;
+
+    while (wire->count < (int32) ARRAY_COUNT(wire->size)) {
+        sockaddr_in6 from;
+        socklen_t from_length = sizeof(from);
+
+        const int32 size = (int32) recvfrom(
+            wire->recv_sd, (char *) wire->data[wire->count], NET_MAX_PACKET_SIZE, 0,
+            (sockaddr *) &from, &from_length
+        );
+
+        if (size <= 0) {
+            break;
+        }
+
+        wire->size[wire->count++] = size;
+    }
+
+    return wire->count;
+}
+
+static void net_test_wire_close(NetTestWire* wire) {
+    socket_close(&wire->send_sd);
+    socket_close(&wire->client_sd);
+    socket_close(&wire->recv_sd);
+}
+
+struct NetTestClosed {
+    uint32 ids[4];
+    int32 count;
+};
+
+// NetCloseFn of the tests, data = NetTestClosed*
+static void net_test_on_close(void* data, uint32 connection_id) {
+    NetTestClosed* const closed = (NetTestClosed *) data;
+    closed->ids[closed->count++] = connection_id;
 }
 
 static sockaddr_in6 net_test_address(uint16 port) {
@@ -82,15 +165,26 @@ static void net_test_server_keys(NetSecurity* server_security, NetSecurity* clie
     }
 }
 
-static bool net_test_server_init(NetTestServer* s, const NetSecurity* security) {
+// shard_count 1 = a table with one worker (the shards always come from the caller)
+static bool net_test_server_init(NetTestServer* s, const NetSecurity* security, uint32 shard_count = 1) {
     NetServerMemory memory = {};
     memory.connections = s->connections;
     memory.capacity = NET_TEST_CAPACITY;
+    memory.active_slots = s->active_slots;
+    memory.pending_buckets = s->pending_buckets;
     memory.resend_buffers = s->buffers;
     memory.resend_next = s->next;
     memory.resend_count = NET_TEST_RESEND;
 
+    memory.shards = s->shards;
+    memory.shard_count = shard_count;
+
     return net_server_init(&s->server, &memory, security);
+}
+
+// Used connections of all shards
+static uint32 net_test_count(NetServer* server) {
+    return net_server_stats(server).connections;
 }
 
 static void net_test_client_init(NetTestClient* c) {
@@ -270,7 +364,10 @@ static void test_net_handshake() {
     static NetTestClient c;
     TEST_TRUE(net_test_server_init(&s, &server_security));
 
-    const sockaddr_in6 from = net_test_address(5000);
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    const sockaddr_in6 from = wire.addr;
     const uint64 now = 100 * SEC_MICRO;
 
     net_test_client_init(&c);
@@ -290,7 +387,7 @@ static void test_net_handshake() {
     TEST_EQUALS(net_server_receive(&s.server, packet, hello, &from, now, payload, &info, reply, &reply_size), NET_READ_NONE);
     TEST_GREATER_THAN(reply_size, 0);
     TEST_LESSER_THAN(reply_size, hello);
-    TEST_EQUALS(s.server.count, 0);
+    TEST_EQUALS(net_test_count(&s.server), 0);
 
     TEST_EQUALS(net_client_handshake_read(&c.conn, reply, reply_size, now), NET_HANDSHAKE_COOKIE_RECEIVED);
 
@@ -298,11 +395,11 @@ static void test_net_handshake() {
     const sockaddr_in6 other = net_test_address(5001);
     const int32 hello2 = net_client_write_hello(&c.conn, packet);
     net_server_receive(&s.server, packet, hello2, &other, now, payload, &info, reply, &reply_size);
-    TEST_EQUALS(s.server.count, 0);
+    TEST_EQUALS(net_test_count(&s.server), 0);
 
     // 2. HELLO with cookie -> WELCOME, smaller than the HELLO (no amplification)
     net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply, &reply_size);
-    TEST_EQUALS(s.server.count, 1);
+    TEST_EQUALS(net_test_count(&s.server), 1);
     TEST_GREATER_THAN(reply_size, 0);
     TEST_LESSER_THAN(reply_size, hello2);
 
@@ -310,7 +407,7 @@ static void test_net_handshake() {
     byte reply2[NET_MAX_PACKET_SIZE];
     int32 reply2_size;
     net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply2, &reply2_size);
-    TEST_EQUALS(s.server.count, 1);
+    TEST_EQUALS(net_test_count(&s.server), 1);
     TEST_EQUALS(reply2_size, reply_size);
     TEST_MEMORY_EQUALS(reply2, reply, reply_size);
 
@@ -335,12 +432,9 @@ static void test_net_handshake() {
     TEST_TRUE(info.connected);
 
     // 4. Response from the server
-    NetTestWire wire = {};
     const char ok[] = "ok";
-    TEST_TRUE(net_server_send(&s.server, info.connection_id, NET_CHANNEL_RELIABLE, ok, sizeof(ok), now,
-        [&](const sockaddr_in6*, const byte* d, int32 size) { net_test_wire_push(&wire, d, size); }
-    ));
-    TEST_EQUALS(wire.count, 1);
+    TEST_TRUE(net_server_send(&s.server, info.connection_id, NET_CHANNEL_RELIABLE, ok, sizeof(ok), now, wire.send_sd));
+    TEST_EQUALS(net_test_wire_collect(&wire), 1);
 
     uint8 channel;
     TEST_EQUALS(net_connection_read(&c.conn, &c.pool, wire.data[0], wire.size[0], now, payload, &channel), (int32) sizeof(ok));
@@ -394,6 +488,20 @@ static void test_net_handshake_wrong_keys() {
     net_test_client_init(&c);
     net_connection_init(&c.conn, false, 0);
     TEST_FALSE(net_client_handshake_begin(&c.conn, &none));
+
+    // The shards always come from the caller (also for a single shard)
+    TEST_FALSE(net_test_server_init(&s, &server_psk, 0));
+
+    NetServerMemory no_shards = {};
+    no_shards.connections = s.connections;
+    no_shards.capacity = NET_TEST_CAPACITY;
+    no_shards.active_slots = s.active_slots;
+    no_shards.pending_buckets = s.pending_buckets;
+    no_shards.resend_buffers = s.buffers;
+    no_shards.resend_next = s.next;
+    no_shards.resend_count = NET_TEST_RESEND;
+    no_shards.shard_count = 1;
+    TEST_FALSE(net_server_init(&s.server, &no_shards, &server_psk));
 }
 
 static void test_net_replay_and_spoofing() {
@@ -470,7 +578,10 @@ static void test_net_reliability() {
     static NetTestClient c;
     TEST_TRUE(net_test_server_init(&s, &server_security));
 
-    const sockaddr_in6 from = net_test_address(8000);
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    const sockaddr_in6 from = wire.addr;
     uint64 now = 50 * SEC_MICRO;
     const uint32 id = net_test_connect(&s, &c, &client_security, &from, now);
     TEST_NOT_EQUALS(id, 0);
@@ -483,11 +594,14 @@ static void test_net_reliability() {
     int32 reply_size;
 
     // 5 reliable messages, #1 and #3 get lost
+    int32 wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         const byte value = (byte) i;
         sizes[i] = net_connection_write(&c.conn, &c.pool, packets[i], NET_CHANNEL_RELIABLE, &value, 1, now);
-        TEST_GREATER_THAN(sizes[i], 0);
+        wrong += sizes[i] <= 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(c.conn.resend_used, 5);
 
@@ -509,27 +623,24 @@ static void test_net_reliability() {
     TEST_EQUALS(delivered[2], 4);
 
     // Ack from the server frees #0, #2 and #4
-    NetTestWire wire = {};
-    auto capture = [&](const sockaddr_in6*, const byte* d, int32 size) { net_test_wire_push(&wire, d, size); };
-    net_server_flush_ack(&s.server, id, now, capture);
-    TEST_EQUALS(wire.count, 1);
+    net_server_flush_ack(&s.server, id, now, wire.send_sd);
+    TEST_EQUALS(net_test_wire_collect(&wire), 1);
 
     uint8 channel;
     net_connection_read(&c.conn, &c.pool, wire.data[0], wire.size[0], now, payload, &channel);
     TEST_EQUALS(c.conn.resend_used, 2);
 
     // Nothing is re-sent before the timeout
-    NetTestWire resend = {};
-    auto capture_resend = [&](const byte* d, int32 size) { net_test_wire_push(&resend, d, size); };
-    TEST_EQUALS(net_connection_resend(&c.conn, &c.pool, now + 10 * MILLI_MICRO, capture_resend), 0);
+    TEST_EQUALS(net_connection_resend(&c.conn, &c.pool, now + 10 * MILLI_MICRO, wire.client_sd, NULL), 0);
+    TEST_EQUALS(net_test_wire_collect(&wire), 0);
 
     // After the timeout the 2 unacked packets are re-sent (identical bytes)
     now += 2 * SEC_MICRO;
-    TEST_EQUALS(net_connection_resend(&c.conn, &c.pool, now, capture_resend), 2);
-    TEST_EQUALS(resend.count, 2);
+    TEST_EQUALS(net_connection_resend(&c.conn, &c.pool, now, wire.client_sd, NULL), 2);
+    TEST_EQUALS(net_test_wire_collect(&wire), 2);
 
-    for (int32 i = 0; i < resend.count; ++i) {
-        const int32 r = net_server_receive(&s.server, resend.data[i], resend.size[i], &from, now, payload, &info, reply, &reply_size);
+    for (int32 i = 0; i < wire.count; ++i) {
+        const int32 r = net_server_receive(&s.server, wire.data[i], wire.size[i], &from, now, payload, &info, reply, &reply_size);
         if (r > 0) {
             delivered[delivered_count++] = payload[0];
         }
@@ -540,42 +651,46 @@ static void test_net_reliability() {
     TEST_EQUALS(delivered[3], 1);
     TEST_EQUALS(delivered[4], 3);
 
-    wire.count = 0;
-    net_server_flush_ack(&s.server, id, now, capture);
-    TEST_EQUALS(wire.count, 1);
+    net_server_flush_ack(&s.server, id, now, wire.send_sd);
+    TEST_EQUALS(net_test_wire_collect(&wire), 1);
     net_connection_read(&c.conn, &c.pool, wire.data[0], wire.size[0], now, payload, &channel);
     TEST_EQUALS(c.conn.resend_used, 0);
     TEST_EQUALS(c.pool.used, 0);
 
     // Duplicates of delivered packets are never delivered twice
+    wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
-        TEST_EQUALS(net_server_receive(&s.server, packets[i], sizes[i], &from, now, payload, &info, reply, &reply_size), NET_READ_NONE);
+        wrong += net_server_receive(&s.server, packets[i], sizes[i], &from, now, payload, &info, reply, &reply_size) != NET_READ_NONE;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Unreliable packets are not kept for re-sends
     const byte value = 9;
     TEST_GREATER_THAN(net_connection_write(&c.conn, &c.pool, packets[0], NET_CHANNEL_UNRELIABLE, &value, 1, now), 0);
     TEST_EQUALS(c.conn.resend_used, 0);
 
-    // Back pressure: max. NET_RESEND_SLOTS reliable packets in flight
+    // Back pressure: max. ARRAY_COUNT(resend) reliable packets in flight
     int32 written = 0;
-    for (int32 i = 0; i < NET_RESEND_SLOTS + 5; ++i) {
+    for (uint32 i = 0; i < ARRAY_COUNT(c.conn.resend) + 5; ++i) {
         if (net_connection_write(&c.conn, &c.pool, packets[0], NET_CHANNEL_RELIABLE, &value, 1, now) > 0) {
             ++written;
         }
     }
 
-    TEST_EQUALS(written, NET_RESEND_SLOTS);
+    TEST_EQUALS(written, (int32) ARRAY_COUNT(c.conn.resend));
 
     // A packet that is never acknowledged kills the connection
     int32 result = 0;
     for (int32 i = 0; i < NET_RESEND_MAX_ATTEMPTS + 2 && result >= 0; ++i) {
         now += 10 * SEC_MICRO;
-        resend.count = 0;
-        result = net_connection_resend(&c.conn, &c.pool, now, capture_resend);
+        result = net_connection_resend(&c.conn, &c.pool, now, wire.client_sd, NULL);
+        net_test_wire_collect(&wire);
     }
 
     TEST_EQUALS(result, -1);
+
+    net_test_wire_close(&wire);
 }
 
 static void test_net_server_timeouts() {
@@ -587,26 +702,26 @@ static void test_net_server_timeouts() {
     static NetTestClient c;
     TEST_TRUE(net_test_server_init(&s, &server_security));
 
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
     const sockaddr_in6 from = net_test_address(9000);
     uint64 now = SEC_MICRO;
 
     // Pending connection (no data after the WELCOME) times out quickly
     const uint32 pending = net_test_connect(&s, &c, &client_security, &from, now);
     TEST_NOT_EQUALS(pending, 0);
-    TEST_EQUALS(s.server.count, 1);
+    TEST_EQUALS(net_test_count(&s.server), 1);
 
-    uint32 closed[4];
-    int32 closed_count = 0;
-    auto send_none = [](const sockaddr_in6*, const byte*, int32) {};
-    auto on_close = [&](uint32 id) { closed[closed_count++] = id; };
+    NetTestClosed closed = {};
 
-    net_server_update(&s.server, now + SEC_MICRO, send_none, on_close);
-    TEST_EQUALS(closed_count, 0);
+    net_server_update(&s.server, now + SEC_MICRO, wire.send_sd, net_test_on_close, &closed);
+    TEST_EQUALS(closed.count, 0);
 
-    net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, send_none, on_close);
-    TEST_EQUALS(closed_count, 1);
-    TEST_EQUALS(closed[0], pending);
-    TEST_EQUALS(s.server.count, 0);
+    net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed);
+    TEST_EQUALS(closed.count, 1);
+    TEST_EQUALS(closed.ids[0], pending);
+    TEST_EQUALS(net_test_count(&s.server), 0);
 
     // The slot is reused with a new id, the old id is not valid anymore
     now = 100 * SEC_MICRO;
@@ -630,19 +745,19 @@ static void test_net_server_timeouts() {
     const int32 size = net_connection_write(&c2.conn, &c2.pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
     TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, now, payload, &info, reply, &reply_size), 1);
 
-    closed_count = 0;
-    net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, send_none, on_close);
-    TEST_EQUALS(closed_count, 0);
+    closed.count = 0;
+    net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed);
+    TEST_EQUALS(closed.count, 0);
 
-    net_server_update(&s.server, now + NET_IDLE_TIMEOUT_US + 1, send_none, on_close);
-    TEST_EQUALS(closed_count, 1);
+    net_server_update(&s.server, now + NET_IDLE_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed);
+    TEST_EQUALS(closed.count, 1);
 
     // Disconnect from the client removes the connection
     now = 300 * SEC_MICRO;
     static NetTestClient c3;
     const uint32 third = net_test_connect(&s, &c3, &client_security, &from, now);
     TEST_NOT_EQUALS(third, 0);
-    TEST_EQUALS(s.server.count, 1);
+    TEST_EQUALS(net_test_count(&s.server), 1);
 
     const int32 bye = net_connection_write_disconnect(&c3.conn, &c3.pool, packet, now);
     TEST_GREATER_THAN(bye, 0);
@@ -651,7 +766,7 @@ static void test_net_server_timeouts() {
     TEST_EQUALS(c3.pool.used, 0);
     TEST_EQUALS(net_server_receive(&s.server, packet, bye, &from, now, payload, &info, reply, &reply_size), NET_READ_DISCONNECT);
     TEST_EQUALS(info.connection_id, third);
-    TEST_EQUALS(s.server.count, 0);
+    TEST_EQUALS(net_test_count(&s.server), 0);
 
     // Table full -> no WELCOME
     static NetTestClient many[NET_TEST_CAPACITY + 1];
@@ -664,6 +779,157 @@ static void test_net_server_timeouts() {
     }
 
     TEST_EQUALS(connected, NET_TEST_CAPACITY);
+}
+
+/**
+ * The indexes of the connection table (active_slots, pending_buckets) describe exactly the used/pending slots
+ */
+static bool net_test_server_indexes_valid(const NetServer* server) {
+    for (uint32 s = 0; s < server->shard_count; ++s) {
+        const NetServerShard* const shard = &server->shards[s];
+
+        uint32 used = 0;
+        uint32 pending = 0;
+
+        for (uint32 i = shard->first_slot; i < shard->first_slot + shard->capacity; ++i) {
+            const NetConnection* const conn = &server->connections[i];
+            if (conn->state == NET_STATE_CLOSED) {
+                if (conn->pending_indexed) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            ++used;
+
+            // The connection id belongs to the shard of its slot
+            if (net_server_shard_index(server, conn->connection_id) != s) {
+                return false;
+            }
+
+            if (conn->active_index >= shard->count || shard->active_slots[conn->active_index] != i) {
+                return false;
+            }
+
+            if (conn->state == NET_STATE_PENDING) {
+                ++pending;
+
+                if (!conn->pending_indexed) {
+                    return false;
+                }
+            } else if (conn->pending_indexed) {
+                return false;
+            }
+        }
+
+        uint32 indexed = 0;
+        for (uint32 bucket = 0; bucket <= shard->pending_mask; ++bucket) {
+            int32 previous = -1;
+            for (int32 slot = shard->pending_buckets[bucket]; slot >= 0; slot = server->connections[slot].pending_next) {
+                // A pending connection is indexed in the shard that owns its slot
+                if (server->connections[slot].pending_prev != previous
+                    || (uint32) slot - shard->first_slot >= shard->capacity
+                ) {
+                    return false;
+                }
+
+                previous = slot;
+                ++indexed;
+            }
+        }
+
+        if (used != shard->count || indexed != pending) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void test_net_server_indexes() {
+    NetSecurity server_security;
+    NetSecurity client_security;
+    net_test_server_keys(&server_security, &client_security, false);
+
+    static NetTestServer s;
+    TEST_TRUE(net_test_server_init(&s, &server_security));
+
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    const uint64 now = 50 * SEC_MICRO;
+
+    // A full table of pending connections (WELCOME sent, no data yet)
+    static NetTestClient clients[NET_TEST_CAPACITY];
+    uint32 ids[NET_TEST_CAPACITY];
+    sockaddr_in6 addresses[NET_TEST_CAPACITY];
+
+    int32 wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        addresses[i] = net_test_address((uint16) (20000 + i));
+        ids[i] = net_test_connect(&s, &clients[i], &client_security, &addresses[i], now);
+        wrong += ids[i] == 0;
+    }
+
+    TEST_EQUALS(wrong, 0);
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    byte packet[NET_MAX_PACKET_SIZE];
+    byte reply[NET_MAX_PACKET_SIZE];
+    byte payload[NET_MAX_PAYLOAD_SIZE];
+    NetReceiveInfo info;
+    int32 reply_size;
+
+    // Every second client sends data -> connected, out of the pending index
+    wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; i += 2) {
+        const byte value = (byte) i;
+        const int32 size = net_connection_write(&clients[i].conn, &clients[i].pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
+        wrong += net_server_receive(&s.server, packet, size, &addresses[i], now, payload, &info, reply, &reply_size) != 1
+            || !info.connected;
+    }
+
+    TEST_EQUALS(wrong, 0);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    // A connection in the middle of the list disconnects, the last one takes its place
+    const int32 bye = net_connection_write_disconnect(&clients[2].conn, &clients[2].pool, packet, now);
+    TEST_EQUALS(net_server_receive(&s.server, packet, bye, &addresses[2], now, payload, &info, reply, &reply_size), NET_READ_DISCONNECT);
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY - 1);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    sockaddr_in6 addr;
+    wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        wrong += net_server_address(&s.server, ids[i], &addr) != (i != 2);
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    // The update only visits the used slots: the pending ones time out, the connected ones stay
+    NetTestClosed closed = {};
+    net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed);
+    TEST_EQUALS(closed.count, NET_TEST_CAPACITY / 2);
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY / 2 - 1);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    wrong = 0;
+    for (uint32 bucket = 0; bucket <= s.server.shards[0].pending_mask; ++bucket) {
+        wrong += s.server.shards[0].pending_buckets[bucket] != -1;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    // Freed slots are reused, the indexes stay consistent
+    static NetTestClient again;
+    const sockaddr_in6 again_addr = net_test_address(21000);
+    TEST_NOT_EQUALS(net_test_connect(&s, &again, &client_security, &again_addr, now + NET_PENDING_TIMEOUT_US + 2), 0);
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY / 2);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    net_test_wire_close(&wire);
 }
 
 static void test_net_header_packing() {
@@ -718,6 +984,47 @@ static void test_net_sequence_expand() {
     TEST_EQUALS(net_sequence_expand(0xFFFF, 1), 0xFFFF);
 }
 
+static void test_net_server_disconnect() {
+    NetSecurity server_security;
+    NetSecurity client_security;
+    net_test_server_keys(&server_security, &client_security, false);
+
+    static NetTestServer s;
+    TEST_TRUE(net_test_server_init(&s, &server_security));
+
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    const uint64 now = 70 * SEC_MICRO;
+
+    // The address of the connection is the receiving socket of the wire
+    static NetTestClient c;
+    const uint32 id = net_test_connect(&s, &c, &client_security, &wire.addr, now);
+    TEST_NOT_EQUALS(id, 0);
+    TEST_EQUALS(net_test_count(&s.server), 1);
+
+    // Kick: the connection is removed right away, the peer gets one disconnect packet
+    TEST_TRUE(net_server_disconnect(&s.server, id, now, wire.send_sd));
+    TEST_EQUALS(net_test_count(&s.server), 0);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_FALSE(net_server_disconnect(&s.server, id, now, wire.send_sd));
+
+    TEST_EQUALS(net_test_wire_collect(&wire), 1);
+
+    byte payload[NET_MAX_PAYLOAD_SIZE];
+    uint8 channel;
+    TEST_EQUALS(net_connection_read(&c.conn, &c.pool, wire.data[0], wire.size[0], now, payload, &channel), NET_READ_DISCONNECT);
+
+    // The slot is free again, a new connection gets a new id
+    static NetTestClient again;
+    const uint32 new_id = net_test_connect(&s, &again, &client_security, &wire.addr, now);
+    TEST_NOT_EQUALS(new_id, 0);
+    TEST_NOT_EQUALS(new_id, id);
+    TEST_EQUALS(net_test_count(&s.server), 1);
+
+    net_test_wire_close(&wire);
+}
+
 static void test_net_sequence_wrap() {
     NetSecurity server_security;
     NetSecurity client_security;
@@ -727,7 +1034,10 @@ static void test_net_sequence_wrap() {
     static NetTestClient c;
     TEST_TRUE(net_test_server_init(&s, &server_security));
 
-    const sockaddr_in6 from = net_test_address(11000);
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    const sockaddr_in6 from = wire.addr;
     const uint32 id = net_test_connect(&s, &c, &client_security, &from, 1000);
     TEST_NOT_EQUALS(id, 0);
 
@@ -739,9 +1049,6 @@ static void test_net_sequence_wrap() {
     byte payload[NET_MAX_PAYLOAD_SIZE];
     NetReceiveInfo info;
     int32 reply_size;
-
-    NetTestWire wire = {};
-    auto capture = [&](const sockaddr_in6*, const byte* d, int32 size) { net_test_wire_push(&wire, d, size); };
 
     int32 delivered = 0;
     for (int32 i = 0; i < 40; ++i) {
@@ -755,8 +1062,8 @@ static void test_net_sequence_wrap() {
         }
 
         // The ack of the server (low 16 bits) frees the reliable packet on the client
-        wire.count = 0;
-        net_server_flush_ack(&s.server, id, 1000, capture);
+        net_server_flush_ack(&s.server, id, 1000, wire.send_sd);
+        net_test_wire_collect(&wire);
 
         uint8 channel;
         if (wire.count) {
@@ -773,6 +1080,370 @@ static void test_net_sequence_wrap() {
     TEST_TRUE(net_server_address(&s.server, id, &addr));
 }
 
+/**
+ * Sharded table: every shard owns its slots, a full shard passes new connections on, every function works with the
+ * connections of every shard, the update of a shard only checks that shard
+ */
+static void test_net_server_shards() {
+    NetSecurity server_security;
+    NetSecurity client_security;
+    net_test_server_keys(&server_security, &client_security, false);
+
+    static NetTestServer s;
+    TEST_TRUE(net_test_server_init(&s, &server_security, NET_TEST_SHARDS));
+    TEST_EQUALS(s.server.shard_count, NET_TEST_SHARDS);
+    TEST_EQUALS(s.server.shard_capacity, NET_TEST_CAPACITY / NET_TEST_SHARDS);
+
+    // Not enough memory for the shards
+    static NetTestServer invalid;
+    TEST_FALSE(net_test_server_init(&invalid, &server_security, NET_TEST_CAPACITY + 1));
+
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    const uint64 now = 40 * SEC_MICRO;
+
+    byte packet[NET_MAX_PACKET_SIZE];
+    byte reply[NET_MAX_PACKET_SIZE];
+    byte payload[NET_MAX_PAYLOAD_SIZE];
+    NetReceiveInfo info;
+    int32 reply_size;
+
+    // A repeated HELLO finds its pending connection (the shard follows from the client key, not from the worker)
+    {
+        static NetTestClient c;
+        net_test_client_init(&c);
+        net_connection_init(&c.conn, false, now);
+        TEST_TRUE(net_client_handshake_begin(&c.conn, &client_security));
+
+        const sockaddr_in6 from = net_test_address(31000);
+
+        const int32 hello = net_client_write_hello(&c.conn, packet);
+        net_server_receive(&s.server, packet, hello, &from, now, payload, &info, reply, &reply_size);
+        TEST_EQUALS(net_client_handshake_read(&c.conn, reply, reply_size, now), NET_HANDSHAKE_COOKIE_RECEIVED);
+
+        const int32 hello2 = net_client_write_hello(&c.conn, packet);
+        net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply, &reply_size);
+        TEST_EQUALS(net_test_count(&s.server), 1);
+
+        byte reply2[NET_MAX_PACKET_SIZE];
+        int32 reply2_size;
+        net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply2, &reply2_size);
+        TEST_EQUALS(net_test_count(&s.server), 1);
+        TEST_EQUALS(reply2_size, reply_size);
+        TEST_MEMORY_EQUALS(reply2, reply, reply_size);
+
+        TEST_EQUALS(net_client_handshake_read(&c.conn, reply, reply_size, now), NET_HANDSHAKE_CONNECTED);
+        TEST_TRUE(net_server_disconnect(&s.server, c.conn.connection_id, now, wire.send_sd));
+        TEST_EQUALS(net_test_count(&s.server), 0);
+        net_test_wire_collect(&wire);
+    }
+
+    // Every slot of every shard: the hash picks the shard, full shards pass the HELLO on
+    static NetTestClient clients[NET_TEST_CAPACITY + 1];
+    uint32 ids[NET_TEST_CAPACITY];
+    sockaddr_in6 addresses[NET_TEST_CAPACITY + 1];
+
+    int32 wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        addresses[i] = net_test_address((uint16) (32000 + i));
+        ids[i] = net_test_connect(&s, &clients[i], &client_security, &addresses[i], now);
+        wrong += ids[i] == 0;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    // The whole table is full
+    addresses[NET_TEST_CAPACITY] = net_test_address(32999);
+    TEST_EQUALS(net_test_connect(&s, &clients[NET_TEST_CAPACITY], &client_security, &addresses[NET_TEST_CAPACITY], now), 0);
+
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY);
+
+    wrong = 0;
+    for (uint32 i = 0; i < NET_TEST_SHARDS; ++i) {
+        wrong += s.server.shards[i].count != NET_TEST_CAPACITY / NET_TEST_SHARDS;
+    }
+
+    TEST_EQUALS(wrong, 0);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    // The data of every client reaches its connection, independent of the shard
+    wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        const byte value = (byte) (i + 1);
+        const int32 size = net_connection_write(&clients[i].conn, &clients[i].pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
+        wrong += net_server_receive(&s.server, packet, size, &addresses[i], now, payload, &info, reply, &reply_size) != 1
+            || info.connection_id != ids[i]
+            || payload[0] != value
+            || !info.connected;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    // Any thread sends to every connection (e.g. a broadcast), the reliable packets use the pool of the shard
+    wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        const byte value = (byte) i;
+        wrong += !net_server_send(&s.server, ids[i], NET_CHANNEL_RELIABLE, &value, 1, now, wire.send_sd);
+    }
+
+    TEST_EQUALS(wrong, 0);
+    TEST_EQUALS(net_server_stats(&s.server).resend_used, NET_TEST_CAPACITY);
+
+    wrong = 0;
+    for (uint32 i = 0; i < NET_TEST_SHARDS; ++i) {
+        wrong += s.server.shards[i].pool.used != NET_TEST_CAPACITY / NET_TEST_SHARDS;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    net_test_wire_collect(&wire);
+
+    // The update of shard 1 only closes the connections of shard 1
+    NetTestClosed closed = {};
+    TEST_EQUALS(net_server_update_shard(&s.server, 1, now + NET_IDLE_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed), NET_TEST_CAPACITY / NET_TEST_SHARDS);
+    TEST_EQUALS(closed.count, NET_TEST_CAPACITY / NET_TEST_SHARDS);
+
+    wrong = 0;
+    for (int32 i = 0; i < closed.count; ++i) {
+        wrong += net_server_shard_index(&s.server, closed.ids[i]) != 1;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    TEST_EQUALS(s.server.shards[1].count, 0);
+    TEST_EQUALS(s.server.shards[1].pool.used, 0);
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY - NET_TEST_CAPACITY / NET_TEST_SHARDS);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    // An invalid shard does nothing
+    TEST_EQUALS(net_server_update_shard(&s.server, NET_TEST_SHARDS, now + NET_IDLE_TIMEOUT_US + 1, wire.send_sd, NULL, NULL), 0);
+
+    // A closed id isn't valid anymore, the others still are
+    sockaddr_in6 addr;
+    wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        const bool in_shard_1 = net_server_shard_index(&s.server, ids[i]) == 1;
+        wrong += net_server_address(&s.server, ids[i], &addr) != !in_shard_1;
+
+        if (in_shard_1) {
+            const byte value = 0;
+            wrong += net_server_send(&s.server, ids[i], NET_CHANNEL_RELIABLE, &value, 1, now, wire.send_sd);
+        }
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    // Only shard 1 has free slots: the new connections end up there
+    static NetTestClient again[NET_TEST_CAPACITY / NET_TEST_SHARDS];
+    wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY / NET_TEST_SHARDS; ++i) {
+        const sockaddr_in6 again_addr = net_test_address((uint16) (33000 + i));
+        const uint32 id = net_test_connect(&s, &again[i], &client_security, &again_addr, now);
+        wrong += id == 0 || net_server_shard_index(&s.server, id) != 1;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    // 1 (repeated HELLO) + the table + shard 1 again
+    TEST_EQUALS(net_server_stats(&s.server).handshakes, 1 + NET_TEST_CAPACITY + NET_TEST_CAPACITY / NET_TEST_SHARDS);
+
+    // The update of all shards closes everything
+    closed.count = 0;
+    TEST_EQUALS(net_server_update(&s.server, now + 10 * NET_IDLE_TIMEOUT_US, wire.send_sd, NULL, NULL), NET_TEST_CAPACITY);
+    TEST_EQUALS(net_test_count(&s.server), 0);
+    TEST_EQUALS(net_server_stats(&s.server).resend_used, 0);
+    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+
+    net_test_wire_close(&wire);
+}
+
+/**
+ * Classic BPF interpreter for the instructions of net_server_steering_program() (same semantics as the kernel:
+ * a load outside of the datagram ends the program with 0)
+ *
+ * @param bool* valid False if the program uses an unknown instruction or doesn't end with a return
+ */
+static uint32 net_test_bpf_run(const NetBpfInstruction* program, uint16 length, const byte* data, uint32 size, bool* valid) {
+    *valid = true;
+    uint32 a = 0;
+
+    for (uint32 pc = 0; pc < length; ++pc) {
+        const NetBpfInstruction* const ins = &program[pc];
+
+        switch (ins->code) {
+            case NET_BPF_LD_W_LEN: {
+                a = size;
+            } break;
+            case NET_BPF_LD_B_ABS: {
+                if (ins->value >= size) {
+                    return 0;
+                }
+
+                a = data[ins->value];
+            } break;
+            case NET_BPF_LD_W_ABS: {
+                if (ins->value + 4 > size) {
+                    return 0;
+                }
+
+                a = ((uint32) data[ins->value] << 24) | ((uint32) data[ins->value + 1] << 16)
+                    | ((uint32) data[ins->value + 2] << 8) | (uint32) data[ins->value + 3];
+            } break;
+            case NET_BPF_ALU_RSH_K: {
+                a >>= ins->value;
+            } break;
+            case NET_BPF_ALU_AND_K: {
+                a &= ins->value;
+            } break;
+            case NET_BPF_ALU_DIV_K: {
+                if (!ins->value) {
+                    *valid = false;
+
+                    return 0;
+                }
+
+                a /= ins->value;
+            } break;
+            case NET_BPF_JMP_JGE_K: {
+                pc += a >= ins->value ? ins->jump_if_true : ins->jump_if_false;
+            } break;
+            case NET_BPF_JMP_JSET_K: {
+                pc += (a & ins->value) ? ins->jump_if_true : ins->jump_if_false;
+            } break;
+            case NET_BPF_RET_K: {
+                return ins->value;
+            }
+            case NET_BPF_RET_A: {
+                return a;
+            }
+            default: {
+                *valid = false;
+
+                return 0;
+            }
+        }
+    }
+
+    // A program must end with a return
+    *valid = false;
+
+    return 0;
+}
+
+/**
+ * The kernel steering program sends every datagram of a connection to the socket of its shard
+ */
+static void test_net_server_steering() {
+    // Same layout as struct sock_filter
+    TEST_EQUALS(sizeof(NetBpfInstruction), 8);
+
+    NetSecurity server_security;
+    NetSecurity client_security;
+    net_test_server_keys(&server_security, &client_security, false);
+
+    static NetTestServer s;
+    TEST_TRUE(net_test_server_init(&s, &server_security, NET_TEST_SHARDS));
+
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    NetBpfInstruction program[NET_STEERING_PROGRAM_LENGTH];
+    const uint16 length = net_server_steering_program(&s.server, program);
+    TEST_GREATER_THAN(length, 0);
+    TEST_LESSER_THAN(length, NET_STEERING_PROGRAM_LENGTH + 1);
+
+    const uint64 now = 60 * SEC_MICRO;
+    bool valid;
+
+    byte packet[NET_MAX_PACKET_SIZE];
+
+    // Data, reliable data and the disconnect of connections of every shard
+    static NetTestClient clients[NET_TEST_CAPACITY];
+    int32 wrong = 0;
+    for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
+        const sockaddr_in6 from = net_test_address((uint16) (34000 + i));
+        const uint32 id = net_test_connect(&s, &clients[i], &client_security, &from, now);
+        if (!id) {
+            ++wrong;
+            continue;
+        }
+
+        const uint32 shard = net_server_shard_index(&s.server, id);
+
+        const byte value = (byte) i;
+        int32 size = net_connection_write(&clients[i].conn, &clients[i].pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
+        wrong += net_test_bpf_run(program, length, packet, (uint32) size, &valid) != shard || !valid;
+
+        size = net_connection_write(&clients[i].conn, &clients[i].pool, packet, NET_CHANNEL_RELIABLE, &value, 1, now);
+        wrong += net_test_bpf_run(program, length, packet, (uint32) size, &valid) != shard || !valid;
+
+        size = net_connection_write_disconnect(&clients[i].conn, &clients[i].pool, packet, now);
+        wrong += net_test_bpf_run(program, length, packet, (uint32) size, &valid) != shard || !valid;
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    // HELLO -> no shard (the kernel hashes the address, the server picks the shard from the client key)
+    static NetTestClient h;
+    net_test_client_init(&h);
+    net_connection_init(&h.conn, false, now);
+    TEST_TRUE(net_client_handshake_begin(&h.conn, &client_security));
+    const int32 hello = net_client_write_hello(&h.conn, packet);
+    TEST_EQUALS(net_test_bpf_run(program, length, packet, (uint32) hello, &valid), NET_STEERING_NO_SHARD);
+    TEST_TRUE(valid);
+
+    // Shorter than a header -> no shard
+    TEST_EQUALS(net_test_bpf_run(program, length, packet, NET_HEADER_SIZE - 1, &valid), NET_STEERING_NO_SHARD);
+    TEST_EQUALS(net_test_bpf_run(program, length, packet, 0, &valid), NET_STEERING_NO_SHARD);
+    TEST_TRUE(valid);
+
+    // A large table with a capacity that isn't a multiple of the shards: every slot and generation bit pattern
+    NetServer large = {};
+    large.shard_count = 3;
+    large.shard_capacity = 262144 / 3;
+
+    NetBpfInstruction large_program[NET_STEERING_PROGRAM_LENGTH];
+    const uint16 large_length = net_server_steering_program(&large, large_program);
+
+    const uint32 slots[] = {
+        0, 1, large.shard_capacity - 1, large.shard_capacity, 2 * large.shard_capacity - 1, 2 * large.shard_capacity,
+        3 * large.shard_capacity - 1, 3 * large.shard_capacity, 262143, NET_SERVER_MAX_CONNECTIONS - 1, 0x5A5A5
+    };
+    const uint32 generations[] = {1, 0x555, 0xAAA, 0xFFF};
+
+    wrong = 0;
+    for (int32 g = 0; g < (int32) ARRAY_COUNT(generations); ++g) {
+        for (int32 i = 0; i < (int32) ARRAY_COUNT(slots); ++i) {
+            NetHeader header = {};
+            header.protocol_version = NET_PROTOCOL_VERSION;
+            header.flags = NET_FLAG_ENCRYPTED | NET_FLAG_COMPRESSED | NET_FLAG_ACK_ONLY;
+            header.channel = NET_CHANNEL_RELIABLE;
+            header.payload_size = NET_MAX_PAYLOAD_SIZE;
+            header.connection_id = (generations[g] << NET_SERVER_SLOT_BITS) | slots[i];
+            header.sequence = 0xFFFF;
+            header.ack = 0xFFFF;
+            header.ack_bits = 0xFFFFFFFF;
+
+            byte header_packet[NET_HEADER_SIZE + NET_TAG_SIZE];
+            wrong += net_header_write(header_packet, &header) != NET_HEADER_SIZE;
+            memset(header_packet + NET_HEADER_SIZE, 0xFF, NET_TAG_SIZE);
+
+            // An index >= the sockets of the group (slots of the unused rest) makes the kernel fall back to the hash
+            wrong += net_test_bpf_run(large_program, large_length, header_packet, sizeof(header_packet), &valid)
+                    != slots[i] / large.shard_capacity
+                || !valid;
+        }
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    net_test_wire_close(&wire);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -781,7 +1452,9 @@ static void test_net_sequence_wrap() {
 #endif
 
 int main() {
-    TEST_INIT(256);
+    TEST_INIT(768);
+
+    socket_init();
 
     TEST_RUN(test_net_header_packing);
     TEST_RUN(test_net_sequence_expand);
@@ -793,7 +1466,13 @@ int main() {
     TEST_RUN(test_net_replay_and_spoofing);
     TEST_RUN(test_net_reliability);
     TEST_RUN(test_net_server_timeouts);
+    TEST_RUN(test_net_server_indexes);
+    TEST_RUN(test_net_server_disconnect);
     TEST_RUN(test_net_sequence_wrap);
+    TEST_RUN(test_net_server_shards);
+    TEST_RUN(test_net_server_steering);
+
+    socket_cleanup();
 
     TEST_FINALIZE();
 

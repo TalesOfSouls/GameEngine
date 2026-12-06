@@ -37,13 +37,9 @@ int32 hex_char_to_int(char c) NO_EXCEPT
 {
     if (c >= '0' && c <= '9') {
         return c - '0';
-    }
-
-    if (c >= 'a' && c <= 'f') {
+    } else if (c >= 'a' && c <= 'f') {
         return c - 'a' + 10;
-    }
-
-    if (c >= 'A' && c <= 'F') {
+    } else if (c >= 'A' && c <= 'F') {
         return c - 'A' + 10;
     }
 
@@ -75,33 +71,61 @@ bool hex_is_valid(const char* const __restrict src, size_t length) NO_EXCEPT
 }
 
 /**
+ * Encode one byte as 2 lowercase hex characters (no null terminator, e.g. for streaming output)
+ *
+ * @param byte value Byte
+ * @param C*   dst   Destination (char or wchar_t), 2 characters
+ */
+template <typename C>
+CONSTEXPR FORCE_INLINE
+void hex_encode_byte(byte value, C* const dst) NO_EXCEPT
+{
+    dst[0] = (C) HEX_CHARS_LOWER[(value >> 4) & 0x0F];
+    dst[1] = (C) HEX_CHARS_LOWER[value & 0x0F];
+}
+
+/**
+ * Encode one byte as 2 uppercase hex characters (no null terminator, e.g. for streaming output)
+ *
+ * @param byte value Byte
+ * @param C*   dst   Destination (char or wchar_t), 2 characters
+ */
+template <typename C>
+CONSTEXPR FORCE_INLINE
+void hex_encode_byte_upper(byte value, C* const dst) NO_EXCEPT
+{
+    dst[0] = (C) HEX_CHARS_UPPER[(value >> 4) & 0x0F];
+    dst[1] = (C) HEX_CHARS_UPPER[value & 0x0F];
+}
+
+/**
  * Encode binary data as lowercase hex string
  *
- * The destination buffer must be at least 2 * length + 1 bytes large
- * (the last byte is the null terminator).
+ * The destination buffer must be at least 2 * length + 1 characters large
+ * (the last character is the null terminator).
  *
  * @param const byte* src    Binary data
  * @param size_t      length Amount of bytes to encode
- * @param char*       dst    Destination buffer
+ * @param C*          dst    Destination buffer (char or wchar_t)
  *
  * @return int32 Amount of characters written (excluding the null terminator)
  */
+template <typename C>
 CONSTEXPR inline
 int32 hex_encode(
     const byte* const __restrict src,
     size_t length,
-    char* const __restrict dst
+    C* const __restrict dst
 ) NO_EXCEPT
 {
     ASSERT_TRUE(src);
     ASSERT_TRUE(dst);
 
     for (size_t i = 0; i < length; ++i) {
-        dst[i * 2] = HEX_CHARS_LOWER[(src[i] >> 4) & 0x0F];
-        dst[i * 2 + 1] = HEX_CHARS_LOWER[src[i] & 0x0F];
+        hex_encode_byte(src[i], dst + i * 2);
     }
 
-    dst[length * 2] = '\0';
+    dst[length * 2] = (C) 0;
 
     return (int32) (length * 2);
 }
@@ -109,28 +133,31 @@ int32 hex_encode(
 /**
  * Encode binary data as uppercase hex string
  *
+ * The destination buffer must be at least 2 * length + 1 characters large
+ * (the last character is the null terminator).
+ *
  * @param const byte* src    Binary data
  * @param size_t      length Amount of bytes to encode
- * @param char*       dst    Destination buffer
+ * @param C*          dst    Destination buffer (char or wchar_t)
  *
  * @return int32 Amount of characters written (excluding the null terminator)
  */
+template <typename C>
 CONSTEXPR inline
 int32 hex_encode_upper(
     const byte* const __restrict src,
     size_t length,
-    char* const __restrict dst
+    C* const __restrict dst
 ) NO_EXCEPT
 {
     ASSERT_TRUE(src);
     ASSERT_TRUE(dst);
 
     for (size_t i = 0; i < length; ++i) {
-        dst[i * 2] = HEX_CHARS_UPPER[(src[i] >> 4) & 0x0F];
-        dst[i * 2 + 1] = HEX_CHARS_UPPER[src[i] & 0x0F];
+        hex_encode_byte_upper(src[i], dst + i * 2);
     }
 
-    dst[length * 2] = '\0';
+    dst[length * 2] = (C) 0;
 
     return (int32) (length * 2);
 }
@@ -173,6 +200,134 @@ int32 hex_decode(
     }
 
     return (int32) (length / 2);
+}
+
+/**
+ * Integer as uppercase hex string without leading zeros (e.g. 0x0F -> "F")
+ *
+ * @param T     number  Integer
+ * @param char* str     Output, 9 or 17 chars depending on the integer size
+ *
+ * @return int32 Length of the string
+ */
+template <typename T>
+inline CONSTEXPR
+int32 int_to_hex(T number, char* str) NO_EXCEPT
+{
+    int32 i = -1;
+    uint64 n = (uint64) number;
+
+    do {
+        str[++i] = HEX_CHARS_UPPER[n & 0xF];
+        n >>= 4;
+    } while (n > 0);
+
+    str[++i] = '\0';
+
+    for (int32 j = 0, k = i - 1; j < k; ++j, --k) {
+        const char temp = str[j];
+        str[j] = str[k];
+        str[k] = temp;
+    }
+
+    return i;
+}
+
+/**
+ * Compile time version of int_to_hex()
+ *
+ * @param T number Integer
+ *
+ * @return constexpr_str<N> Hex string
+ */
+template <unsigned N, typename T>
+CONSTEVAL constexpr_str<N> int_to_hex(T number)
+{
+    constexpr_str<N> result{};
+    uint64 n = (uint64) number;
+
+    int32 i = -1;
+
+    do {
+        result.data[++i] = HEX_CHARS_UPPER[n & 0xF];
+        n >>= 4;
+    } while (n > 0);
+
+    result.data[++i] = '\0';
+
+    for (int32 j = 0, k = i - 1; j < k; ++j, --k) {
+        const char temp = result.data[j];
+        result.data[j] = result.data[k];
+        result.data[k] = temp;
+    }
+
+    return result;
+}
+
+#define CONSTINIT_INT_TO_HEX(name, value, length)                       \
+    static CONSTEXPR auto name##_obj = int_to_hex<(length)>((value));   \
+    CONSTEXPR const char* name = name##_obj.data;
+
+/**
+ * Parses a hex number, stops at the first character that isn't a hex character
+ *
+ * @param const char* hex Hex string (upper or lower case)
+ *
+ * @return int64 Value, 0 if the string doesn't start with a hex character
+ */
+inline CONSTEXPR
+int64 hex_to_int(const char* hex) NO_EXCEPT
+{
+    int64 result = 0;
+
+    for (int32 value = hex_char_to_int(*hex); value >= 0; value = hex_char_to_int(*++hex)) {
+        result = (result << 4) | value;
+    }
+
+    return result;
+}
+
+/**
+ * Checks if a string is a hex color ("#" followed by hex characters, e.g. "#FF8000FF")
+ *
+ * @param const char* str String
+ *
+ * @return bool True if it is a hex color
+ */
+inline CONSTEXPR
+bool hex_is_color(const char* str) NO_EXCEPT
+{
+    if (str[0] != '#') {
+        return false;
+    }
+
+    for (++str; *str; ++str) {
+        if (hex_char_to_int(*str) < 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Parses a hex color (RRGGBBAA, the "#" is optional)
+ *
+ * @param v4_f32*     rgba Output color (0.0 - 1.0)
+ * @param const char* hex  Hex color
+ */
+inline
+void hex_to_rgba(v4_f32* const __restrict rgba, const char* __restrict hex) NO_EXCEPT
+{
+    if (*hex == '#') {
+        ++hex;
+    }
+
+    const uint32 value = (uint32) hex_to_int(hex);
+    rgba->r = (f32) ((value >> 24) & 0xFF) / 255.0f;
+    rgba->g = (f32) ((value >> 16) & 0xFF) / 255.0f;
+    rgba->b = (f32) ((value >> 8) & 0xFF) / 255.0f;
+    rgba->a = (f32) (value & 0xFF) / 255.0f;
 }
 
 #endif

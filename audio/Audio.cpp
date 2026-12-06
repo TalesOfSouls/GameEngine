@@ -34,12 +34,7 @@ void audio_from_file(
 CONSTEXPR FORCE_INLINE
 int32 audio_data_size(const Audio* const audio) NO_EXCEPT
 {
-    return (int32) (audio->size
-        + sizeof(audio->sample_rate)
-        + sizeof(audio->channels)
-        // + sizeof(audio->bloc_size) bit fiddling
-        + sizeof(audio->size)
-    );
+    return (int32) (audio->size + AUDIO_HEADER_SIZE);
 }
 
 inline

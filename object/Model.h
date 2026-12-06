@@ -8,6 +8,7 @@
 #define COMS_OBJECT_MODEL_H
 
 #include "../stdlib/Stdlib.h"
+#include "../hash/GeneralHash.h"
 #include "../animation/AnimationEaseType.h"
 
 // Model file: models + material, animation, hitbox and particle libraries
@@ -547,15 +548,11 @@ struct ModelFile {
 // Hash
 /////////////////////////////////////////////////////////////
 
-// FNV-1a 32 bit. 0 is reserved for "no name"
+// FNV-1a 32 bit (hash_fnv1a_32()), 0 is reserved for "no name" -> mapped to 1
 CONSTEXPR FORCE_INLINE
 uint32 model_hash(const char* str, int32 length) NO_EXCEPT
 {
-    uint32 hash = 2166136261u;
-    for (int32 i = 0; i < length; ++i) {
-        hash ^= (byte) str[i];
-        hash *= 16777619u;
-    }
+    const uint32 hash = hash_fnv1a_32(str, length);
 
     return hash ? hash : 1;
 }
@@ -563,12 +560,9 @@ uint32 model_hash(const char* str, int32 length) NO_EXCEPT
 CONSTEXPR FORCE_INLINE
 uint32 model_hash(const char* str) NO_EXCEPT
 {
-    int32 length = 0;
-    while (str[length] != '\0') {
-        ++length;
-    }
+    const uint32 hash = hash_fnv1a_32(str);
 
-    return model_hash(str, length);
+    return hash ? hash : 1;
 }
 
 /////////////////////////////////////////////////////////////

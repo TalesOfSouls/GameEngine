@@ -36,7 +36,7 @@ inline f32_4 load_f32_4(const f32* mem)
 inline f32_4 init_f32_4(const f32* mem)
 {
     f32_4 simd;
-    simd.s = _mm_set_ps(mem[0], mem[1], mem[2], mem[3]);
+    simd.s = _mm_setr_ps(mem[0], mem[1], mem[2], mem[3]);
 
     return simd;
 }
@@ -62,7 +62,7 @@ inline f32_4 init_value_f32_4(f32 value)
 inline f32_4 init_values_f32_4(f32 a, f32 b, f32 c, f32 d)
 {
     f32_4 simd;
-    simd.s = _mm_set_ps(a, b, c, d);
+    simd.s = _mm_setr_ps(a, b, c, d);
 
     return simd;
 }
@@ -312,30 +312,22 @@ inline f32_4 clamp(f32_4 min_value, f32_4 a, f32_4 max_value)
 
 inline int32 which_true(f32_4 a)
 {
-    int32 which_true = _mm_movemask_ps(a.s);
-
-    return which_true;
+    return _mm_movemask_ps(a.s);
 }
 
 inline bool any_true(f32_4 a)
 {
-    bool is_any_true = _mm_movemask_ps(a.s) > 0;
-
-    return is_any_true;
+    return _mm_movemask_ps(a.s) > 0;
 }
 
 inline bool all_true(f32_4 a)
 {
-    bool is_true = _mm_movemask_ps(a.s) == 15;
-
-    return is_true;
+    return _mm_movemask_ps(a.s) == 15;
 }
 
 inline bool all_false(f32_4 a)
 {
-    bool is_false = _mm_movemask_ps(a.s) == 0;
-
-    return is_false;
+    return _mm_movemask_ps(a.s) == 0;
 }
 
 inline

@@ -11,12 +11,18 @@
 #include "Audio.h"
 #include "AudioSetting.h"
 #include "AudioWrapper.h"
-#include "../utils/Utils.h"
 #include "../memory/ChunkMemoryT.cpp"
-#include "../math/matrix/Matrix.h"
 #include "../thread/Atomic.h"
+#include "../asset/Asset.h"
 #include "AudioMixer.h"
 #include "AudioWrapper.cpp"
+
+// Plain integer atomics (Audio::size grows during the chunked loading of an asset)
+#if _WIN32
+    #include "../platform/win32/threading/Atomic.h"
+#elif __linux__
+    #include "../platform/linux/threading/Atomic.h"
+#endif
 
 bool audio_mixer_is_active(AudioMixer* const mixer) NO_EXCEPT
 {
@@ -27,13 +33,23 @@ bool audio_mixer_is_active(AudioMixer* const mixer) NO_EXCEPT
         return true;
     }
 
+    // We don't retry the load every update (the fallback APIs were already tried)
+    if (mixer->state_old == AUDIO_MIXER_STATE_FAILED) {
+        return false;
+    }
+
     if (mixer_state != mixer->state_old) {
         if (mixer->state_old == AUDIO_MIXER_STATE_UNINITIALIZED) {
-            audio_load(
-                mixer->platform_window,
-                &mixer->settings,
-                &mixer->api_setting
-            );
+            if (!audio_load(
+                    mixer->platform_window,
+                    &mixer->settings,
+                    &mixer->api_setting
+                )
+            ) {
+                mixer->state_old = AUDIO_MIXER_STATE_FAILED;
+
+                return false;
+            }
 
             mixer->state_old = AUDIO_MIXER_STATE_INACTIVE;
         }
@@ -50,43 +66,154 @@ bool audio_mixer_is_active(AudioMixer* const mixer) NO_EXCEPT
     return mixer_state == AUDIO_MIXER_STATE_ACTIVE;
 }
 
-void audio_mixer_play(AudioMixer* const mixer, int32 id, Audio* const audio, const AudioInstance* const settings = NULL) NO_EXCEPT
+/**
+ * Releases an instance slot (only the thread that mixes)
+ *
+ * @param AudioMixer*       mixer       Mixer
+ * @param AudioInstance*    instance    Instance
+ * @param int32             index       Slot of the instance
+ *
+ * @return void
+ */
+static FORCE_INLINE
+void audio_mixer_instance_free(AudioMixer* const mixer, AudioInstance* const instance, int32 index) NO_EXCEPT
+{
+    atomic_set_release(&instance->id, 0);
+    atomic_set_release(&instance->state, (int32) AUDIO_INSTANCE_STATE_NONE);
+    chunk_free_elements(&mixer->audio_instances, index);
+}
+
+/**
+ * Reserves an empty instance slot
+ *
+ * @param AudioMixer*   mixer   Mixer
+ *
+ * @return AudioInstance* NULL if all slots are used
+ */
+static inline
+AudioInstance* audio_mixer_instance_reserve(AudioMixer* const mixer) NO_EXCEPT
 {
     const int32 index = chunk_reserve_one(&mixer->audio_instances);
     if (index < 0) {
-        return;
+        return NULL;
     }
 
-    AudioInstance* instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, index);
+    AudioInstance* const instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, index);
 
     // The chunk element may still contain data from a previously removed instance
     memset(instance, 0, sizeof(AudioInstance));
 
-    instance->id = id;
-    instance->audio_size = audio->size;
+    return instance;
+}
+
+/**
+ * Sets the audio of an instance (the instance plays from the beginning)
+ *
+ * @param AudioInstance*    instance    Instance
+ * @param const Audio*      audio       Audio
+ * @param uint32            total_size  Decoded size of the whole sound (> audio->size while the audio is still loading)
+ *
+ * @return void
+ */
+static FORCE_INLINE
+void audio_instance_audio_set(AudioInstance* const instance, const Audio* const audio, uint32 total_size) NO_EXCEPT
+{
+    instance->audio_size = total_size;
     instance->audio_data = audio->data;
+    instance->audio = audio;
     instance->channels = audio->channels;
+    instance->sample_index = 0;
+    instance->sample_fraction = 0.0f;
+}
+
+/**
+ * Plays an audio
+ *
+ * @param AudioMixer*           mixer       Mixer
+ * @param int32                 id          Instance id (0 = empty slot)
+ * @param const Audio*          audio       Audio
+ * @param uint32                total_size  Decoded size of the whole sound: audio->size for an audio that is completely
+ *                                          in memory, Asset::data_size - AUDIO_HEADER_SIZE for an archive asset
+ *                                          (> audio->size while the asset is still loading in chunks)
+ * @param const AudioInstance*  settings    Effect + volume (NULL = none, full volume)
+ *
+ * @return void
+ */
+void audio_mixer_play(
+    AudioMixer* const mixer, int32 id, const Audio* const audio, uint32 total_size,
+    const AudioInstance* const settings = NULL
+) NO_EXCEPT
+{
+    // The mixer doesn't resample -> the audio must have the output sample rate
+    ASSERT_TRUE(!mixer->settings.sample_rate || audio->sample_rate == mixer->settings.sample_rate);
+
+    AudioInstance* const instance = audio_mixer_instance_reserve(mixer);
+    if (!instance) {
+        return;
+    }
+
+    audio_instance_audio_set(instance, audio, total_size);
     instance->volume = 1.0f;
 
     if (settings) {
-        memcpy(&instance->origin, &settings->origin, sizeof(AudioLocationSetting));
         instance->effect = settings->effect;
         instance->volume = settings->volume;
     }
+
+    // Published last: other threads only see complete instances
+    atomic_set_release(&instance->id, id);
+    atomic_set_release(&instance->state, (int32) AUDIO_INSTANCE_STATE_PLAYING);
 }
 
 void audio_mixer_play(AudioMixer* const mixer, const AudioInstance* const settings) NO_EXCEPT
 {
-    const int32 index = chunk_reserve_one(&mixer->audio_instances);
-    if (index < 0) {
+    AudioInstance* const instance = audio_mixer_instance_reserve(mixer);
+    if (!instance) {
         return;
     }
 
-    AudioInstance* instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, index);
     memcpy(instance, settings, sizeof(AudioInstance));
+    instance->id = 0;
+    instance->state = AUDIO_INSTANCE_STATE_NONE;
+    memset(&instance->load, 0, sizeof(instance->load));
+
+    atomic_set_release(&instance->id, settings->id);
+    atomic_set_release(&instance->state, (int32) AUDIO_INSTANCE_STATE_PLAYING);
 }
 
-void audio_mixer_play_unique(AudioMixer* mixer, int32 id, Audio* audio, const AudioInstance* settings = NULL) NO_EXCEPT
+/**
+ * Adds an instance that waits for its asset (state LOADING), the mixer starts it once the asset is playable
+ *
+ * The caller starts the load into instance->load (asset_audio_load_start()). If the load can't be started
+ * (request state stays ASSET_AUDIO_LOAD_NONE) the next audio_mixer_mix() releases the instance again.
+ *
+ * @param AudioMixer*           mixer       Mixer
+ * @param int32                 id          Instance id (0 = empty slot)
+ * @param const AudioInstance*  settings    Effect + volume (NULL = none, full volume)
+ *
+ * @return AudioInstance* NULL if all slots are used
+ */
+AudioInstance* audio_mixer_play_loading(AudioMixer* const mixer, int32 id, const AudioInstance* const settings = NULL) NO_EXCEPT
+{
+    AudioInstance* const instance = audio_mixer_instance_reserve(mixer);
+    if (!instance) {
+        return NULL;
+    }
+
+    instance->volume = 1.0f;
+    if (settings) {
+        instance->effect = settings->effect;
+        instance->volume = settings->volume;
+    }
+
+    atomic_set_release(&instance->id, id);
+    atomic_set_release(&instance->state, (int32) AUDIO_INSTANCE_STATE_LOADING);
+
+    return instance;
+}
+
+// @param total_size Decoded size of the whole sound (see audio_mixer_play())
+void audio_mixer_play_unique(AudioMixer* mixer, int32 id, const Audio* audio, uint32 total_size, const AudioInstance* settings = NULL) NO_EXCEPT
 {
     for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
         // @performance We are not really utilizing chunk memory.
@@ -98,7 +225,7 @@ void audio_mixer_play_unique(AudioMixer* mixer, int32 id, Audio* audio, const Au
         }
     }
 
-    audio_mixer_play(mixer, id, audio, settings);
+    audio_mixer_play(mixer, id, audio, total_size, settings);
 }
 
 void audio_mixer_play_unique(AudioMixer* mixer, const AudioInstance* settings) NO_EXCEPT
@@ -116,17 +243,151 @@ void audio_mixer_play_unique(AudioMixer* mixer, const AudioInstance* settings) N
     audio_mixer_play(mixer, settings);
 }
 
-void audio_mixer_remove(AudioMixer* mixer, int32 id) NO_EXCEPT
+/**
+ * Frames of an audio instance (1 frame = 1 sample per channel)
+ *
+ * @param const AudioInstance* sound Audio instance
+ *
+ * @return uint32
+ */
+static FORCE_INLINE
+uint32 audio_instance_frame_count(const AudioInstance* const sound) NO_EXCEPT
 {
-    for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
-        AudioInstance* instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
-        if (instance->id == id) {
-            instance->id = 0;
-            chunk_free_elements(&mixer->audio_instances, i);
+    return sound->channels > 0
+        ? sound->audio_size / (uint32) (sizeof(int16) * sound->channels)
+        : 0;
+}
 
-            // No return, since we want to remove all instances
+/**
+ * Frames of an audio instance that are loaded (<= audio_instance_frame_count())
+ * Only smaller during the chunked loading of an asset (Audio::size grows)
+ *
+ * @param const AudioInstance* sound Audio instance
+ *
+ * @return uint32
+ */
+static FORCE_INLINE
+uint32 audio_instance_loaded_frame_count(const AudioInstance* const sound) NO_EXCEPT
+{
+    if (sound->channels <= 0) {
+        return 0;
+    }
+
+    // The loader writes the samples before the size (release) -> every sample below the size is valid
+    const uint32 loaded = sound->audio
+        ? oms_min(atomic_get_acquire(&sound->audio->size), sound->audio_size)
+        : sound->audio_size;
+
+    return loaded / (uint32) (sizeof(int16) * sound->channels);
+}
+
+/**
+ * First instance of the mixer with the id
+ *
+ * @param AudioMixer*   mixer   Mixer
+ * @param int32         id      Instance id (0 = empty slot)
+ *
+ * @return AudioInstance* NULL if no instance has the id
+ */
+AudioInstance* audio_mixer_get(AudioMixer* const mixer, int32 id) NO_EXCEPT
+{
+    ASSERT_TRUE(id);
+
+    for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
+        AudioInstance* const instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
+        if (instance->id == id) {
+            return instance;
         }
     }
+
+    return NULL;
+}
+
+/**
+ * Removes all instances with the id
+ *
+ * An instance whose asset is still loaded by a worker keeps its slot (the job writes into the instance)
+ * until the load ended, it is released by audio_mixer_mix()
+ *
+ * @param AudioMixer*   mixer   Mixer
+ * @param int32         id      Instance id
+ *
+ * @return void
+ */
+void audio_mixer_remove(AudioMixer* mixer, int32 id) NO_EXCEPT
+{
+    ASSERT_TRUE(id);
+
+    for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
+        AudioInstance* instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
+        if (instance->id != id) {
+            continue;
+        }
+
+        if (atomic_get_acquire(&instance->load.state) == ASSET_AUDIO_LOAD_RUNNING) {
+            atomic_set_release(&instance->id, 0);
+        } else {
+            audio_mixer_instance_free(mixer, instance, i);
+        }
+    }
+}
+
+/**
+ * State of the first instance with the id (may be called by any thread)
+ *
+ * @param const AudioMixer* mixer   Mixer
+ * @param int32             id      Instance id
+ *
+ * @return AudioInstanceState AUDIO_INSTANCE_STATE_NONE if no instance has the id (e.g. a sound that ended)
+ */
+AudioInstanceState audio_mixer_instance_state(const AudioMixer* const mixer, int32 id) NO_EXCEPT
+{
+    ASSERT_TRUE(id);
+
+    for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
+        const AudioInstance* const instance = (const AudioInstance *) chunk_element_get(
+            (ChunkMemoryT<AudioInstance> *) &mixer->audio_instances, i
+        );
+
+        if (atomic_get_acquire(&instance->id) == id) {
+            return (AudioInstanceState) atomic_get_acquire(&instance->state);
+        }
+    }
+
+    return AUDIO_INSTANCE_STATE_NONE;
+}
+
+/**
+ * Starts a loading instance once its asset is playable, releases it if the load failed or it was removed
+ *
+ * @param AudioMixer*       mixer       Mixer
+ * @param AudioInstance*    instance    Instance (state LOADING)
+ * @param int32             index       Slot of the instance
+ *
+ * @return void
+ */
+static inline
+void audio_mixer_instance_load_update(AudioMixer* const mixer, AudioInstance* const instance, int32 index) NO_EXCEPT
+{
+    const uint32 load_state = atomic_get_acquire(&instance->load.state);
+    if (load_state == ASSET_AUDIO_LOAD_RUNNING) {
+        return;
+    }
+
+    const Asset* const asset = instance->load.asset;
+    if (load_state != ASSET_AUDIO_LOAD_READY || instance->id == 0 || !asset) {
+        audio_mixer_instance_free(mixer, instance, index);
+
+        return;
+    }
+
+    const Audio* const audio = (const Audio *) asset->self;
+
+    // The mixer doesn't resample -> the audio must have the output sample rate
+    ASSERT_TRUE(!mixer->settings.sample_rate || audio->sample_rate == mixer->settings.sample_rate);
+
+    audio_instance_audio_set(instance, audio, (uint32) asset->data_size - (uint32) AUDIO_HEADER_SIZE);
+    atomic_set_release(&instance->state, (int32) AUDIO_INSTANCE_STATE_PLAYING);
 }
 
 /**
@@ -145,19 +406,20 @@ int32 audio_mixer_audio_update(AudioMixer* const mixer, const Audio* const audio
     int32 count = 0;
     for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
         AudioInstance* const instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
-        if (instance->id == 0 || instance->audio_data != audio->data) {
+        if (instance->id == 0
+            || instance->state != AUDIO_INSTANCE_STATE_PLAYING
+            || instance->audio_data != audio->data
+        ) {
             continue;
         }
 
+        // A reloaded asset is completely decoded
         instance->audio_size = audio->size;
         instance->channels = audio->channels;
 
-        const uint32 sample_count = mixer->settings.sample_size
-            ? audio->size / mixer->settings.sample_size
-            : 0;
-
-        if (instance->sample_index >= sample_count) {
+        if (instance->sample_index >= audio_instance_frame_count(instance)) {
             instance->sample_index = 0;
+            instance->sample_fraction = 0.0f;
         }
 
         ++count;
@@ -166,414 +428,628 @@ int32 audio_mixer_audio_update(AudioMixer* const mixer, const Audio* const audio
     return count;
 }
 
-CONSTEXPR int32 apply_speed(int16* buffer, int32 buffer_size, f32 speed) NO_EXCEPT
+// Effect parameters
+// Times in seconds, frequencies in Hz, gains linear
+#define AUDIO_EFFECT_ECHO_DELAY 0.25f
+#define AUDIO_EFFECT_ECHO_FEEDBACK 0.45f
+#define AUDIO_EFFECT_ECHO_TAPS 3
+#define AUDIO_EFFECT_CAVE_DELAY 0.12f
+#define AUDIO_EFFECT_CAVE_FEEDBACK 0.5f
+#define AUDIO_EFFECT_CAVE_TAPS 4
+#define AUDIO_EFFECT_LOWPASS_CUTOFF 500.0f
+#define AUDIO_EFFECT_UNDERWATER_CUTOFF 350.0f
+#define AUDIO_EFFECT_HIGHPASS_CUTOFF 2000.0f
+#define AUDIO_EFFECT_FLANGER_RATE 0.25f
+#define AUDIO_EFFECT_FLANGER_MIN 0.001f
+#define AUDIO_EFFECT_FLANGER_DEPTH 0.004f
+#define AUDIO_EFFECT_CHORUS_RATE 0.8f
+#define AUDIO_EFFECT_CHORUS_DELAY 0.025f
+#define AUDIO_EFFECT_CHORUS_DEPTH 0.006f
+#define AUDIO_EFFECT_FM_RATE 5.0f
+#define AUDIO_EFFECT_FM_DEPTH 0.0015f
+#define AUDIO_EFFECT_UNDERWATER_RATE 0.7f
+#define AUDIO_EFFECT_UNDERWATER_DEPTH 0.002f
+#define AUDIO_EFFECT_TREMOLO_RATE 5.0f
+#define AUDIO_EFFECT_TREMOLO_DEPTH 0.8f
+#define AUDIO_EFFECT_DISTORTION_GAIN 8.0f
+#define AUDIO_EFFECT_PITCH_FACTOR 1.25f
+#define AUDIO_EFFECT_PITCH_WINDOW 0.05f
+#define AUDIO_EFFECT_GRANULAR_LENGTH 0.08f
+#define AUDIO_EFFECT_GRANULAR_SPACING 0.1f
+#define AUDIO_EFFECT_GRANULAR_GAIN 0.6f
+#define AUDIO_EFFECT_PANNING_RATE 0.25f
+#define AUDIO_EFFECT_EASE_DURATION 3.0f
+#define AUDIO_EFFECT_SPEED_FACTOR 1.5
+
+// Early reflections of the reverb (cave = twice as long), every second tap is mirrored (stereo width)
+static const f32 AUDIO_EFFECT_REVERB_TIMES[] = { 0.023f, 0.031f, 0.041f, 0.053f, 0.067f, 0.079f };
+static const f32 AUDIO_EFFECT_REVERB_GAINS[] = { 0.35f, 0.30f, 0.26f, 0.22f, 0.18f, 0.15f };
+
+static_assert(AUDIO_CHANNELS == 2, "The mixer output is interleaved stereo");
+
+// Everything the effects of one instance need while mixing
+struct AudioEffectContext {
+    const AudioInstance* sound;
+
+    // Frames of the sound
+    uint32 count;
+
+    // Loaded frames of the sound (< count while the asset is still loading)
+    uint32 loaded;
+
+    uint64 effect;
+    bool repeat;
+    f32 rate;
+};
+
+/**
+ * Low frequency oscillator
+ *
+ * @param f64 seconds   Time
+ * @param f32 frequency Frequency [Hz]
+ *
+ * @return f32 -1.0 - 1.0
+ */
+static FORCE_INLINE
+f32 audio_lfo(f64 seconds, f32 frequency) NO_EXCEPT
 {
-    if (speed == 1.0f) {
-        return 0;
+    f64 cycles = seconds * frequency;
+    cycles -= (f64) (int64) cycles;
+    if (cycles < 0.0) {
+        cycles += 1.0;
     }
 
-    // Has to be multiple of 2 to ensure stereo is implemented correctly
-    const int new_size = ALIGN_UP((int) (buffer_size / speed), 2);
+    // sin_approx only works on [-pi; pi]
+    return sin_approx((f32) cycles * OMS_TWO_PI_F32 - OMS_PI_F32);
+}
 
-    // Speed up
-    if (speed > 1.0f) {
-        for (int i = 0; i < new_size; ++i) {
-            // @bug What if 2 consecutive values fall onto the same int index for stereo. This would break it.
-            // The problem is, even by doing this as stereo calculation we would still have the same issue just not on the current value but the next loop
-            const int src_index = (int) (i * speed);
-            buffer[i] = buffer[src_index];
+/**
+ * Reads one frame of the sound
+ * Outside of the sound = silence, a repeated sound wraps around
+ *
+ * @param const AudioEffectContext* ctx   Effect context
+ * @param int64                     frame Frame index
+ * @param f32*                      left  Left sample
+ * @param f32*                      right Right sample
+ *
+ * @return void
+ */
+static FORCE_INLINE
+void audio_frame_read(const AudioEffectContext* const ctx, int64 frame, f32* const left, f32* const right) NO_EXCEPT
+{
+    // One check for the common case (inside the loaded part), frame < 0 is a large unsigned value
+    if ((uint64) frame >= ctx->loaded) {
+        // Not loaded yet or outside of a sound that isn't repeated
+        if ((frame >= 0 && frame < ctx->count) || !ctx->repeat || !ctx->count) {
+            *left = 0.0f;
+            *right = 0.0f;
+
+            return;
         }
 
-        // A speed up reduces the sample_index -> we reduce the data in the buffer
-        return new_size - buffer_size;
-    }
+        frame %= (int64) ctx->count;
+        if (frame < 0) {
+            frame += ctx->count;
+        }
 
-    // Slow down
-    for (int i = buffer_size - 1; i > 0; --i) {
-        int src_index = (int) (i * speed);
-        buffer[i] = buffer[src_index];
-    }
+        if (frame >= ctx->loaded) {
+            *left = 0.0f;
+            *right = 0.0f;
 
-    return 0;
-}
-
-// @performance Whenever we handle left and right the same we could half the buffer_size
-// This allows us to re-use existing helper variables without re-calculating them for the next loop (e.g. delay below)
-// Or, if the multiplier is an int we can even perform the multiplication on int32 through casting instead of 2 operations on int16
-// We might have to adjust some of the values to ensure correct multiplication if possible (e.g. feedback, intensity, ...)
-// @todo We probably want to handle left and right channel differently to add some depth
-CONSTEXPR static inline
-void apply_echo(int16* buffer, int32 buffer_size, f32 delay, f32 feedback, int32 sample_rate) NO_EXCEPT
-{
-    const int delay_samples = (int) (delay * sample_rate);
-    for (int i = delay_samples; i < buffer_size; ++i) {
-        buffer[i] += (int16) (buffer[i - delay_samples] * feedback);
-    }
-}
-
-// @todo We probably want to handle left and right channel differently to add some depth
-CONSTEXPR static inline
-void apply_reverb(int16* buffer, int32 buffer_size, f32 intensity) NO_EXCEPT
-{
-    intensity *= 0.5f;
-    for (int i = 1; i < buffer_size; ++i) {
-        buffer[i] += (int16) (buffer[i - 1] * intensity); // Simple reverb with decay
-    }
-}
-
-CONSTEXPR static inline
-void apply_cave(int16* buffer, int32 buffer_size, int32 sample_rate) NO_EXCEPT
-{
-    const f32 echo_delay = 0.1f; // Echo delay in seconds
-    const f32 feedback = 0.3f;  // Echo feedback level
-    apply_echo(buffer, buffer_size, echo_delay, feedback, sample_rate);
-    apply_reverb(buffer, buffer_size, 0.4f); // Add mild reverb
-}
-
-static inline
-void apply_underwater(int16* buffer, int32 buffer_size) NO_EXCEPT
-{
-    for (int i = 0; i < buffer_size; ++i) {
-        buffer[i] = (int16) sinf(buffer[i] * 0.5f); // Dampen + distortion
-    }
-}
-
-static inline
-void apply_flanger(int16* buffer, int32 buffer_size, f32 rate, f32 depth, int32 sample_rate) NO_EXCEPT
-{
-    const f32 delay_samples = depth * sample_rate;
-    const f32 temp = OMS_TWO_PI_F32 * rate / sample_rate;
-
-    for (int i = 0; i < buffer_size; ++i) {
-        int delay = (int) (delay_samples * (0.5f + 0.5f * sinf(i * temp)));
-        if (i >= delay) {
-            buffer[i] += (int16) (buffer[i - delay] * 0.5f);
+            return;
         }
     }
+
+    const AudioInstance* const sound = ctx->sound;
+    const int16* const data = (const int16 *) sound->audio_data;
+
+    if (sound->channels == 1) {
+        *left = (f32) data[frame];
+        *right = *left;
+    } else {
+        *left = (f32) data[frame * sound->channels];
+        *right = (f32) data[frame * sound->channels + 1];
+    }
 }
 
+/**
+ * Reads one frame between two frames (linear interpolation)
+ *
+ * @param const AudioEffectContext* ctx     Effect context
+ * @param f64                       pos     Position in frames
+ * @param f32*                      left    Left sample
+ * @param f32*                      right   Right sample
+ *
+ * @return void
+ */
 static inline
-void apply_tremolo(int16* buffer, int32 buffer_size, f32 rate, f32 depth, int32 sample_rate) NO_EXCEPT
+void audio_frame_read_lerp(const AudioEffectContext* const ctx, f64 pos, f32* const left, f32* const right) NO_EXCEPT
 {
-    const f32 temp = OMS_TWO_PI_F32 * rate / sample_rate;
-    const f32 temp2 = (1.0f - depth) + depth;
-
-    for (int i = 0; i < buffer_size; ++i) {
-        f32 mod = temp2 * (0.5f + 0.5f * sinf(i * temp));
-        buffer[i] = (int16) (buffer[i] * mod);
+    int64 frame = (int64) pos;
+    if (pos < (f64) frame) {
+        --frame;
     }
+
+    const f32 t = (f32) (pos - (f64) frame);
+
+    f32 l0, r0;
+    audio_frame_read(ctx, frame, &l0, &r0);
+
+    if (t == 0.0f) {
+        *left = l0;
+        *right = r0;
+
+        return;
+    }
+
+    f32 l1, r1;
+    audio_frame_read(ctx, frame + 1, &l1, &r1);
+
+    *left = l0 + (l1 - l0) * t;
+    *right = r0 + (r1 - r0) * t;
 }
 
+/**
+ * Reads the sound with the effects that change the read position (vibrato, pitch shift)
+ *
+ * @param const AudioEffectContext* ctx     Effect context
+ * @param f64                       pos     Position in frames
+ * @param f32*                      left    Left sample
+ * @param f32*                      right   Right sample
+ *
+ * @return void
+ */
 static inline
-void apply_distortion(int16* buffer, int32 buffer_size, f32 gain) NO_EXCEPT
+void audio_effect_source(const AudioEffectContext* const ctx, f64 pos, f32* const left, f32* const right) NO_EXCEPT
 {
-    for (int i = 0; i < buffer_size; ++i) {
-        buffer[i] = (int16) tanh(buffer[i] * gain);
-    }
-}
+    const uint64 effect = ctx->effect;
+    const f64 seconds = pos / ctx->rate;
 
-static inline
-void apply_chorus(int16* buffer, int32 buffer_size, f32 rate, f32 depth, int32 sample_rate) NO_EXCEPT
-{
-    const f32 temp = OMS_TWO_PI_F32 * rate / sample_rate;
-    const int max_delay = (int) (depth * sample_rate);
-
-    for (int i = 0; i < buffer_size; ++i) {
-        int delay = (int) (max_delay * (0.5f + 0.5f * sinf(i * temp)));
-        if (i >= delay) {
-            buffer[i] += (int16) (buffer[i - delay] * 0.5f);
-        }
-    }
-}
-
-CONSTEXPR static inline
-void apply_pitch_shift(int16* buffer, int32 buffer_size, f32 pitch_factor) NO_EXCEPT
-{
-    for (int i = 0; i < buffer_size; ++i) {
-        buffer[i] = (int16) (buffer[i] * pitch_factor);
-    }
-}
-
-CONSTEXPR static inline
-void apply_granular_delay(int16* buffer, int32 buffer_size, f32 delay, f32 granularity, int32 sample_rate) NO_EXCEPT
-{
-    const int delay_samples = (int) (delay * sample_rate);
-    const int limit = (int) (granularity * sample_rate);
-
-    for (int i = 0; i < buffer_size; ++i) {
-        if (i % limit == 0 && i >= delay_samples) {
-            buffer[i] += (int16) (buffer[i - delay_samples] * 0.6f);
-        }
-    }
-}
-
-static inline
-void apply_frequency_modulation(int16* buffer, int32 buffer_size, f32 mod_freq, f32 mod_depth, int32 sample_rate) NO_EXCEPT
-{
-    const f32 temp = OMS_TWO_PI_F32 * mod_freq / sample_rate;
-    for (int i = 0; i < buffer_size; ++i) {
-        buffer[i] = (int16) (buffer[i] * sinf(i * temp) * mod_depth);
-    }
-}
-
-CONSTEXPR static inline
-void apply_stereo_panning(int16* buffer, int32 buffer_size, f32 pan) NO_EXCEPT
-{
-    const f32 left_gain = 1.0f - pan;
-    const f32 right_gain = pan;
-
-    for (int i = 0; i < buffer_size; ++i) {
-        buffer[i] = (int16) (buffer[i] * left_gain);
-        buffer[i + 1] = (int16) (buffer[i + 1] * right_gain);
-    }
-}
-
-CONSTEXPR static inline
-void apply_highpass(int16* buffer, int32 buffer_size, f32 cutoff, int32 sample_rate) NO_EXCEPT
-{
-    const f32 rc = 1.0f / (OMS_TWO_PI_F32 * cutoff);
-    const f32 dt = 1.0f / sample_rate;
-    const f32 alpha = rc / (rc + dt);
-    f32 previous = buffer[0];
-    f32 previous_output = buffer[0];
-
-    for (int i = 1; i < buffer_size; ++i) {
-        f32 current = buffer[i];
-        buffer[i] = (int16) (alpha * (previous_output + current - previous));
-        previous = current;
-        previous_output = buffer[i];
-    }
-}
-
-CONSTEXPR static inline
-void apply_lowpass(int16* buffer, int32 buffer_size, f32 cutoff, int32 sample_rate) NO_EXCEPT
-{
-    const f32 rc = 1.0f / (OMS_TWO_PI_F32 * cutoff);
-    const f32 dt = 1.0f / sample_rate;
-    const f32 alpha = dt / (rc + dt);
-    f32 previous = buffer[0];
-
-    for (int i = 1; i < buffer_size; ++i) {
-        buffer[i] = (int16) (previous + alpha * (buffer[i] - previous));
-        previous = buffer[i];
-    }
-}
-
-static inline
-int32 mixer_effects_mono(AudioMixer* mixer, uint64 effect, int32 samples) NO_EXCEPT
-{
-    int32 sound_sample_index = 0;
-
-    if (effect & AUDIO_EFFECT_ECHO) {
-        apply_echo(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.2f, 0.4f, mixer->settings.sample_rate);
-    }
-
-    if (effect & AUDIO_EFFECT_REVERB) {
-        apply_reverb(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.3f);
+    // Vibrato: the read position wobbles -> the frequency is modulated
+    if (effect & AUDIO_EFFECT_FM) {
+        pos -= AUDIO_EFFECT_FM_DEPTH * ctx->rate * (0.5f + 0.5f * audio_lfo(seconds, AUDIO_EFFECT_FM_RATE));
     }
 
     if (effect & AUDIO_EFFECT_UNDERWATER) {
-        apply_underwater(mixer->buffer_temp, samples * AUDIO_CHANNELS);
+        pos -= AUDIO_EFFECT_UNDERWATER_DEPTH * ctx->rate * (0.5f + 0.5f * audio_lfo(seconds, AUDIO_EFFECT_UNDERWATER_RATE));
     }
 
-    if (effect & AUDIO_EFFECT_CAVE) {
-        apply_cave(mixer->buffer_temp, samples * AUDIO_CHANNELS, mixer->settings.sample_rate);
+    if (!(effect & AUDIO_EFFECT_PITCH_SHIFT)) {
+        audio_frame_read_lerp(ctx, pos, left, right);
+
+        return;
     }
 
-    if (effect & AUDIO_EFFECT_LOWPASS) {
-        apply_lowpass(mixer->buffer_temp, samples * AUDIO_CHANNELS, 500.0f, mixer->settings.sample_rate); // Cutoff frequency 500
+    // Delay line pitch shifter: two read heads slide through a short window faster than the sound plays,
+    // the heads are crossfaded so the jump back at the end of the window can't be heard
+    const f64 window = AUDIO_EFFECT_PITCH_WINDOW * ctx->rate;
+    f64 phase = (AUDIO_EFFECT_PITCH_FACTOR - 1.0) * pos / window;
+    phase -= (f64) (int64) phase;
+    if (phase < 0.0) {
+        phase += 1.0;
     }
 
-    if (effect & AUDIO_EFFECT_HIGHPASS) {
-        apply_highpass(mixer->buffer_temp, samples * AUDIO_CHANNELS, 2000.0f, mixer->settings.sample_rate); // Cutoff frequency 2 kHz
+    *left = 0.0f;
+    *right = 0.0f;
+
+    for (int32 head = 0; head < 2; ++head) {
+        f64 head_phase = phase + 0.5 * head;
+        if (head_phase >= 1.0) {
+            head_phase -= 1.0;
+        }
+
+        // Triangle window: silent at the jump
+        const f32 gain = 1.0f - fabsf(2.0f * (f32) head_phase - 1.0f);
+
+        f32 l, r;
+        audio_frame_read_lerp(ctx, pos - (1.0 - head_phase) * window, &l, &r);
+
+        *left += l * gain;
+        *right += r * gain;
     }
+}
+
+/**
+ * Reads the sound with the modulated delay effects (flanger, chorus) on top of audio_effect_source()
+ * The reflections of echo, reverb, ... are reads of this at earlier positions
+ *
+ * @param const AudioEffectContext* ctx     Effect context
+ * @param f64                       pos     Position in frames
+ * @param f32*                      left    Left sample
+ * @param f32*                      right   Right sample
+ *
+ * @return void
+ */
+static inline
+void audio_effect_voice(const AudioEffectContext* const ctx, f64 pos, f32* const left, f32* const right) NO_EXCEPT
+{
+    audio_effect_source(ctx, pos, left, right);
+
+    const uint64 effect = ctx->effect;
+    if (!(effect & (AUDIO_EFFECT_FLANGER | AUDIO_EFFECT_CHORUS))) {
+        return;
+    }
+
+    const f64 seconds = pos / ctx->rate;
+    f32 l, r;
 
     if (effect & AUDIO_EFFECT_FLANGER) {
-        apply_flanger(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.25f, 0.005f, mixer->settings.sample_rate);
-    }
+        const f32 delay = AUDIO_EFFECT_FLANGER_MIN
+            + AUDIO_EFFECT_FLANGER_DEPTH * (0.5f + 0.5f * audio_lfo(seconds, AUDIO_EFFECT_FLANGER_RATE));
+        audio_effect_source(ctx, pos - delay * ctx->rate, &l, &r);
 
-    if (effect & AUDIO_EFFECT_TREMOLO) {
-        apply_tremolo(mixer->buffer_temp, samples * AUDIO_CHANNELS, 5.0f, 0.8f, mixer->settings.sample_rate);
-    }
-
-    if (effect & AUDIO_EFFECT_DISTORTION) {
-        apply_distortion(mixer->buffer_temp, samples * AUDIO_CHANNELS, 10.0f);
+        *left = (*left + l) * 0.6f;
+        *right = (*right + r) * 0.6f;
     }
 
     if (effect & AUDIO_EFFECT_CHORUS) {
-        apply_chorus(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.25f, 0.005f, mixer->settings.sample_rate);
+        // Two voices with different modulation, one weighted to each side
+        const f32 delay1 = AUDIO_EFFECT_CHORUS_DELAY + AUDIO_EFFECT_CHORUS_DEPTH * audio_lfo(seconds, AUDIO_EFFECT_CHORUS_RATE);
+        const f32 delay2 = AUDIO_EFFECT_CHORUS_DELAY + AUDIO_EFFECT_CHORUS_DEPTH * audio_lfo(seconds + 0.37, AUDIO_EFFECT_CHORUS_RATE * 1.3f);
+
+        f32 l2, r2;
+        audio_effect_source(ctx, pos - delay1 * ctx->rate, &l, &r);
+        audio_effect_source(ctx, pos - delay2 * ctx->rate, &l2, &r2);
+
+        *left = *left * 0.6f + l * 0.4f + l2 * 0.2f;
+        *right = *right * 0.6f + r * 0.2f + r2 * 0.4f;
+    }
+}
+
+/**
+ * Adds the reflections of a reverb
+ *
+ * @param const AudioEffectContext* ctx     Effect context
+ * @param f64                       pos     Position in frames
+ * @param f32                       scale   Time scale of the reflections
+ * @param f32*                      left    Left sample
+ * @param f32*                      right   Right sample
+ *
+ * @return void
+ */
+static inline
+void audio_effect_reverb(const AudioEffectContext* const ctx, f64 pos, f32 scale, f32* const left, f32* const right) NO_EXCEPT
+{
+    for (int32 i = 0; i < ARRAY_COUNT(AUDIO_EFFECT_REVERB_TIMES); ++i) {
+        f32 l, r;
+        audio_effect_voice(ctx, pos - AUDIO_EFFECT_REVERB_TIMES[i] * scale * ctx->rate, &l, &r);
+
+        const f32 gain = AUDIO_EFFECT_REVERB_GAINS[i];
+        if (i & 1) {
+            *left += r * gain;
+            *right += l * gain;
+        } else {
+            *left += l * gain;
+            *right += r * gain;
+        }
+    }
+}
+
+/**
+ * One frame of the sound with all position based effects (everything except filters, volume + panning)
+ *
+ * @param const AudioEffectContext* ctx     Effect context
+ * @param f64                       pos     Position in frames
+ * @param f32*                      left    Left sample
+ * @param f32*                      right   Right sample
+ *
+ * @return void
+ */
+static inline
+void audio_effect_frame(const AudioEffectContext* const ctx, f64 pos, f32* const left, f32* const right) NO_EXCEPT
+{
+    audio_effect_voice(ctx, pos, left, right);
+
+    const uint64 effect = ctx->effect;
+    f32 l, r;
+
+    if (effect & AUDIO_EFFECT_ECHO) {
+        f32 gain = AUDIO_EFFECT_ECHO_FEEDBACK;
+        for (int32 i = 1; i <= AUDIO_EFFECT_ECHO_TAPS; ++i) {
+            audio_effect_voice(ctx, pos - i * AUDIO_EFFECT_ECHO_DELAY * ctx->rate, &l, &r);
+            *left += l * gain;
+            *right += r * gain;
+            gain *= AUDIO_EFFECT_ECHO_FEEDBACK;
+        }
     }
 
-    if (effect & AUDIO_EFFECT_PITCH_SHIFT) {
-        apply_pitch_shift(mixer->buffer_temp, samples * AUDIO_CHANNELS, 1.2f); // Slight pitch increase
+    if (effect & AUDIO_EFFECT_REVERB) {
+        audio_effect_reverb(ctx, pos, 1.0f, left, right);
+    }
+
+    if (effect & AUDIO_EFFECT_CAVE) {
+        f32 gain = AUDIO_EFFECT_CAVE_FEEDBACK;
+        for (int32 i = 1; i <= AUDIO_EFFECT_CAVE_TAPS; ++i) {
+            audio_effect_voice(ctx, pos - i * AUDIO_EFFECT_CAVE_DELAY * ctx->rate, &l, &r);
+            *left += l * gain;
+            *right += r * gain;
+            gain *= AUDIO_EFFECT_CAVE_FEEDBACK;
+        }
+
+        audio_effect_reverb(ctx, pos, 2.0f, left, right);
     }
 
     if (effect & AUDIO_EFFECT_GRANULAR_DELAY) {
-        apply_granular_delay(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.1f, 0.2f, mixer->settings.sample_rate);
-    }
+        // Every grain repeats a part of the past (1 - 4 grain delays back, pseudo random per grain)
+        const f64 grains = pos / (AUDIO_EFFECT_GRANULAR_LENGTH * ctx->rate);
+        int64 grain = (int64) grains;
+        if (grains < (f64) grain) {
+            --grain;
+        }
 
-    if (effect & AUDIO_EFFECT_FM) {
-        apply_frequency_modulation(mixer->buffer_temp, samples * AUDIO_CHANNELS, 2.0f, 0.5f, mixer->settings.sample_rate);
-    }
+        const uint32 hash = (uint32) grain * 2654435761U;
+        const f32 delay = AUDIO_EFFECT_GRANULAR_SPACING * (f32) (1 + ((hash >> 28) & 3));
 
-    if (effect & AUDIO_EFFECT_STEREO_PANNING) {
-        apply_stereo_panning(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.5f);
-    }
+        // Grain envelope (sine window)
+        const f32 envelope = sin_approx((f32) (grains - (f64) grain) * OMS_PI_F32);
 
-    /*
-    if (effect & AUDIO_EFFECT_EASE_IN) {
-        apply_ease_in(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.5f);
+        audio_effect_voice(ctx, pos - delay * ctx->rate, &l, &r);
+        *left += l * AUDIO_EFFECT_GRANULAR_GAIN * envelope;
+        *right += r * AUDIO_EFFECT_GRANULAR_GAIN * envelope;
     }
-
-    if (effect & AUDIO_EFFECT_EASE_IN) {
-        apply_ease_out(mixer->buffer_temp, samples * AUDIO_CHANNELS, 0.5f);
-    }
-    */
-
-    if (effect & AUDIO_EFFECT_SPEED) {
-        sound_sample_index += apply_speed(mixer->buffer_temp, samples * AUDIO_CHANNELS, 1.0f);
-    }
-
-    return sound_sample_index;
 }
 
-CONSTEXPR static inline
-int32 mixer_effects_stereo() NO_EXCEPT
+/**
+ * One pole lowpass/highpass coefficients
+ *
+ * @param f32 cutoff    Cutoff frequency [Hz]
+ * @param f32 rate      Sample rate [Hz]
+ *
+ * @return f32 alpha of the lowpass (the highpass uses rc / (rc + dt) = 1 - alpha)
+ */
+static FORCE_INLINE
+f32 audio_filter_alpha(f32 cutoff, f32 rate) NO_EXCEPT
 {
-    return 0;
+    const f32 rc = 1.0f / (OMS_TWO_PI_F32 * cutoff);
+    const f32 dt = 1.0f / rate;
+
+    return dt / (rc + dt);
 }
 
+/**
+ * Mixes a sound without effects into the mix buffer (fast path)
+ *
+ * @param AudioMixer*       mixer   Mixer
+ * @param AudioInstance*    sound   Sound
+ * @param uint32            frames  Frames to mix
+ * @param f32               volume  Volume of the instance
+ *
+ * @return bool The sound ended
+ */
+static
+bool audio_mixer_mix_plain(AudioMixer* const mixer, AudioInstance* const sound, uint32 frames, f32 volume) NO_EXCEPT
+{
+    const uint32 count = audio_instance_frame_count(sound);
+    const uint32 loaded = audio_instance_loaded_frame_count(sound);
+    const bool repeat = (sound->effect | mixer->effect) & AUDIO_EFFECT_REPEAT;
+    const int16* const data = (const int16 *) sound->audio_data;
+    const int32 channels = sound->channels;
+    f32* const mix = mixer->buffer_mix;
+
+    uint32 index = sound->sample_index;
+    for (uint32 j = 0; j < frames; ++j) {
+        if (index >= count) {
+            if (!repeat || !count) {
+                return true;
+            }
+
+            index = 0;
+        }
+
+        // The asset is still loading and the loading is behind -> silence, the position waits for the data
+        if (index >= loaded) {
+            STATS_INCREMENT_DEBUG(DEBUG_COUNTER_AUDIO_UNDERRUN);
+            break;
+        }
+
+        const f32 left = (f32) data[index * channels];
+        const f32 right = channels == 1 ? left : (f32) data[index * channels + 1];
+
+        mix[j * 2] += left * volume;
+        mix[j * 2 + 1] += right * volume;
+
+        ++index;
+    }
+
+    sound->sample_index = index;
+    sound->sample_fraction = 0.0f;
+
+    return false;
+}
+
+/**
+ * Mixes a sound with effects into the mix buffer
+ *
+ * @param AudioMixer*       mixer   Mixer
+ * @param AudioInstance*    sound   Sound
+ * @param uint64            effect  Effects (sound + mixer)
+ * @param uint32            frames  Frames to mix
+ * @param f32               volume  Volume of the instance
+ *
+ * @return bool The sound ended
+ */
+static
+bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound, uint64 effect, uint32 frames, f32 volume) NO_EXCEPT
+{
+    AudioEffectContext ctx;
+    ctx.sound = sound;
+    ctx.count = audio_instance_frame_count(sound);
+    ctx.loaded = audio_instance_loaded_frame_count(sound);
+    ctx.effect = effect;
+    ctx.repeat = (effect & AUDIO_EFFECT_REPEAT) != 0;
+    ctx.rate = (f32) mixer->settings.sample_rate;
+
+    const f64 count = (f64) ctx.count;
+    const f64 step = (effect & AUDIO_EFFECT_SPEED) ? AUDIO_EFFECT_SPEED_FACTOR : 1.0;
+    const f32 ease_frames = AUDIO_EFFECT_EASE_DURATION * ctx.rate;
+
+    // Both lowpass effects share the filter, the lower cutoff wins
+    const bool lowpass = (effect & (AUDIO_EFFECT_LOWPASS | AUDIO_EFFECT_UNDERWATER)) != 0;
+    const f32 lowpass_alpha = audio_filter_alpha(
+        (effect & AUDIO_EFFECT_UNDERWATER) ? AUDIO_EFFECT_UNDERWATER_CUTOFF : AUDIO_EFFECT_LOWPASS_CUTOFF,
+        ctx.rate
+    );
+    const f32 highpass_alpha = 1.0f - audio_filter_alpha(AUDIO_EFFECT_HIGHPASS_CUTOFF, ctx.rate);
+
+    f32 lowpass_left = sound->lowpass_left;
+    f32 lowpass_right = sound->lowpass_right;
+    f32 highpass_left = sound->highpass_left;
+    f32 highpass_right = sound->highpass_right;
+    f32 highpass_in_left = sound->highpass_in_left;
+    f32 highpass_in_right = sound->highpass_in_right;
+
+    f32* const mix = mixer->buffer_mix;
+    f64 pos = (f64) sound->sample_index + sound->sample_fraction;
+    bool ended = false;
+
+    for (uint32 j = 0; j < frames; ++j) {
+        if (pos >= count) {
+            if (!ctx.repeat || !ctx.count) {
+                ended = true;
+                break;
+            }
+
+            pos -= count * (f64) (int64) (pos / count);
+        }
+
+        // The asset is still loading and the loading is behind -> silence, the position waits for the data
+        if (pos >= (f64) ctx.loaded) {
+            STATS_INCREMENT_DEBUG(DEBUG_COUNTER_AUDIO_UNDERRUN);
+            break;
+        }
+
+        f32 left, right;
+        audio_effect_frame(&ctx, pos, &left, &right);
+
+        if (lowpass) {
+            lowpass_left += lowpass_alpha * (left - lowpass_left);
+            lowpass_right += lowpass_alpha * (right - lowpass_right);
+            left = lowpass_left;
+            right = lowpass_right;
+        }
+
+        if (effect & AUDIO_EFFECT_HIGHPASS) {
+            highpass_left = highpass_alpha * (highpass_left + left - highpass_in_left);
+            highpass_right = highpass_alpha * (highpass_right + right - highpass_in_right);
+            highpass_in_left = left;
+            highpass_in_right = right;
+            left = highpass_left;
+            right = highpass_right;
+        }
+
+        f32 gain = volume;
+        const f64 seconds = pos / ctx.rate;
+
+        if (effect & AUDIO_EFFECT_TREMOLO) {
+            gain *= 1.0f - AUDIO_EFFECT_TREMOLO_DEPTH * (0.5f + 0.5f * audio_lfo(seconds, AUDIO_EFFECT_TREMOLO_RATE));
+        }
+
+        if (effect & AUDIO_EFFECT_EASE_IN) {
+            gain *= oms_min((f32) pos / ease_frames, 1.0f);
+        }
+
+        if (effect & AUDIO_EFFECT_EASE_OUT) {
+            gain *= oms_min((f32) (count - pos) / ease_frames, 1.0f);
+        }
+
+        if (effect & AUDIO_EFFECT_DISTORTION) {
+            // Soft clipping x / (1 + |x|), normalized to full scale
+            const f32 norm = (1.0f + AUDIO_EFFECT_DISTORTION_GAIN) / AUDIO_EFFECT_DISTORTION_GAIN * 32767.0f * 0.7f;
+            const f32 l = left / 32768.0f * AUDIO_EFFECT_DISTORTION_GAIN;
+            const f32 r = right / 32768.0f * AUDIO_EFFECT_DISTORTION_GAIN;
+            left = l / (1.0f + fabsf(l)) * norm;
+            right = r / (1.0f + fabsf(r)) * norm;
+        }
+
+        if (effect & AUDIO_EFFECT_STEREO_PANNING) {
+            // Equal power panning, 1.0 in the center
+            const f32 pan = (0.5f + 0.5f * audio_lfo(seconds, AUDIO_EFFECT_PANNING_RATE)) * OMS_PI_OVER_TWO_F32;
+            left *= cos_approx(pan) * SQRT_2F;
+            right *= sin_approx(pan) * SQRT_2F;
+        }
+
+        mix[j * 2] += left * gain;
+        mix[j * 2 + 1] += right * gain;
+
+        pos += step;
+    }
+
+    sound->lowpass_left = lowpass_left;
+    sound->lowpass_right = lowpass_right;
+    sound->highpass_left = highpass_left;
+    sound->highpass_right = highpass_right;
+    sound->highpass_in_left = highpass_in_left;
+    sound->highpass_in_right = highpass_in_right;
+
+    if (pos >= count && ctx.repeat && ctx.count) {
+        pos -= count * (f64) (int64) (pos / count);
+    }
+
+    sound->sample_index = (uint32) pos;
+    sound->sample_fraction = (f32) (pos - (f64) sound->sample_index);
+
+    return ended;
+}
+
+/**
+ * Mixes all sounds of the mixer into the output buffer (mixer->settings.buffer)
+ * Sounds that ended (no AUDIO_EFFECT_REPEAT) are removed from the mixer
+ *
+ * The sounds are summed up in f32 (mixer->buffer_mix) without limit, the master volume and the clipping
+ * to int16 are applied once at the end -> the result doesn't depend on the order of the sounds
+ * (clipping after every sound would distort sums that only temporarily exceed the int16 range)
+ *
+ * @param AudioMixer*   mixer   Mixer
+ * @param uint32        size    Output size in bytes
+ *
+ * @return void
+ */
 void audio_mixer_mix(AudioMixer* mixer, uint32 size) NO_EXCEPT
 {
     PROFILE_DEBUG(PROFILE_AUDIO_MIXER_MIX);
-    memset(mixer->settings.buffer, 0, size);
 
-    const uint32 limit_max = size / mixer->settings.sample_size;
+    const uint32 frames = size / mixer->settings.sample_size;
+    const uint32 samples = frames * AUDIO_CHANNELS;
+    f32* const mix = mixer->buffer_mix;
+    memset(mix, 0, samples * sizeof(f32));
 
-    // The buffer is zeroed above -> we always output the full requested size (silence if no sound is playing)
+    // We always output the full requested size (silence if no sound is playing)
     // Otherwise the audio API cursor and our write position drift apart and old buffer content gets replayed
-    mixer->settings.sample_buffer_size = limit_max * mixer->settings.sample_size;
-
-    const bool has_location = !is_empty((byte *) &mixer->camera.audio_location, sizeof(mixer->camera.audio_location));
-
-    const f32 volume_scale = mixer->settings.master_volume * mixer->settings.master_volume;
+    mixer->settings.sample_buffer_size = frames * mixer->settings.sample_size;
 
     for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
         AudioInstance* const sound = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
-        if (sound->id == 0) {
+        if (sound->state == AUDIO_INSTANCE_STATE_NONE) {
             continue;
+        }
+
+        if (sound->state == AUDIO_INSTANCE_STATE_LOADING) {
+            audio_mixer_instance_load_update(mixer, sound, i);
+            if (sound->state != AUDIO_INSTANCE_STATE_PLAYING) {
+                continue;
+            }
         }
 
         // @bug This could result in invalid counts during the rendering since we may render
         //      after setting to 0 and before this loop finished
         STATS_INCREMENT_DEBUG(DEBUG_COUNTER_AUDIO_COUNT);
 
-        uint32 limit = limit_max;
+        // AUDIO_EFFECT_REPEAT is not a buffer effect
+        const uint64 effect = sound->effect | mixer->effect;
+        const bool ended = (effect & ~((uint64) AUDIO_EFFECT_REPEAT))
+            ? audio_mixer_mix_effects(mixer, sound, effect, frames, sound->volume)
+            : audio_mixer_mix_plain(mixer, sound, frames, sound->volume);
 
-        // Compute the vector from the player to the sound's origin
-        f32 total_attenuation = sound->volume;
-        const bool has_origin = !is_empty((byte *) &sound->origin.audio_location, sizeof(sound->origin.audio_location));
-
-        if (has_location && has_origin) {
-            v3_f32 to_sound = vec3_sub(sound->origin.audio_location, mixer->camera.audio_location);
-
-            const f32 distance = vec3_length(to_sound);
-            if (distance) {
-                f32 distance_attenuation = oms_max(0.0f, 1.0f - (distance / 50.0f));
-
-                vec3_normalize(&to_sound);
-                f32 alignment = vec3_dot(mixer->camera.audio_lookat, to_sound);
-                f32 directional_attenuation = oms_max(0.0f, alignment);
-
-                total_attenuation = sound->volume * distance_attenuation * directional_attenuation;
-            }
-        }
-
-        const uint32 sound_sample_count = sound->audio_size / mixer->settings.sample_size;
-        uint32 sound_sample_index = sound->sample_index;
-        const int16* audio_data = (int16 *) sound->audio_data;
-
-        // Temporary buffer for effects processing
-        // @performance If there are situations where only one file exists in the mixer that should be played we could directly write to
-        // the output buffer improving the performance. Some of those mixers are: music, cinematic, ui
-        // Careful, NOT voice since we will probably manually layer them according to their position?
-        if (sound->channels == 1) {
-            // We make it stereo
-            for (uint32 j = 0; j < limit; ++j) {
-                if (sound_sample_index >= sound_sample_count) {
-                    if (!(sound->effect & AUDIO_EFFECT_REPEAT)) {
-                        limit = j;
-                        break;
-                    }
-
-                    sound_sample_index = 0;
-                }
-
-                // We could make the temp buffer stereo here but we later on have to touch the array anyways.
-                // This way we can easily perform mixer effects on a mono output.
-                mixer->buffer_temp[j] = (int16) (audio_data[sound_sample_index] * volume_scale * total_attenuation);
-
-                ++sound_sample_index;
-
-                // @performance Some adjustments could be made right here the question is if this is faster.
-                // Probably depends on how likely the adjustment is to happen. Orientation effects are probably very likely.
-            }
-
-            // Apply effects based on sound's effect type
-            // AUDIO_EFFECT_REPEAT is not a buffer effect, it is handled above
-            if (sound->effect & ~((uint64) AUDIO_EFFECT_REPEAT)) {
-                // The effects work on the samples in buffer_temp (= limit), NOT on the position in the sound file
-                const int32 sample_adjustment = mixer_effects_mono(mixer, sound->effect, limit);
-                sound_sample_index += sample_adjustment;
-                limit += sample_adjustment;
-            }
-        } else {
-            for (uint32 j = 0; j < limit; ++j) {
-                if (sound_sample_index >= sound_sample_count) {
-                    if (!(sound->effect & AUDIO_EFFECT_REPEAT)) {
-                        limit = j;
-                        break;
-                    }
-
-                    sound_sample_index = 0;
-                }
-
-                mixer->buffer_temp[j * AUDIO_CHANNELS] = (int16) (audio_data[sound_sample_index * AUDIO_CHANNELS] * volume_scale * total_attenuation);
-                mixer->buffer_temp[j * AUDIO_CHANNELS + 1] = (int16) (audio_data[sound_sample_index * AUDIO_CHANNELS + 1] * volume_scale * total_attenuation);
-
-                ++sound_sample_index;
-
-                // @performance Some adjustments could be made right here the question is if this is faster.
-                // Probably depends on how likely the adjustment is to happen. Orientation effects are probably very likely.
-            }
-
-            // Apply effects based on sound's effect type
-            if (sound->effect & ~((uint64) AUDIO_EFFECT_REPEAT)) {
-                const int32 sample_adjustment = mixer_effects_stereo() / 2;
-                sound_sample_index += sample_adjustment;
-                limit += sample_adjustment;
-            }
-        }
-
-        // @bug if we use speed up effect, this value could be negative. Fix.
-        sound->sample_index = sound_sample_index;
-
-        // Add the processed sound to the output buffer
-        if (sound->channels == 1) {
-            // We turn it stereo here
-            for (uint32 j = 0; j < limit; ++j) {
-                mixer->settings.buffer[j * AUDIO_CHANNELS] += mixer->buffer_temp[j];
-                mixer->settings.buffer[j * AUDIO_CHANNELS + 1] += mixer->buffer_temp[j];
-            }
-        } else {
-            for (uint32 j = 0; j < limit * AUDIO_CHANNELS; ++j) {
-                mixer->settings.buffer[j] += mixer->buffer_temp[j];
-            }
+        if (ended) {
+            audio_mixer_instance_free(mixer, sound, i);
         }
     }
 
-    if (mixer->effect) {
-        mixer_effects_stereo();
+    // Master volume + conversion to the int16 output, the only place where the signal is clipped
+    const f32 master = mixer->settings.master_volume * mixer->settings.master_volume;
+    int16* const out = mixer->settings.buffer;
+    for (uint32 j = 0; j < samples; ++j) {
+        out[j] = (int16) oms_clamp(mix[j] * master, -32768.0f, 32767.0f);
     }
 }
 

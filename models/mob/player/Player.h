@@ -36,8 +36,6 @@
 
         PrimaryStatsPoints stat_points;
 
-        PSettings settings;
-
         Backpack* packpack;
 
         // Data layout

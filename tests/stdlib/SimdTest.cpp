@@ -12,8 +12,7 @@
  * NOTE: simd_mult(const int32*, const int32*, int32*, ...) is NOT tested,
  * its scalar loop increments the pointers before writing and therefore reads/writes one
  * element past the end of the arrays.
- * NOTE: the f32_8/i32_8 wrapper types of SIMD_*_AVX2.h are not reachable
- * through Simd.h because those headers reuse the include guard of their parent header.
+ * NOTE: the f32_8/int32_8 wrapper types of SIMD_*_AVX2.h only exist with __AVX2__ (not in this build).
  */
 
 #define SIMD_TEST_SIZE 32
@@ -98,9 +97,12 @@ static void test_simd_f32_mult() {
     }
 
     simd_mult(a, b, result, 16);
+    int32 wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS_WITH_DELTA(result[i], expected[i], 0.0001);
+        wrong += fabsf(result[i] - expected[i]) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Scalar multiplier
     for (int32 i = 0; i < 16; ++i) {
@@ -109,9 +111,12 @@ static void test_simd_f32_mult() {
     }
 
     simd_mult(a, 2.5f, result, 16);
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS_WITH_DELTA(result[i], expected[i], 0.0001);
+        wrong += fabsf(result[i] - expected[i]) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Size that is not a multiple of the vector width
     for (int32 i = 0; i < 16; ++i) {
@@ -119,9 +124,12 @@ static void test_simd_f32_mult() {
     }
 
     simd_mult(a, a, result, 7);
+    wrong = 0;
     for (int32 i = 0; i < 7; ++i) {
-        TEST_EQUALS_WITH_DELTA(result[i], a[i] * a[i], 0.0001);
+        wrong += fabsf(result[i] - a[i] * a[i]) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The bytes behind the size must not be touched
     TEST_EQUALS_WITH_DELTA(result[7], -1.0f, 0.0001);
@@ -146,15 +154,21 @@ static void test_simd_f32_div() {
     }
 
     simd_div(a, 4.0f, result, 16);
+    int32 wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS_WITH_DELTA(result[i], (f32) (i + 1), 0.0001);
+        wrong += fabsf(result[i] - (f32) (i + 1)) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Negative divisor
     simd_div(a, -2.0f, result, 16);
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS_WITH_DELTA(result[i], -((f32) (i + 1) * 2.0f), 0.0001);
+        wrong += fabsf(result[i] - (-((f32) (i + 1) * 2.0f))) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Non multiple size
     for (int32 i = 0; i < 16; ++i) {
@@ -184,33 +198,48 @@ static void test_simd_i32_add_mult_div() {
 
     // Integer addition
     simd_add(a, b, add_result, 16);
+    int32 wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS(add_result[i], a[i] + b[i]);
+        wrong += add_result[i] != a[i] + b[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Integer * float -> float
     simd_mult(a, floats, mult_result, 16);
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS_WITH_DELTA(mult_result[i], (f32) a[i] * floats[i], 0.0001);
+        wrong += fabsf(mult_result[i] - (f32) a[i] * floats[i]) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Integer * float -> int (truncated)
     simd_mult(a, floats, int_mult_result, 16);
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS(int_mult_result[i], (int32) ((f32) a[i] * floats[i]));
+        wrong += int_mult_result[i] != (int32) ((f32) a[i] * floats[i]);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Integer * scalar float -> int
     simd_mult(a, 1.5f, int_mult_result, 16);
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS(int_mult_result[i], (int32) ((f32) a[i] * 1.5f));
+        wrong += int_mult_result[i] != (int32) ((f32) a[i] * 1.5f);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Integer / float -> float
     simd_div(a, 4.0f, div_result, 16);
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_EQUALS_WITH_DELTA(div_result[i], (f32) a[i] / 4.0f, 0.0001);
+        wrong += fabsf(div_result[i] - (f32) a[i] / 4.0f) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Size smaller than the vector width only touches the first elements
     for (int32 i = 0; i < 16; ++i) {
@@ -346,9 +375,12 @@ static void test_simd_scalar_reference() {
     }
 
     simd_mult(data, factors, product, 32);
+    int32 wrong = 0;
     for (int32 i = 0; i < 32; ++i) {
-        TEST_EQUALS_WITH_DELTA(product[i], data[i] * factors[i], 0.0001);
+        wrong += fabsf(product[i] - data[i] * factors[i]) > 0.0001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS_WITH_DELTA(simd_sum(data, 32, 8), scalar_sum, 0.001);
 
@@ -380,13 +412,19 @@ static void test_simd_i16_mult() {
 
     simd_mult(a, 1.7f, result, I16_COUNT);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < I16_COUNT; ++i) {
-        TEST_EQUALS(result[i], (int16) ((f32) a[i] * 1.7f));
+        wrong += result[i] != (int16) ((f32) a[i] * 1.7f);
     }
 
+    TEST_EQUALS(wrong, 0);
+
+    wrong = 0;
     for (int32 i = I16_COUNT; i < I16_COUNT + I16_GUARD; ++i) {
-        TEST_EQUALS(result[i], 0x5A5A);
+        wrong += result[i] != 0x5A5A;
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 #ifdef UBER_TEST

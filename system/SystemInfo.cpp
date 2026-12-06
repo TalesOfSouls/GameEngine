@@ -7,6 +7,7 @@
 #ifndef COMS_SYSTEM_INFO_C
 #define COMS_SYSTEM_INFO_C
 
+#include "../encoding/Hex.h"
 #include "../stdlib/Stdlib.h"
 #include "SystemInfo.h"
 #include "../hash/Sha256.h"
@@ -70,14 +71,11 @@ void hardware_id_normalize(char* const value) NO_EXCEPT
 
 void hardware_id_cpu_fill(HardwareId* const id) NO_EXCEPT
 {
-    if (!id) {
-        return;
-    }
-
-#if defined(__aarch64__) || defined(_M_ARM64)
-    // CPUID isn't available on ARM; the system UUID remains the primary id.
-    id->cpu_id[0] = '\0';
-#else
+    ASSERT_TRUE(id);
+    #if defined(__aarch64__) || defined(_M_ARM64)
+        // CPUID isn't available on ARM; the system UUID remains the primary id.
+        id->cpu_id[0] = '\0';
+    #else
     uint32 regs[4];
 
     compiler_cpuid(regs, 0);
@@ -127,9 +125,7 @@ void hardware_id_cpu_fill(HardwareId* const id) NO_EXCEPT
 
 void hardware_id_gpu_add(HardwareId* const __restrict id, const char* const __restrict value) NO_EXCEPT
 {
-    if (!id || !value) {
-        return;
-    }
+    ASSERT_TRUE(id && value);
 
     char normalized[128];
     const size_t length = str_length(value) < sizeof(normalized) - 1
@@ -159,9 +155,7 @@ void hardware_id_gpu_add(HardwareId* const __restrict id, const char* const __re
 
 void hardware_id_gpu_sort(HardwareId* const id) NO_EXCEPT
 {
-    if (!id) {
-        return;
-    }
+    ASSERT_TRUE(id);
 
     for (uint8 i = 0; i < id->gpu_id_count; ++i) {
         for (uint8 j = (uint8) (i + 1); j < id->gpu_id_count; ++j) {
@@ -183,7 +177,8 @@ static inline int32 hardware_id_append(
     const char* const __restrict value
 ) NO_EXCEPT
 {
-    if (!value || !value[0] || offset >= capacity - 1) {
+    ASSERT_TRUE(value);
+    if (!value[0] || offset >= capacity - 1) {
         return offset;
     }
 
@@ -198,7 +193,9 @@ static inline int32 hardware_id_append(
 
 bool system_hardware_id(const SystemInfo* const __restrict info, char* const __restrict out, size_t out_size) NO_EXCEPT
 {
-    if (!info || !out || out_size < SYSTEM_HARDWARE_ID_LENGTH + 1) {
+    ASSERT_TRUE(info && out);
+    ASSERT_TRUE(out_size >= SYSTEM_HARDWARE_ID_LENGTH + 1);
+    if (out_size < SYSTEM_HARDWARE_ID_LENGTH + 1) {
         return false;
     }
 
@@ -233,18 +230,15 @@ bool system_hardware_id(const SystemInfo* const __restrict info, char* const __r
     digest[6] = (byte) ((digest[6] & 0x0F) | 0x80);
     digest[8] = (byte) ((digest[8] & 0x3F) | 0x80);
 
-    bytes_to_hex(digest, SYSTEM_HARDWARE_ID_LENGTH / 2, out);
-    out[SYSTEM_HARDWARE_ID_LENGTH] = '\0';
+    hex_encode_upper(digest, SYSTEM_HARDWARE_ID_LENGTH / 2, out);
 
     return true;
 }
 
-bool system_hardware_uuid(const SystemInfo* const info, char* const out, size_t out_size) NO_EXCEPT
+bool system_hardware_uuid(const SystemInfo* const info, char* const out, MAYBE_UNUSED size_t out_size) NO_EXCEPT
 {
-    if (!out || out_size < SYSTEM_HARDWARE_UUID_LENGTH + 1) {
-        return false;
-    }
-
+    ASSERT_TRUE(out);
+    ASSERT_TRUE(out_size >= SYSTEM_HARDWARE_UUID_LENGTH + 1);
     out[0] = '\0';
 
     char hex[SYSTEM_HARDWARE_ID_LENGTH + 1];

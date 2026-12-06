@@ -15,8 +15,6 @@
     #include "direct3d/GpuInfo.cpp"
 #elif defined(VULKAN)
     #include "vulkan/GpuInfo.cpp"
-#elif defined(SOFTWARE)
-    #include "soft/GpuInfo.cpp"
 #endif
 
 #endif

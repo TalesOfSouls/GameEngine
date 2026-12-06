@@ -473,29 +473,33 @@ uint32 bits_mask(uint32 bits) NO_EXCEPT
  *
  * Bit order: MSB first like bits_consume_* (independent of the endianness).
  *
- * A message has ONE serialize function that is used for both directions:
+ * A message has an explicit write and read function, both list the fields in the
+ * same order:
  *
- *      template <typename Stream>
- *      bool net_packet_serialize(Stream* stream, MyMessage* msg) {
- *          if (!serialize_uint(stream, &msg->level, 7)
- *              || !serialize_float_range(stream, &msg->x, 0.0f, 32.0f, 12)
- *          ) {
- *              return false;
- *          }
+ *      bool net_packet_write(BitWriter* const __restrict writer, const MyMessage* const __restrict msg) {
+ *          bit_write_uint(writer, msg->level, 7);
+ *          bit_write_f32_range(writer, msg->x, 0.0f, 32.0f, 12);
  *
- *          return true;
+ *          return !writer->overflow;
  *      }
  *
- *      BitWriter -> packs the struct, BitReader -> unpacks it
+ *      bool net_packet_read(BitReader* const __restrict reader, MyMessage* const __restrict msg) {
+ *          msg->level = (uint8) bit_read(reader, 7);
+ *          msg->x = bit_read_f32_range(reader, 0.0f, 32.0f, 12);
  *
- * The reader validates ranges: invalid data makes net_packet_serialize() return false
- * instead of producing values outside of the declared range.
+ *          return !reader->overflow;
+ *      }
+ *
+ * overflow is sticky: after the first error every following call does nothing (reads
+ * return 0), so the result only has to be checked once at the end. Every function
+ * also returns false (not overflowed) for early outs.
+ *
+ * The writer fails for values that don't fit (a value is never silently truncated),
+ * the reader validates ranges: invalid data sets overflow instead of producing values
+ * outside of the declared range.
  */
 
 struct BitWriter {
-    static const bool IS_WRITING = true;
-    static const bool IS_READING = false;
-
     BitWalk walk;
 
     byte* start;
@@ -505,9 +509,6 @@ struct BitWriter {
 };
 
 struct BitReader {
-    static const bool IS_WRITING = false;
-    static const bool IS_READING = true;
-
     // Only read, BitWalk has no const variant
     BitWalk walk;
 
@@ -542,51 +543,60 @@ uint32 bit_writer_bits(const BitWriter* const writer) NO_EXCEPT
  * @param uint32 bits   Amount of bits (0 - 32)
  */
 inline
-void bit_write(BitWriter* const writer, uint32 value, uint32 bits) NO_EXCEPT
+bool bit_write(BitWriter* const writer, uint32 value, uint32 bits) NO_EXCEPT
 {
     ASSERT_TRUE(bits <= 32);
 
     if (writer->overflow || !bits) {
-        return;
+        return !writer->overflow;
     }
 
     if (bit_writer_bits(writer) + bits > writer->capacity * 8) {
         writer->overflow = true;
 
-        return;
+        return false;
     }
 
     bits_write_32(&writer->walk, value, bits);
+
+    return true;
 }
 
 /**
  * Pads with 0 bits to the next byte boundary
  */
 inline
-void bit_write_align(BitWriter* const writer) NO_EXCEPT
+bool bit_write_align(BitWriter* const writer) NO_EXCEPT
 {
     if (writer->walk.bit_pos) {
         bit_write(writer, 0, 8 - writer->walk.bit_pos);
     }
+
+    return !writer->overflow;
 }
 
+/**
+ * Fixed amount of raw bytes (byte aligned)
+ */
 inline
-void bit_write_bytes(BitWriter* const __restrict writer, const byte* const __restrict data, uint32 size) NO_EXCEPT
+bool bit_write_bytes(BitWriter* const __restrict writer, const byte* const __restrict data, uint32 size) NO_EXCEPT
 {
     bit_write_align(writer);
 
     if (writer->overflow || !size) {
-        return;
+        return !writer->overflow;
     }
 
     if (bit_writer_bits(writer) / 8 + size > writer->capacity) {
         writer->overflow = true;
 
-        return;
+        return false;
     }
 
     memcpy(writer->walk.pos, data, size);
     writer->walk.pos += size;
+
+    return true;
 }
 
 /**
@@ -654,36 +664,44 @@ uint32 bit_read(BitReader* const reader, uint32 bits) NO_EXCEPT
  * Skips the padding to the next byte boundary (the padding must be 0)
  */
 inline
-void bit_read_align(BitReader* const reader) NO_EXCEPT
+bool bit_read_align(BitReader* const reader) NO_EXCEPT
 {
     if (reader->walk.bit_pos
         && bit_read(reader, 8 - reader->walk.bit_pos) != 0
     ) {
         reader->overflow = true;
     }
+
+    return !reader->overflow;
 }
 
+/**
+ * Fixed amount of raw bytes (byte aligned)
+ */
 inline
-void bit_read_bytes(BitReader* const __restrict reader, byte* const __restrict data, uint32 size) NO_EXCEPT
+bool bit_read_bytes(BitReader* const __restrict reader, byte* const __restrict data, uint32 size) NO_EXCEPT
 {
     bit_read_align(reader);
 
     if (reader->overflow || !size) {
-        return;
+        return !reader->overflow;
     }
 
     if (size * 8 > bit_reader_remaining(reader)) {
         reader->overflow = true;
 
-        return;
+        return false;
     }
 
     memcpy(data, reader->walk.pos, size);
     reader->walk.pos += size;
+
+    return true;
 }
 
 // Quantization
 ////////////////////////////////////////
+// @question Should this be moved to Helper.h
 
 /**
  * Maps a float in [min, max] to an integer with the given amount of bits (values outside are clamped)
@@ -716,224 +734,136 @@ f32 quantize_precision(f32 min, f32 max, uint32 bits) NO_EXCEPT
     return (f32) (((f64) max - min) / (f64) bits_mask(bits) * 0.5);
 }
 
-// Serialize (same code for both directions)
-////////////////////////////////////////
-
-/**
- * The only functions that differ between writing and reading
- *
- * Every serialize_* function is a template for both stream types. Before C++17
- * IF_CONSTEXPR is a normal if and both branches are compiled for both stream
- * types, so the direction is selected by overloading instead of
- * IF_CONSTEXPR (Stream::IS_WRITING) { bit_write(...) } else { bit_read(...) }.
- * IF_CONSTEXPR is only used for code that compiles for both streams (e.g. the
- * range checks).
- * 
- * @check why is value not a const?
- */
-FORCE_INLINE
-bool serialize_bits(BitWriter* stream, uint32* value, uint32 bits) NO_EXCEPT
-{
-    bit_write(stream, *value, bits);
-
-    return !stream->overflow;
-}
-
-// @check why not create a overloaded function that requires value as input for bit_read
-FORCE_INLINE
-bool serialize_bits(BitReader* stream, uint32* value, uint32 bits) NO_EXCEPT
-{
-    *value = bit_read(stream, bits);
-
-    return !stream->overflow;
-}
-
-// @check feels useless, just use the function inside directly and make it return a boolean for overflow
-FORCE_INLINE
-bool serialize_align(BitWriter* stream) NO_EXCEPT
-{
-    bit_write_align(stream);
-
-    return !stream->overflow;
-}
-
-// @check feels useless, just use the function inside directly and make it return a boolean for overflow
-FORCE_INLINE
-bool serialize_align(BitReader* stream) NO_EXCEPT
-{
-    bit_read_align(stream);
-
-    return !stream->overflow;
-}
-
-/**
- * Fixed amount of raw bytes (byte aligned)
- * 
- * @check feels useless, just use the function inside directly and make it return a boolean for overflow
- */
-FORCE_INLINE
-bool serialize_bytes(BitWriter* stream, byte* data, uint32 size) NO_EXCEPT
-{
-    bit_write_bytes(stream, data, size);
-
-    return !stream->overflow;
-}
-
-// @check feels useless, just use the function inside directly and make it return a boolean for overflow
-FORCE_INLINE
-bool serialize_bytes(BitReader* stream, byte* data, uint32 size) NO_EXCEPT
-{
-    bit_read_bytes(stream, data, size);
-
-    return !stream->overflow;
-}
-
 /**
  * Unsigned integer with a fixed amount of bits
  *
- * Writing fails if the value doesn't fit (a value is never silently truncated).
+ * Fails if the value doesn't fit (a value is never silently truncated).
+ * Reading is bit_read() (the value always fits into the bits).
  */
-template <typename Stream, typename T>
 inline
-bool serialize_uint(Stream* stream, T* value, uint32 bits) NO_EXCEPT
+bool bit_write_uint(BitWriter* const writer, uint32 value, uint32 bits) NO_EXCEPT
 {
-    static_assert(sizeof(T) <= 4, "Use serialize_u64 for 64 bit values");
+    if (bits < 32 && value > bits_mask(bits)) {
+        writer->overflow = true;
 
-    uint32 v = 0;
-    IF_CONSTEXPR (Stream::IS_WRITING) {
-        v = (uint32) *value;
-        if (bits < 32 && v > bits_mask(bits)) {
-            stream->overflow = true;
-
-            return false;
-        }
+        return false;
     }
 
-    serialize_bits(stream, &v, bits);
-
-    IF_CONSTEXPR (Stream::IS_READING) {
-        *value = (T) v;
-    }
-
-    return !stream->overflow;
+    return bit_write(writer, value, bits);
 }
 
 /**
  * Integer in [min, max], only the bits for the range are used
  */
-template <typename Stream, typename T>
 inline
-bool serialize_int_range(Stream* stream, T* value, int32 min, int32 max) NO_EXCEPT
+bool bit_write_int_range(BitWriter* const writer, int64 value, int32 min, int32 max) NO_EXCEPT
+{
+    ASSERT_TRUE(min <= max);
+
+    if (value < min || value > max) {
+        writer->overflow = true;
+
+        return false;
+    }
+
+    return bit_write(writer, (uint32) (value - min), bits_required((uint32) ((int64) max - min)));
+}
+
+/**
+ * @return int32 Value, min if the data is invalid (overflow is set)
+ */
+inline
+int32 bit_read_int_range(BitReader* const reader, int32 min, int32 max) NO_EXCEPT
 {
     ASSERT_TRUE(min <= max);
 
     const uint32 range = (uint32) ((int64) max - min);
-    const uint32 bits = bits_required(range);
+    const uint32 v = bit_read(reader, bits_required(range));
 
-    uint32 v = 0;
-    IF_CONSTEXPR (Stream::IS_WRITING) {
-        const int64 current = (int64) *value;
-        if (current < min || current > max) {
-            stream->overflow = true;
+    // A corrupted value may use all bits of the field
+    if (v > range) {
+        reader->overflow = true;
 
-            return false;
-        }
-
-        v = (uint32) (current - min);
+        return min;
     }
 
-    serialize_bits(stream, &v, bits);
-
-    IF_CONSTEXPR (Stream::IS_READING) {
-        // A corrupted value may use all bits of the field
-        if (v > range) {
-            stream->overflow = true;
-
-            return false;
-        }
-
-        *value = (T) ((int64) min + v);
-    }
-
-    return !stream->overflow;
+    return (int32) ((int64) min + v);
 }
 
-template <typename Stream>
 inline
-bool serialize_bool(Stream* stream, bool* value) NO_EXCEPT
+bool bit_write_u64(BitWriter* const writer, uint64 value) NO_EXCEPT
 {
-    uint32 v = *value ? 1 : 0;
-    serialize_bits(stream, &v, 1);
-    *value = v != 0;
+    bit_write(writer, (uint32) value, 32);
 
-    return !stream->overflow;
+    return bit_write(writer, (uint32) (value >> 32), 32);
 }
 
-template <typename Stream>
 inline
-bool serialize_u64(Stream* stream, uint64* value) NO_EXCEPT
+uint64 bit_read_u64(BitReader* const reader) NO_EXCEPT
 {
-    uint32 low = (uint32) *value;
-    uint32 high = (uint32) (*value >> 32);
+    const uint32 low = bit_read(reader, 32);
+    const uint32 high = bit_read(reader, 32);
 
-    serialize_bits(stream, &low, 32);
-    serialize_bits(stream, &high, 32);
-
-    *value = ((uint64) high << 32) | low;
-
-    return !stream->overflow;
+    return ((uint64) high << 32) | low;
 }
 
 /**
  * Float without precision loss (32 bits)
  */
-template <typename Stream>
 inline
-bool serialize_float(Stream* stream, f32* value) NO_EXCEPT
+bool bit_write_f32(BitWriter* const writer, f32 value) NO_EXCEPT
 {
     uint32 v;
-    memcpy(&v, value, sizeof(v));
-    serialize_bits(stream, &v, 32);
-    memcpy(value, &v, sizeof(v));
+    memcpy(&v, &value, sizeof(v));
 
-    return !stream->overflow;
+    return bit_write(writer, v, 32);
+}
+
+inline
+f32 bit_read_f32(BitReader* const reader) NO_EXCEPT
+{
+    const uint32 v = bit_read(reader, 32);
+
+    f32 value;
+    memcpy(&value, &v, sizeof(value));
+
+    return value;
 }
 
 /**
- * Float in [min, max] quantized to the given amount of bits
+ * Float in [min, max] quantized to the given amount of bits (values outside are clamped)
  *
  * Precision = (max - min) / (2^bits - 1), e.g. [0, 32] with 12 bits = 0.0078
  */
-template <typename Stream>
-inline
-bool serialize_float_range(Stream* stream, f32* value, f32 min, f32 max, uint32 bits) NO_EXCEPT
+FORCE_INLINE
+bool bit_write_f32_range(BitWriter* const writer, f32 value, f32 min, f32 max, uint32 bits) NO_EXCEPT
 {
-    uint32 v = 0;
-    IF_CONSTEXPR (Stream::IS_WRITING) {
-        v = quantize_float(*value, min, max, bits);
-    }
-
-    serialize_bits(stream, &v, bits);
-
-    IF_CONSTEXPR (Stream::IS_READING) {
-        *value = dequantize_float(v, min, max, bits);
-    }
-
-    return !stream->overflow;
+    return bit_write(writer, quantize_float(value, min, max, bits), bits);
 }
 
-template <typename Stream>
-inline
-bool serialize_v3_range(Stream* stream, v3_f32* value, f32 min, f32 max, uint32 bits) NO_EXCEPT
+FORCE_INLINE
+f32 bit_read_f32_range(BitReader* const reader, f32 min, f32 max, uint32 bits) NO_EXCEPT
 {
-    if (!serialize_float_range(stream, &value->x, min, max, bits)
-        || !serialize_float_range(stream, &value->y, min, max, bits)
-        || !serialize_float_range(stream, &value->z, min, max, bits)
-    ) {
-        return false;
-    }
+    return dequantize_float(bit_read(reader, bits), min, max, bits);
+}
 
-    return true;
+inline
+bool bit_write_v3_range(BitWriter* const __restrict writer, const v3_f32* const __restrict value, f32 min, f32 max, uint32 bits) NO_EXCEPT
+{
+    bit_write_f32_range(writer, value->x, min, max, bits);
+    bit_write_f32_range(writer, value->y, min, max, bits);
+
+    return bit_write_f32_range(writer, value->z, min, max, bits);
+}
+
+inline
+bool bit_read_v3_range(BitReader* const __restrict reader, v3_f32* const __restrict value, f32 min, f32 max, uint32 bits) NO_EXCEPT
+{
+    value->x = bit_read_f32_range(reader, min, max, bits);
+    value->y = bit_read_f32_range(reader, min, max, bits);
+    value->z = bit_read_f32_range(reader, min, max, bits);
+
+    return !reader->overflow;
 }
 
 /**
@@ -942,73 +872,72 @@ bool serialize_v3_range(Stream* stream, v3_f32* value, f32 min, f32 max, uint32 
  *
  * Size = 2 + 3 * bits, e.g. 9 bits -> 29 bits instead of 128
  */
-template <typename Stream>
+#define BIT_QUATERNION_LIMIT 0.70710678f
+
 inline
-bool serialize_quaternion(Stream* stream, quaternion* value, uint32 bits) NO_EXCEPT
+bool bit_write_quaternion(BitWriter* const __restrict writer, const quaternion* const __restrict value, uint32 bits) NO_EXCEPT
 {
-    const f32 limit = 0.70710678f;
+    f32 q[4] = {value->x, value->y, value->z, value->w};
+
+    const f32 length = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (length > 0.0f) {
+        for (int32 i = 0; i < 4; ++i) {
+            q[i] /= length;
+        }
+    } else {
+        q[3] = 1.0f;
+    }
 
     uint32 largest = 0;
-    f32 others[3] = {0.0f, 0.0f, 0.0f};
-
-    IF_CONSTEXPR (Stream::IS_WRITING) {
-        f32 q[4] = {value->x, value->y, value->z, value->w};
-
-        const f32 length = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-        if (length > 0.0f) {
-            for (int32 i = 0; i < 4; ++i) {
-                q[i] /= length;
-            }
-        } else {
-            q[3] = 1.0f;
-        }
-
-        for (uint32 i = 1; i < 4; ++i) {
-            if (fabsf(q[i]) > fabsf(q[largest])) {
-                largest = i;
-            }
-        }
-
-        // q and -q are the same rotation -> the left out component is always positive
-        const f32 sign = q[largest] < 0.0f ? -1.0f : 1.0f;
-
-        int32 n = 0;
-        for (uint32 i = 0; i < 4; ++i) {
-            if (i != largest) {
-                others[n++] = q[i] * sign;
-            }
+    for (uint32 i = 1; i < 4; ++i) {
+        if (fabsf(q[i]) > fabsf(q[largest])) {
+            largest = i;
         }
     }
 
-    serialize_bits(stream, &largest, 2);
+    // q and -q are the same rotation -> the left out component is always positive
+    const f32 sign = q[largest] < 0.0f ? -1.0f : 1.0f;
 
+    bit_write(writer, largest, 2);
+
+    for (uint32 i = 0; i < 4; ++i) {
+        if (i != largest) {
+            bit_write_f32_range(writer, q[i] * sign, -BIT_QUATERNION_LIMIT, BIT_QUATERNION_LIMIT, bits);
+        }
+    }
+
+    return !writer->overflow;
+}
+
+inline
+bool bit_read_quaternion(BitReader* const __restrict reader, quaternion* const __restrict value, uint32 bits) NO_EXCEPT
+{
+    const uint32 largest = bit_read(reader, 2);
+
+    f32 others[3];
     for (int32 i = 0; i < 3; ++i) {
-        if (!serialize_float_range(stream, &others[i], -limit, limit, bits)) {
-            return false;
-        }
+        others[i] = bit_read_f32_range(reader, -BIT_QUATERNION_LIMIT, BIT_QUATERNION_LIMIT, bits);
     }
 
-    IF_CONSTEXPR (Stream::IS_READING) {
-        if (stream->overflow) {
-            return false;
-        }
-
-        const f32 sum = others[0] * others[0] + others[1] * others[1] + others[2] * others[2];
-        const f32 missing = sum < 1.0f ? sqrtf(1.0f - sum) : 0.0f;
-
-        f32 q[4];
-        int32 n = 0;
-        for (uint32 i = 0; i < 4; ++i) {
-            q[i] = i == largest ? missing : others[n++];
-        }
-
-        value->x = q[0];
-        value->y = q[1];
-        value->z = q[2];
-        value->w = q[3];
+    if (reader->overflow) {
+        return false;
     }
 
-    return !stream->overflow;
+    const f32 sum = others[0] * others[0] + others[1] * others[1] + others[2] * others[2];
+    const f32 missing = sum < 1.0f ? sqrtf(1.0f - sum) : 0.0f;
+
+    f32 q[4];
+    int32 n = 0;
+    for (uint32 i = 0; i < 4; ++i) {
+        q[i] = i == largest ? missing : others[n++];
+    }
+
+    value->x = q[0];
+    value->y = q[1];
+    value->z = q[2];
+    value->w = q[3];
+
+    return true;
 }
 
 /**
@@ -1016,34 +945,44 @@ bool serialize_quaternion(Stream* stream, quaternion* value, uint32 bits) NO_EXC
  *
  * @param uint32 capacity Size of the field incl. the null terminator
  */
-template <typename Stream>
 inline
-bool serialize_string(Stream* stream, char* value, uint32 capacity) NO_EXCEPT
+bool bit_write_string(BitWriter* const __restrict writer, const char* const __restrict value, uint32 capacity) NO_EXCEPT
 {
     ASSERT_TRUE(capacity > 0);
 
     uint32 length = 0;
-    IF_CONSTEXPR (Stream::IS_WRITING) {
-        while (length < capacity && value[length]) {
-            ++length;
-        }
-
-        if (length >= capacity) {
-            stream->overflow = true;
-
-            return false;
-        }
+    while (length < capacity && value[length]) {
+        ++length;
     }
 
-    if (!serialize_int_range(stream, &length, 0, (int32) capacity - 1)
-        || !serialize_bytes(stream, (byte *) value, length)
-    ) {
+    // No null terminator
+    if (length >= capacity) {
+        writer->overflow = true;
+
         return false;
     }
 
-    IF_CONSTEXPR (Stream::IS_READING) {
-        memset(value + length, 0, capacity - length);
+    bit_write_int_range(writer, length, 0, (int32) capacity - 1);
+
+    return bit_write_bytes(writer, (const byte *) value, length);
+}
+
+/**
+ * The rest of the field is zero filled (also on invalid data)
+ */
+inline
+bool bit_read_string(BitReader* const __restrict reader, char* const __restrict value, uint32 capacity) NO_EXCEPT
+{
+    ASSERT_TRUE(capacity > 0);
+
+    const uint32 length = (uint32) bit_read_int_range(reader, 0, (int32) capacity - 1);
+    if (!bit_read_bytes(reader, (byte *) value, length)) {
+        memset(value, 0, capacity);
+
+        return false;
     }
+
+    memset(value + length, 0, capacity - length);
 
     return true;
 }
@@ -1051,28 +990,35 @@ bool serialize_string(Stream* stream, char* value, uint32 capacity) NO_EXCEPT
 /**
  * String in a fixed size field that doesn't need a null terminator (e.g. zero padded names), only the used length is sent
  *
- * @param uint32 size Size of the field
+ * @param uint32 capacity Characters of the field
  */
-template <typename Stream>
 inline
-bool serialize_string_fixed(Stream* stream, char* value, uint32 size) NO_EXCEPT
+bool bit_write_string_fixed(BitWriter* const __restrict writer, const char* const __restrict value, uint32 capacity) NO_EXCEPT
 {
     uint32 length = 0;
-    IF_CONSTEXPR (Stream::IS_WRITING) {
-        while (length < size && value[length]) {
-            ++length;
-        }
+    while (length < capacity && value[length]) {
+        ++length;
     }
 
-    if (!serialize_int_range(stream, &length, 0, (int32) size)
-        || !serialize_bytes(stream, (byte *) value, length)
-    ) {
+    bit_write_int_range(writer, length, 0, (int32) capacity);
+
+    return bit_write_bytes(writer, (const byte *) value, length);
+}
+
+/**
+ * The rest of the field is zero filled (also on invalid data)
+ */
+inline
+bool bit_read_string_fixed(BitReader* const __restrict reader, char* const __restrict value, uint32 capacity) NO_EXCEPT
+{
+    const uint32 length = (uint32) bit_read_int_range(reader, 0, (int32) capacity);
+    if (!bit_read_bytes(reader, (byte *) value, length)) {
+        memset(value, 0, capacity);
+
         return false;
     }
 
-    IF_CONSTEXPR (Stream::IS_READING) {
-        memset(value + length, 0, size - length);
-    }
+    memset(value + length, 0, capacity - length);
 
     return true;
 }
@@ -1080,32 +1026,45 @@ bool serialize_string_fixed(Stream* stream, char* value, uint32 size) NO_EXCEPT
 /**
  * String with an explicit length field (e.g. name + name_length), the length is sent once
  *
- * @param T*        length  Length field of the string
- * @param uint32    size    Size of the string field
+ * @param uint32 length   Length of the string (fails if > capacity)
+ * @param uint32 capacity Characters of the string field
  */
-template <typename Stream, typename T>
 inline
-bool serialize_string_length(Stream* stream, char* value, T* length, uint32 size) NO_EXCEPT
+bool bit_write_string_length(BitWriter* const __restrict writer, const char* const __restrict value, uint32 length, uint32 capacity) NO_EXCEPT
 {
-    if (!serialize_int_range(stream, length, 0, (int32) size)
-        || !serialize_bytes(stream, (byte *) value, (uint32) *length)
-    ) {
+    if (!bit_write_int_range(writer, length, 0, (int32) capacity)) {
         return false;
     }
 
-    IF_CONSTEXPR (Stream::IS_READING) {
-        memset(value + *length, 0, size - (uint32) *length);
+    return bit_write_bytes(writer, (const byte *) value, length);
+}
+
+/**
+ * The rest of the field is zero filled (also on invalid data)
+ *
+ * @return uint32 Length of the string, 0 on invalid data (overflow is set)
+ */
+inline
+uint32 bit_read_string_length(BitReader* const __restrict reader, char* const __restrict value, uint32 capacity) NO_EXCEPT
+{
+    const uint32 length = (uint32) bit_read_int_range(reader, 0, (int32) capacity);
+    if (!bit_read_bytes(reader, (byte *) value, length)) {
+        memset(value, 0, capacity);
+
+        return 0;
     }
 
-    return true;
+    memset(value + length, 0, capacity - length);
+
+    return length;
 }
 
 #if OMS_LITTLE_ENDIAN
-    #define SWAP_ENDIAN_LITTLE_SIMD(val, result, size, steps) ((void)0)
-    #define SWAP_ENDIAN_BIG_SIMD(val, result, size, steps) endian_swap((val), (result), (size), (steps))
+    #define SWAP_ENDIAN_LITTLE_SIMD(val, result, count, steps) ((void)0)
+    #define SWAP_ENDIAN_BIG_SIMD(val, result, count, steps) endian_swap((val), (result), (count), (steps))
 #else
-    #define SWAP_ENDIAN_LITTLE_SIMD(val, result, size, steps) endian_swap((val), (result), (size), (steps))
-    #define SWAP_ENDIAN_BIG_SIMD(val, result, size, steps) ((void)0)
+    #define SWAP_ENDIAN_LITTLE_SIMD(val, result, count, steps) endian_swap((val), (result), (count), (steps))
+    #define SWAP_ENDIAN_BIG_SIMD(val, result, count, steps) ((void)0)
 #endif
 
 #endif

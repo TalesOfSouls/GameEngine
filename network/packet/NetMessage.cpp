@@ -16,21 +16,19 @@
 inline
 void net_message_header_write(byte* const __restrict out, const NetMessageHeader* const __restrict header) NO_EXCEPT
 {
-    out[0] = header->type;
-    out[1] = header->operation;
-
-    net_write_u32(out + 2, header->request_id);
-    net_write_u16(out + 6, (uint16) header->status);
+    byte* pos = write_le(out, header->type);
+    pos = write_le(pos, header->operation);
+    pos = write_le(pos, header->request_id);
+    write_le(pos, header->status);
 }
 
 inline
 void net_message_header_read(const byte* const __restrict in, NetMessageHeader* const __restrict header) NO_EXCEPT
 {
-    header->type = in[0];
-    header->operation = in[1];
-
-    header->request_id = net_read_u32(in + 2);
-    header->status = (int16) net_read_u16(in + 6);
+    const byte* pos = read_le(in, &header->type);
+    pos = read_le(pos, &header->operation);
+    pos = read_le(pos, &header->request_id);
+    read_le(pos, &header->status);
 }
 
 /**

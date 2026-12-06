@@ -29,21 +29,22 @@ static void test_drm_decode_all() {
     TEST_TRUE(_drm_decoded_max_len > 0);
 
     size_t total = 0;
+    int32 wrong = 0;
     for (size_t i = 0; i < DRM_PATTERN_COUNT; ++i) {
-        TEST_NOT_EQUALS(_drm_decoded_sigs[i].data, NULL);
-        TEST_EQUALS(_drm_decoded_sigs[i].length, _drm_patterns[i].length);
+        wrong += !_drm_decoded_sigs[i].data;
+        wrong += _drm_decoded_sigs[i].length != _drm_patterns[i].length;
 
         // The decoded signature differs from the encoded one
-        TEST_TRUE(
-            memcmp(
-                _drm_decoded_sigs[i].data,
-                _drm_patterns[i].encrypted_pattern,
-                _drm_patterns[i].length
-            ) != 0
-        );
+        wrong += memcmp(
+            _drm_decoded_sigs[i].data,
+            _drm_patterns[i].encrypted_pattern,
+            _drm_patterns[i].length
+        ) == 0;
 
         total += _drm_decoded_sigs[i].length;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(total, DRM_DECODED_BYTES);
 }

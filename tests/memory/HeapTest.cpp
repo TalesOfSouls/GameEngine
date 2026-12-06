@@ -78,13 +78,16 @@ static void test_heap_push_pop_order() {
 
     // A max heap pops in descending order
     const int32 expected[] = {9, 6, 5, 4, 3, 2, 1, 1};
+    int32 wrong = 0;
     for (uint32 i = 0; i < ARRAY_COUNT(expected); ++i) {
         int32 out = 0;
         heap_pop(&heap, &out);
 
-        TEST_EQUALS(out, expected[i]);
-        TEST_EQUALS(heap.size, ARRAY_COUNT(expected) - 1 - i);
+        wrong += out != expected[i];
+        wrong += heap.size != ARRAY_COUNT(expected) - 1 - i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(heap.size, 0);
 
@@ -151,10 +154,13 @@ static void test_heap_push_pop_mixed() {
     TEST_EQUALS(heap.size, 5);
 
     const int32 expected[] = {9, 8, 7, 2, 1};
+    int32 wrong = 0;
     for (uint32 i = 0; i < ARRAY_COUNT(expected); ++i) {
         heap_pop(&heap, &out);
-        TEST_EQUALS(out, expected[i]);
+        wrong += out != expected[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(heap.size, 0);
 
@@ -214,11 +220,14 @@ static void test_heap_init() {
     TEST_EQUALS(*(int32 *) heap_peek(&heap), 9);
 
     const int32 expected[] = {9, 8, 5, 4, 2, 1};
+    int32 wrong = 0;
     for (uint32 i = 0; i < ARRAY_COUNT(expected); ++i) {
         int32 out = 0;
         heap_pop(&heap, &out);
-        TEST_EQUALS(out, expected[i]);
+        wrong += out != expected[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(heap.size, 0);
 
@@ -256,11 +265,14 @@ static void test_heap_duplicates() {
 
     // Duplicates are kept and don't break the ordering
     const int32 expected[] = {7, 7, 7, 3, 3};
+    int32 wrong = 0;
     for (uint32 i = 0; i < ARRAY_COUNT(expected); ++i) {
         int32 out = 0;
         heap_pop(&heap, &out);
-        TEST_EQUALS(out, expected[i]);
+        wrong += out != expected[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(heap.size, 0);
 

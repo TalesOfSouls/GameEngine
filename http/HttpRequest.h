@@ -8,6 +8,7 @@
 #define COMS_JINGGA_HTTP_REQUEST_H
 
 #include "../stdlib/Stdlib.h"
+#include "../system/Console.h"
 #include "../utils/StringUtils.h"
 #include "../log/Log.h"
 
@@ -432,8 +433,8 @@ void parse_multipart_data(const char* __restrict body, const char* __restrict bo
             *headers_end = '\0'; // Terminate headers
             char *content = headers_end + 4; // Skip "\r\n\r\n"
 
-            printf("Part Headers:\n%s\n", part);
-            printf("Part Content:\n%s\n", content);
+            printf_fast("Part Headers:\n%s\n", part);
+            printf_fast("Part Content:\n%s\n", content);
         }
 
         part = strtok(NULL, boundary, &part_key);
@@ -472,7 +473,7 @@ int main() {
             if (boundary_start) {
                 char boundary[128];
                 sscanf(boundary_start, "boundary=%127s", boundary);
-                printf("\nParsing multipart data with boundary: %s\n", boundary);
+                printf_fast("\nParsing multipart data with boundary: %s\n", boundary);
                 parse_multipart_data(request.body, boundary);
             }
             break;

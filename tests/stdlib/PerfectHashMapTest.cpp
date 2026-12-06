@@ -116,9 +116,12 @@ static void test_perfect_hashmap_alloc_size() {
     TEST_EQUALS(perfect_hashmap_size(32, sizeof(PerfectHashEntryInt32)), 32 * (int64) sizeof(PerfectHashEntryInt32));
 
     // The entry memory is zero initialized -> every key is empty
+    int32 wrong = 0;
     for (int32 i = 0; i < 32; ++i) {
-        TEST_EQUALS(hm.hash_entries[i * hm.entry_size], 0);
+        wrong += hm.hash_entries[i * hm.entry_size] != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The memory is aligned like a platform allocation
     TEST_TRUE(((uintptr_t) hm.hash_entries & (sizeof(size_t) - 1)) == 0);
@@ -147,12 +150,18 @@ static void test_perfect_hashmap_prepare_int32() {
 
     // Every key has its own slot
     bool used[TEST_PERFECT_MAP_TABLE_SIZE] = {false};
+    int32 wrong = 0;
     for (int32 i = 0; i < key_count; ++i) {
         const uint32 index = test_perfect_map_index(&hm, keys[i]);
-        TEST_TRUE(index < (uint32) hm.map_count);
-        TEST_FALSE(used[index]);
+        if (index >= (uint32) hm.map_count || used[index]) {
+            ++wrong;
+            continue;
+        }
+
         used[index] = true;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Insert all keys
     for (int32 i = 0; i < key_count; ++i) {
@@ -160,15 +169,18 @@ static void test_perfect_hashmap_prepare_int32() {
     }
 
     // Every inserted key is reachable and stores key + value
+    wrong = 0;
     for (int32 i = 0; i < key_count; ++i) {
         PerfectHashEntry* entry = perfect_hashmap_entry_get(&hm, keys[i]);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(strcmp(entry->key, keys[i]), 0);
-
         PerfectHashEntryInt32* typed = test_perfect_map_entry<PerfectHashEntryInt32>(&hm, keys[i]);
-        TEST_EQUALS(typed->value, i * 3);
-        TEST_EQUALS(strcmp(typed->key, keys[i]), 0);
+
+        wrong += !entry
+            || strcmp(entry->key, keys[i]) != 0
+            || typed->value != i * 3
+            || strcmp(typed->key, keys[i]) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // A key that isn't in the map returns NULL
     TEST_EQUALS(perfect_hashmap_entry_get(&hm, "missing_0"), NULL);
@@ -210,14 +222,15 @@ static void test_perfect_hashmap_insert_types() {
             perfect_hashmap_insert(&hm, keys[i], (int64) 1000000007LL * (i + 1));
         }
 
+        TEST_EQUALS((int32) sizeof(PerfectHashEntryInt64), (int32) hm.entry_size);
+
+        int32 wrong = 0;
         for (int32 i = 0; i < key_count; ++i) {
-            TEST_NOT_EQUALS(perfect_hashmap_entry_get(&hm, keys[i]), NULL);
-            TEST_EQUALS(
-                (long long) test_perfect_map_entry<PerfectHashEntryInt64>(&hm, keys[i])->value,
-                (long long) (1000000007LL * (i + 1))
-            );
-            TEST_EQUALS((int32) sizeof(PerfectHashEntryInt64), (int32) hm.entry_size);
+            wrong += !perfect_hashmap_entry_get(&hm, keys[i])
+                || test_perfect_map_entry<PerfectHashEntryInt64>(&hm, keys[i])->value != (int64) (1000000007LL * (i + 1));
         }
+
+        TEST_EQUALS(wrong, 0);
 
         perfect_hashmap_free(&hm);
     }
@@ -231,12 +244,15 @@ static void test_perfect_hashmap_insert_types() {
             perfect_hashmap_insert(&hm, keys[i], i, i * i);
         }
 
+        int32 wrong = 0;
         for (int32 i = 0; i < key_count; ++i) {
             PerfectHashEntryInt32Int32* entry = test_perfect_map_entry<PerfectHashEntryInt32Int32>(&hm, keys[i]);
-            TEST_EQUALS(entry->value, i);
-            TEST_EQUALS(entry->value2, i * i);
-            TEST_NOT_EQUALS(perfect_hashmap_entry_get(&hm, keys[i]), NULL);
+            wrong += entry->value != i
+                || entry->value2 != i * i
+                || !perfect_hashmap_entry_get(&hm, keys[i]);
         }
+
+        TEST_EQUALS(wrong, 0);
 
         perfect_hashmap_free(&hm);
     }
@@ -250,12 +266,12 @@ static void test_perfect_hashmap_insert_types() {
             perfect_hashmap_insert(&hm, keys[i], (uintptr_t) (0x1000 + i));
         }
 
+        int32 wrong = 0;
         for (int32 i = 0; i < key_count; ++i) {
-            TEST_EQUALS(
-                (long long) test_perfect_map_entry<PerfectHashEntryUIntPtr>(&hm, keys[i])->value,
-                (long long) (0x1000 + i)
-            );
+            wrong += test_perfect_map_entry<PerfectHashEntryUIntPtr>(&hm, keys[i])->value != (uintptr_t) (0x1000 + i);
         }
+
+        TEST_EQUALS(wrong, 0);
 
         perfect_hashmap_free(&hm);
     }
@@ -269,10 +285,13 @@ static void test_perfect_hashmap_insert_types() {
             perfect_hashmap_insert(&hm, keys[i], (void *) &payload[i]);
         }
 
+        int32 wrong = 0;
         for (int32 i = 0; i < key_count; ++i) {
-            TEST_EQUALS(test_perfect_map_entry<PerfectHashEntryVoidP>(&hm, keys[i])->value, &payload[i]);
-            TEST_EQUALS(perfect_hashmap_entry_get(&hm, keys[i])->value, (byte *) &payload[i]);
+            wrong += test_perfect_map_entry<PerfectHashEntryVoidP>(&hm, keys[i])->value != (void *) &payload[i]
+                || perfect_hashmap_entry_get(&hm, keys[i])->value != (byte *) &payload[i];
         }
+
+        TEST_EQUALS(wrong, 0);
 
         perfect_hashmap_free(&hm);
     }
@@ -286,9 +305,12 @@ static void test_perfect_hashmap_insert_types() {
             perfect_hashmap_insert(&hm, keys[i], (f32) i * 0.5f);
         }
 
+        int32 wrong = 0;
         for (int32 i = 0; i < key_count; ++i) {
-            TEST_EQUALS_WITH_DELTA(test_perfect_map_entry<PerfectHashEntryFloat>(&hm, keys[i])->value, (f32) i * 0.5f, 0.000001);
+            wrong += fabsf(test_perfect_map_entry<PerfectHashEntryFloat>(&hm, keys[i])->value - (f32) i * 0.5f) > 0.000001f;
         }
+
+        TEST_EQUALS(wrong, 0);
 
         perfect_hashmap_free(&hm);
     }
@@ -304,9 +326,12 @@ static void test_perfect_hashmap_insert_types() {
             perfect_hashmap_insert(&hm, keys[i], (const char *) values[i]);
         }
 
+        int32 wrong = 0;
         for (int32 i = 0; i < key_count; ++i) {
-            TEST_EQUALS(strcmp(test_perfect_map_entry<PerfectHashEntryStr>(&hm, keys[i])->value, values[i]), 0);
+            wrong += strcmp(test_perfect_map_entry<PerfectHashEntryStr>(&hm, keys[i])->value, values[i]) != 0;
         }
+
+        TEST_EQUALS(wrong, 0);
 
         perfect_hashmap_free(&hm);
     }
@@ -336,14 +361,17 @@ static void test_perfect_hashmap_delete() {
     perfect_hashmap_delete_entry(&hm, keys[3]);
     TEST_EQUALS(perfect_hashmap_entry_get(&hm, keys[3]), NULL);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < key_count; ++i) {
         if (i == 3) {
             continue;
         }
 
-        TEST_NOT_EQUALS(perfect_hashmap_entry_get(&hm, keys[i]), NULL);
-        TEST_EQUALS(test_perfect_map_entry<PerfectHashEntryInt32>(&hm, keys[i])->value, i);
+        wrong += !perfect_hashmap_entry_get(&hm, keys[i])
+            || test_perfect_map_entry<PerfectHashEntryInt32>(&hm, keys[i])->value != i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Deleting again (or a key that was never inserted) is a no-op
     perfect_hashmap_delete_entry(&hm, keys[3]);
@@ -385,10 +413,13 @@ static void test_perfect_hashmap_long_keys() {
         perfect_hashmap_insert(&hm, keys[i], i);
     }
 
+    int32 wrong = 0;
     for (int32 i = 0; i < key_count; ++i) {
-        TEST_NOT_EQUALS(perfect_hashmap_entry_get(&hm, keys[i]), NULL);
-        TEST_EQUALS(test_perfect_map_entry<PerfectHashEntryInt32>(&hm, keys[i])->value, i);
+        wrong += !perfect_hashmap_entry_get(&hm, keys[i])
+            || test_perfect_map_entry<PerfectHashEntryInt32>(&hm, keys[i])->value != i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Short keys are stored unchanged
     TEST_EQUALS(strcmp(test_perfect_map_entry<PerfectHashEntryInt32>(&hm, "a")->key, "a"), 0);
@@ -469,11 +500,14 @@ static void test_perfect_hashmap_dump_load() {
     TEST_EQUALS(loaded.hash_function, hm.hash_function);
 
     // The loaded map has to contain the same entries
+    int32 wrong = 0;
     for (int32 i = 0; i < key_count; ++i) {
-        TEST_NOT_EQUALS(perfect_hashmap_entry_get(&loaded, keys[i]), NULL);
-        TEST_EQUALS(test_perfect_map_entry<PerfectHashEntryInt32>(&loaded, keys[i])->value, i * 11);
-        TEST_EQUALS(strcmp(test_perfect_map_entry<PerfectHashEntryInt32>(&loaded, keys[i])->key, keys[i]), 0);
+        wrong += !perfect_hashmap_entry_get(&loaded, keys[i])
+            || test_perfect_map_entry<PerfectHashEntryInt32>(&loaded, keys[i])->value != i * 11
+            || strcmp(test_perfect_map_entry<PerfectHashEntryInt32>(&loaded, keys[i])->key, keys[i]) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(perfect_hashmap_entry_get(&loaded, "dump_missing"), NULL);
     TEST_MEMORY_EQUALS(hm.hash_entries, loaded.hash_entries, hm.map_count * hm.entry_size);
@@ -513,11 +547,13 @@ static void test_perfect_hashmap_ref() {
 
     TEST_EQUALS(ref.data_pos, key_count * 8);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < key_count; ++i) {
-        byte* value = perfect_hashmap_get_value(&ref, keys[i]);
-        TEST_NOT_EQUALS(value, NULL);
-        TEST_MEMORY_EQUALS(value, values[i], 8);
+        const byte* value = perfect_hashmap_get_value(&ref, keys[i]);
+        wrong += !value || memcmp(value, values[i], 8) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(perfect_hashmap_get_value(&ref, "blob_missing"), NULL);
 
@@ -566,26 +602,27 @@ static void test_perfect_hashmap_from_hashmap() {
 
 static void test_perfect_hashmap_hash_functions() {
     // Every function of the table has to be deterministic
+    int32 wrong = 0;
     for (int32 i = 0; i < (int32) ARRAY_COUNT(TEST_PERFECT_HASH_FUNCTIONS); ++i) {
         const TestPerfectHashFunction function = TEST_PERFECT_HASH_FUNCTIONS[i];
 
         const uint64 first = function("key_0", 1234);
-        const uint64 second = function("key_0", 1234);
-        TEST_EQUALS((long long) first, (long long) second);
 
-        // The table of the map and the local copy have to agree
-        TEST_EQUALS((long long) PERFECT_HASH_FUNCTIONS[i]("key_0", 1234), (long long) function("key_0", 1234));
-
-        // Different keys have to produce different hashes
-        TEST_NOT_EQUALS((long long) first, (long long) function("key_1", 1234));
-        TEST_NOT_EQUALS((long long) function("key_1", 1234), (long long) function("key_2", 1234));
-
-        // The empty key is allowed
-        TEST_EQUALS((long long) function("", 1234), (long long) function("", 1234));
+        wrong += first != function("key_0", 1234)
+            // The table of the map and the local copy have to agree
+            || PERFECT_HASH_FUNCTIONS[i]("key_0", 1234) != first
+            // Different keys have to produce different hashes
+            || first == function("key_1", 1234)
+            || function("key_1", 1234) == function("key_2", 1234)
+            // The empty key is allowed
+            || function("", 1234) != function("", 1234);
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_perfect_hashmap_hash_seed() {
+    int32 wrong = 0;
     for (int32 i = 0; i < (int32) ARRAY_COUNT(TEST_PERFECT_HASH_FUNCTIONS); ++i) {
         const TestPerfectHashFunction function = TEST_PERFECT_HASH_FUNCTIONS[i];
 
@@ -594,12 +631,13 @@ static void test_perfect_hashmap_hash_seed() {
         const uint64 seed_c = function("key_1", 3);
 
         // The seed has to influence the hash, otherwise the seed search can't work
-        TEST_NOT_EQUALS((long long) seed_a, (long long) seed_b);
-        TEST_NOT_EQUALS((long long) seed_b, (long long) seed_c);
-
-        // Same seed -> same hash
-        TEST_EQUALS((long long) function("key_1", 1), (long long) seed_a);
+        wrong += seed_a == seed_b
+            || seed_b == seed_c
+            // Same seed -> same hash
+            || function("key_1", 1) != seed_a;
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_perfect_hashmap_prepare_search() {

@@ -35,7 +35,7 @@
  * Every iteration processes a whole register of int16 values (32 / 16 / 8) -> never writes behind result + size
  */
 inline
-void simd_mult(const int16* __restrict a, f32 b, int16* __restrict result, int32 size, int32 steps = 16)
+void simd_mult(const int16* __restrict a, f32 b, int16* __restrict result, int32 count, int32 steps = 16)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -46,7 +46,7 @@ void simd_mult(const int16* __restrict a, f32 b, int16* __restrict result, int32
             const __m512 b_16 = _mm512_set1_ps(b);
 
             // 32 int16 per iteration
-            for (; i <= size - 32; i += 32) {
+            for (; i <= count - 32; i += 32) {
                 const __m512i a_16 = _mm512_load_si512((const __m512i*) a);
 
                 const __m512 lo = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_cvtepi16_epi32(_mm512_extracti64x4_epi64(a_16, 0))), b_16);
@@ -70,7 +70,7 @@ void simd_mult(const int16* __restrict a, f32 b, int16* __restrict result, int32
             const __m256 b_8 = _mm256_set1_ps(b);
 
             // 16 int16 per iteration
-            for (; i <= size - 16; i += 16) {
+            for (; i <= count - 16; i += 16) {
                 const __m256i a_8 = _mm256_load_si256((const __m256i*) a);
 
                 const __m256 lo = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(_mm256_extracti128_si256(a_8, 0))), b_8);
@@ -93,7 +93,7 @@ void simd_mult(const int16* __restrict a, f32 b, int16* __restrict result, int32
             const __m128 b_4 = _mm_set1_ps(b);
 
             // 8 int16 per iteration
-            for (; i <= size - 8; i += 8) {
+            for (; i <= count - 8; i += 8) {
                 const __m128i a_4 = _mm_load_si128((const __m128i*) a);
 
                 const __m128 lo = _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(a_4)), b_4);
@@ -108,7 +108,7 @@ void simd_mult(const int16* __restrict a, f32 b, int16* __restrict result, int32
     #endif
 
     // Handle any remaining elements
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = (int16) ((f32) (*a) * b);
         ++a;
         ++result;

@@ -13,6 +13,12 @@
 #include <windows.h>
 
 FORCE_INLINE
+bool window_is_created(const Window* const w) NO_EXCEPT
+{
+    return w->platform_window && ((const WindowPlatform *) w->platform_window)->hwnd;
+}
+
+FORCE_INLINE
 v2_uint16 monitor_dimensions_get()
 {
     return {(uint16) GetSystemMetrics(SM_CXSCREEN), (uint16) GetSystemMetrics(SM_CYSCREEN)};
@@ -305,6 +311,32 @@ void window_mouse_clip_validate(Window* const w) NO_EXCEPT
     ) {
         ClipCursor(&rect);
     }
+}
+
+/**
+ * Releases the cursor
+ *
+ * @param Window* w Window
+ *
+ * @return void
+ */
+FORCE_INLINE
+void window_mouse_unclip(Window* const) NO_EXCEPT
+{
+    ClipCursor(NULL);
+}
+
+/**
+ * Checks if the window is the foreground window
+ *
+ * @param Window* w Window
+ *
+ * @return bool
+ */
+FORCE_INLINE
+bool window_has_focus(const Window* const w) NO_EXCEPT
+{
+    return GetForegroundWindow() == ((const WindowPlatform *) w->platform_window)->hwnd;
 }
 
 FORCE_INLINE

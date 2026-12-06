@@ -4,14 +4,18 @@
  * @link      https://jingga.app
  */
 #pragma once
-#ifndef COMS_STDLIB_SIMD_F32_H
-#define COMS_STDLIB_SIMD_F32_H
+#ifndef COMS_STDLIB_SIMD_F32_AVX2_H
+#define COMS_STDLIB_SIMD_F32_AVX2_H
 
 #include <immintrin.h>
 #include <xmmintrin.h>
 
 #include "../../../stdlib/Stdlib.h"
 #include "SIMD_SVML_AVX2.h"
+#include "SIMD_I32_AVX2.h"
+
+// 8 lane f32 vector (lane 0 = first element in memory)
+// Comparisons return masks (all bits set = true per lane), @see which_true(), simd_select()
 
 struct f32_8 {
     union {
@@ -33,15 +37,23 @@ inline f32_8 load_f32_8(const f32* mem)
     return simd;
 }
 
+// Unaligned load
 inline f32_8 init_f32_8(const f32* mem)
 {
     f32_8 simd;
-    simd.s = _mm256_set_ps(mem[0], mem[1], mem[2], mem[3], mem[4], mem[5], mem[6], mem[7]);
+    simd.s = _mm256_loadu_ps(mem);
 
     return simd;
 }
 
+// Aligned store (32 bytes)
 inline void unload_f32_8(f32_8 a, f32 *array) { _mm256_store_ps(array, a.s); }
+
+// Stores the lanes of the mask only (no alignment needed)
+inline void unload_masked_f32_8(f32_8 a, f32* array, f32_8 mask)
+{
+    _mm256_maskstore_ps(array, _mm256_castps_si256(mask.s), a.s);
+}
 
 inline f32_8 init_zero_f32_8()
 {
@@ -65,7 +77,16 @@ inline f32_8 init_values_f32_8(
 )
 {
     f32_8 simd;
-    simd.s = _mm256_set_ps(a, b, c, d, e, f, g, h);
+    simd.s = _mm256_setr_ps(a, b, c, d, e, f, g, h);
+
+    return simd;
+}
+
+// 0, 1, ..., 7
+inline f32_8 init_lanes_f32_8()
+{
+    f32_8 simd;
+    simd.s = _mm256_setr_ps(0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f);
 
     return simd;
 }
@@ -147,6 +168,21 @@ inline f32_8 &operator^=(f32_8 &a, f32_8 b)
     return a;
 }
 
+// Vector op scalar (the scalar is used for every lane)
+inline f32_8 operator+(f32_8 a, f32 b) { return a + init_value_f32_8(b); }
+inline f32_8 operator+(f32 a, f32_8 b) { return init_value_f32_8(a) + b; }
+inline f32_8 operator-(f32_8 a, f32 b) { return a - init_value_f32_8(b); }
+inline f32_8 operator-(f32 a, f32_8 b) { return init_value_f32_8(a) - b; }
+inline f32_8 operator*(f32_8 a, f32 b) { return a * init_value_f32_8(b); }
+inline f32_8 operator*(f32 a, f32_8 b) { return init_value_f32_8(a) * b; }
+inline f32_8 operator/(f32_8 a, f32 b) { return a / init_value_f32_8(b); }
+inline f32_8 operator/(f32 a, f32_8 b) { return init_value_f32_8(a) / b; }
+
+inline f32_8 &operator+=(f32_8 &a, f32 b) { a = a + b; return a; }
+inline f32_8 &operator-=(f32_8 &a, f32 b) { a = a - b; return a; }
+inline f32_8 &operator*=(f32_8 &a, f32 b) { a = a * b; return a; }
+inline f32_8 &operator/=(f32_8 &a, f32 b) { a = a / b; return a; }
+
 inline f32_8 operator<(f32_8 a, f32_8 b)
 {
     f32_8 simd;
@@ -195,6 +231,11 @@ inline f32_8 operator!=(f32_8 a, f32_8 b)
     return simd;
 }
 
+inline f32_8 operator<(f32_8 a, f32 b) { return a < init_value_f32_8(b); }
+inline f32_8 operator<=(f32_8 a, f32 b) { return a <= init_value_f32_8(b); }
+inline f32_8 operator>(f32_8 a, f32 b) { return a > init_value_f32_8(b); }
+inline f32_8 operator>=(f32_8 a, f32 b) { return a >= init_value_f32_8(b); }
+
 inline f32_8 operator&(f32_8 a, f32_8 b)
 {
     f32_8 simd;
@@ -225,13 +266,20 @@ inline f32_8 &operator|=(f32_8 &a, f32_8 b)
     return a;
 }
 
+// ~a & b (e.g. remove the lanes of mask a from mask b)
+inline f32_8 simd_andnot(f32_8 a, f32_8 b)
+{
+    f32_8 simd;
+    simd.s = _mm256_andnot_ps(a.s, b.s);
+
+    return simd;
+}
+
 inline f32_8 abs(f32_8 a)
 {
-    uint32 unsigned_mask = (uint32) (1U << 31);
-    __m256 mask                = _mm256_set1_ps(*(f32 *) &unsigned_mask);
-
+    // Clears the sign bit
     f32_8 simd;
-    simd.s = _mm256_and_ps(a.s, mask);
+    simd.s = _mm256_andnot_ps(_mm256_set1_ps(-0.0f), a.s);
 
     return simd;
 }
@@ -292,6 +340,9 @@ inline f32_8 sqrt(f32_8 a)
     return simd;
 }
 
+// a - floor(a)
+inline f32_8 fract(f32_8 a) { return a - floor(a); }
+
 inline f32_8 sqrt_inv_approx(f32_8 a)
 {
     f32_8 simd;
@@ -313,40 +364,110 @@ inline f32_8 clamp(f32_8 min_value, f32_8 a, f32_8 max_value)
     return simd_min(simd_max(a, min_value), max_value);
 }
 
+inline f32_8 clamp(f32 min_value, f32_8 a, f32 max_value)
+{
+    return simd_min(simd_max(a, init_value_f32_8(min_value)), init_value_f32_8(max_value));
+}
+
+// a * b + c (fused, one rounding)
+inline f32_8 simd_fma(f32_8 a, f32_8 b, f32_8 c)
+{
+    f32_8 simd;
+    simd.s = _mm256_fmadd_ps(a.s, b.s, c.s);
+
+    return simd;
+}
+
+inline f32_8 simd_fma(f32_8 a, f32 b, f32_8 c) { return simd_fma(a, init_value_f32_8(b), c); }
+inline f32_8 simd_fma(f32_8 a, f32_8 b, f32 c) { return simd_fma(a, b, init_value_f32_8(c)); }
+inline f32_8 simd_fma(f32_8 a, f32 b, f32 c) { return simd_fma(a, init_value_f32_8(b), init_value_f32_8(c)); }
+
+// mask ? a : b per lane
+inline f32_8 simd_select(f32_8 mask, f32_8 a, f32_8 b)
+{
+    f32_8 simd;
+    simd.s = _mm256_blendv_ps(b.s, a.s, mask.s);
+
+    return simd;
+}
+
+// a + (b - a) * t
+inline f32_8 simd_lerp(f32_8 a, f32_8 b, f32_8 t) { return simd_fma(b - a, t, a); }
+inline f32_8 simd_lerp(f32 a, f32 b, f32_8 t) { return simd_fma(t, b - a, a); }
+
+// Conversions + bit casts with int32_8
+////////////////////////////////////////
+
+// Truncation towards 0
+inline int32_8 to_int32_8(f32_8 a)
+{
+    int32_8 simd;
+    simd.s = _mm256_cvttps_epi32(a.s);
+
+    return simd;
+}
+
+inline f32_8 to_f32_8(int32_8 a)
+{
+    f32_8 simd;
+    simd.s = _mm256_cvtepi32_ps(a.s);
+
+    return simd;
+}
+
+// Same bits (e.g. masks of comparisons)
+inline int32_8 bits_int32_8(f32_8 a)
+{
+    int32_8 simd;
+    simd.s = _mm256_castps_si256(a.s);
+
+    return simd;
+}
+
+inline f32_8 bits_f32_8(int32_8 a)
+{
+    f32_8 simd;
+    simd.s = _mm256_castsi256_ps(a.s);
+
+    return simd;
+}
+
+// base[index] per lane
+inline f32_8 gather_f32_8(const f32* base, int32_8 index)
+{
+    f32_8 simd;
+    simd.s = _mm256_i32gather_ps(base, index.s, 4);
+
+    return simd;
+}
+
+// Bit per lane (bit 0 = lane 0) of a mask
 inline int32 which_true(f32_8 a)
 {
-    int32 which_true = _mm256_movemask_ps(a.s);
-
-    return which_true;
+    return _mm256_movemask_ps(a.s);
 }
 
 inline bool any_true(f32_8 a)
 {
-    bool is_any_true = _mm256_movemask_ps(a.s) > 0;
-
-    return is_any_true;
+    return _mm256_movemask_ps(a.s) != 0;
 }
 
 inline bool all_true(f32_8 a)
 {
-    bool is_true = _mm256_movemask_ps(a.s) == 255;
-
-    return is_true;
+    return _mm256_movemask_ps(a.s) == 255;
 }
 
 inline bool all_false(f32_8 a)
 {
-    bool is_false = _mm256_movemask_ps(a.s) == 0;
-
-    return is_false;
+    return _mm256_movemask_ps(a.s) == 0;
 }
 
 inline
-void simd_cmp_le(const __m256* __restrict a, f32 b, bool* __restrict result, int32 size)
+void simd_cmp_le(const __m256* __restrict a, f32 b, bool* __restrict result, int32 count)
 {
     __m256 b_8 = _mm256_set1_ps(b);
 
-    for (int32 i = 0; i < size; ++i) {
+    for (int32 i = 0; i < count; ++i) {
         int32 mask = _mm256_movemask_ps(_mm256_cmp_ps(a[i], b_8, _CMP_LE_OQ));
 
         for (int32 j = 0; j < 8; ++j) {
@@ -392,7 +513,7 @@ f32_8 simd_acos(f32_8 a)
 }
 
 inline
-void simd_div(const f32* __restrict a, f32 b, __m256* __restrict result, int32 size)
+void simd_div(const f32* __restrict a, f32 b, __m256* __restrict result, int32 count)
 {
     int32 i = 0;
     int32 j = 0;
@@ -402,7 +523,7 @@ void simd_div(const f32* __restrict a, f32 b, __m256* __restrict result, int32 s
     __m256 b_8 = _mm256_set1_ps(b);
     __m256 result_8;
 
-    for (; i <= size - 8; i += 8) {
+    for (; i <= count - 8; i += 8) {
         a_8 = _mm256_load_ps(a);
         result_8 = _mm256_div_ps(a_8, b_8);
         result[j] = result_8;
@@ -411,7 +532,7 @@ void simd_div(const f32* __restrict a, f32 b, __m256* __restrict result, int32 s
         ++j;
     }
 
-    int32 diff = size - i;
+    int32 diff = count - i;
     alignas(32) f32 temp[8];
 
     for (int32 k = 0; k < diff; k++) {

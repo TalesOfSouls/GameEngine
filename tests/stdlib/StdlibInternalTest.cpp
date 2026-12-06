@@ -1,4 +1,5 @@
 #include "../TestFramework.h"
+#include "../../stdlib/Helper.h"
 #include "../../stdlib/stdlib_internal.h"
 
 /**
@@ -13,9 +14,9 @@ static void test_stdlib_internal_memset() {
     memset(buffer, 0xCC, sizeof(buffer));
     __internal_memset(buffer, 0xAA, sizeof(buffer));
 
-    for (int32 i = 0; i < (int32) sizeof(buffer); ++i) {
-        TEST_EQUALS(buffer[i], 0xAA);
-    }
+    byte expected[64];
+    memset(expected, 0xAA, sizeof(expected));
+    TEST_MEMORY_EQUALS(buffer, expected, sizeof(buffer));
 
     // Non word sized length
     memset(buffer, 0xCC, sizeof(buffer));
@@ -33,6 +34,7 @@ static void test_stdlib_internal_memcpy() {
     // Unaligned source and destination, sizes around the size_t boundary
     const int32 lengths[] = {0, 1, 7, 8, 9, 15, 16, 17, 63};
 
+    int32 wrong = 0;
     for (int32 l = 0; l < (int32) (sizeof(lengths) / sizeof(lengths[0])); ++l) {
         byte source[64];
         byte expected[64];
@@ -47,8 +49,10 @@ static void test_stdlib_internal_memcpy() {
         memcpy(expected, source, lengths[l]);
         __internal_memcpy(result, source, lengths[l]);
 
-        TEST_MEMORY_EQUALS(result, expected, sizeof(result));
+        wrong += memcmp(result, expected, sizeof(result)) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Unaligned pointers
     byte source[80];
@@ -389,13 +393,16 @@ static void test_stdlib_internal_case() {
 
 static void test_stdlib_internal_char_classes() {
     // Compare against the C library for all possible char values
+    int32 wrong = 0;
     for (int32 i = 0; i < 256; ++i) {
         const char c = (char) (byte) i;
 
-        TEST_EQUALS(__internal_isdigit(c), isdigit((unsigned char) c) != 0);
-        TEST_EQUALS(__internal_isalpha(c), isalpha((unsigned char) c) != 0);
-        TEST_EQUALS(__internal_isalnum(c), isalnum((unsigned char) c) != 0);
+        wrong += __internal_isdigit(c) != (isdigit((unsigned char) c) != 0)
+            || __internal_isalpha(c) != (isalpha((unsigned char) c) != 0)
+            || __internal_isalnum(c) != (isalnum((unsigned char) c) != 0);
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_stdlib_internal_has_zero() {

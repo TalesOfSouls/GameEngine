@@ -15,13 +15,6 @@
 #include "UILabel.cpp"
 #include "UITable.h"
 
-// n-th string of a static string list, "" if the list doesn't exist
-FORCE_INLINE
-const char* ui_table_string(const UILayout* const __restrict layout, const UITable* const __restrict table, int32 offset, int32 column) NO_EXCEPT
-{
-    return ui_string_list_get(layout, offset, table->column_count, column).str;
-}
-
 // Cell string of a row block (static: string list, dynamic: fixed size cells)
 inline
 const char* ui_table_row_string(const UILayout* const __restrict layout, const UITable* const __restrict table, int32 offset, int32 column) NO_EXCEPT
@@ -30,7 +23,7 @@ const char* ui_table_row_string(const UILayout* const __restrict layout, const U
         return (const char *) (layout->ui_element_buffer.memory + offset + column * table->cell_capacity);
     }
 
-    return ui_table_string(layout, table, offset, column);
+    return ui_string_list_get(layout, offset, table->column_count, column).str;
 }
 
 /**
@@ -531,7 +524,7 @@ void ui_table_row_vertices(
             layout->font,
             fixed_cells
                 ? (const char *) (layout->ui_element_buffer.memory + strings + column * table->cell_capacity)
-                : ui_table_string(layout, table, strings, column),
+                : ui_string_list_get(layout, strings, table->column_count, column).str,
             table->font.size, color, mem
         );
 

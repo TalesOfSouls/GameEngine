@@ -272,6 +272,64 @@ static void test_utf8_string_inline()
     #define main UtilsSimpleStringUtilsTest
 #endif
 
+static void test_simple_string_buffer_copy()
+{
+    SimpleStringBuffer<char, 8> buffer = {};
+
+    // Length, \0 and the literal/runtime overloads
+    TEST_EQUALS(str_copy(&buffer, "abc", 3), 3);
+    TEST_EQUALS(buffer.length, 3);
+    TEST_EQUALS(buffer.str[3], '\0');
+    TEST_EQUALS(str_compare(buffer.str, "abc"), 0);
+
+    TEST_EQUALS(str_copy(&buffer, simple_string_literal<const char>("hello")), 5);
+    TEST_EQUALS(buffer.length, 5);
+
+    const char* runtime = "xy";
+    TEST_EQUALS(str_copy(&buffer, runtime), 2);
+    TEST_EQUALS(str_compare(buffer.str, "xy"), 0);
+
+    // Truncated to N - 1, the \0 stays inside of the buffer
+    TEST_EQUALS(str_copy(&buffer, "0123456789", 10), 7);
+    TEST_EQUALS(buffer.length, 7);
+    TEST_EQUALS(buffer.str[7], '\0');
+    TEST_EQUALS(str_compare(buffer.str, "0123456"), 0);
+
+    // Empty
+    TEST_EQUALS(str_copy(&buffer, "", 0), 0);
+    TEST_EQUALS(buffer.length, 0);
+    TEST_EQUALS(buffer.str[0], '\0');
+}
+
+static void test_simple_string_buffer_compare()
+{
+    SimpleStringBuffer<char, 16> buffer = {};
+    str_copy(&buffer, "abc", 3);
+
+    // Equal (all overloads), the text doesn't need a \0
+    TEST_EQUALS(str_compare(&buffer, "abcdef", 3), 0);
+    TEST_EQUALS(str_compare(&buffer, simple_string_literal<const char>("abc")), 0);
+    const char* runtime = "abc";
+    TEST_EQUALS(str_compare(&buffer, runtime), 0);
+
+    // Same sign as strcmp
+    const char* const texts[] = { "abd", "abb", "ab", "abcd", "", "b", "A", "abc\xff" };
+    int32 wrong = 0;
+    for (int32 i = 0; i < ARRAY_COUNT(texts); ++i) {
+        const int32 expected = str_compare("abc", texts[i]);
+        const int32 result = str_compare(&buffer, texts[i], (int32) str_length(texts[i]));
+        wrong += (expected < 0) != (result < 0) || (expected > 0) != (result > 0);
+    }
+    TEST_EQUALS(wrong, 0);
+
+    // wchar_t version (character wise, not byte wise)
+    SimpleStringBuffer<wchar_t, 8> wide = {};
+    str_copy(&wide, L"a\x0100", 2);
+    TEST_EQUALS(str_compare(&wide, L"a\x0100", 2), 0);
+    TEST_TRUE(str_compare(&wide, L"a\x00ff", 2) > 0);
+    TEST_TRUE(str_compare(&wide, L"a\x0101", 2) < 0);
+}
+
 int main() {
     TEST_INIT(96);
 
@@ -286,6 +344,8 @@ int main() {
     TEST_RUN(test_simple_string_inline);
     TEST_RUN(test_simple_string_inline_wchar);
     TEST_RUN(test_utf8_string_inline);
+    TEST_RUN(test_simple_string_buffer_copy);
+    TEST_RUN(test_simple_string_buffer_compare);
 
     TEST_FINALIZE();
 

@@ -14,15 +14,18 @@
 #include "Socket.h"
 #include "../thread/Spinlock.h"
 #include "../hash/Hmac.h"
+#include "../hash/GeneralHash.h"
 #include "NetConnection.cpp"
 #include "NetServer.h"
+#include "Socket.cpp"
 
 /**
  * @param NetServer*            server      Server
- * @param const NetServerMemory* memory     Connection and resend buffers (owned by the caller)
+ * @param const NetServerMemory* memory     Connection and resend buffers and the shards (owned by the caller)
  * @param const NetSecurity*    security    Own static private key and/or pre shared key
  *
- * @return bool False if no key material is configured or no random numbers are available
+ * @return bool False if no key material is configured, the memory doesn't fit the shards or no random numbers are
+ *              available
  */
 inline
 bool net_server_init(
@@ -33,18 +36,26 @@ bool net_server_init(
 {
     memset(server, 0, sizeof(*server));
 
-    if (!security || (!security->has_static_key && !security->has_psk)
-        || !memory->capacity || memory->capacity > NET_SERVER_MAX_CONNECTIONS
-    ) {
-        return false;
-    }
+    const uint32 shard_count = memory->shard_count;
 
-    if (!secure_random_bytes(server->cookie_secret, sizeof(server->cookie_secret))) {
-        return false;
-    }
+    ASSERT_TRUE(security
+        && (security->has_static_key || security->has_psk)
+        && memory->capacity && memory->capacity <= NET_SERVER_MAX_CONNECTIONS
+        && memory->active_slots && memory->pending_buckets
+        && memory->shards && shard_count && shard_count <= NET_SERVER_MAX_SHARDS
+        && memory->capacity >= shard_count
+        && memory->resend_count >= shard_count
+        && secure_random_bytes(server->cookie_secret, sizeof(server->cookie_secret))
+        && secure_random_bytes(&server->pending_seed, sizeof(server->pending_seed))
+    );
 
     server->connections = memory->connections;
     server->capacity = memory->capacity;
+    server->shards = memory->shards;
+    server->shard_count = shard_count;
+
+    // The slots of capacity % shard_count at the end are never used
+    server->shard_capacity = memory->capacity / shard_count;
     server->security = *security;
 
     if (security->has_static_key) {
@@ -54,18 +65,57 @@ bool net_server_init(
     for (uint32 i = 0; i < server->capacity; ++i) {
         NetConnection* const conn = &server->connections[i];
         memset(conn, 0, sizeof(*conn));
-        conn->next_free = i + 1 < server->capacity ? (int32) i + 1 : -1;
+        conn->next_free = -1;
         conn->generation = 1;
     }
 
-    server->free_head = 0;
+    const uint32 shard_buckets = net_server_shard_bucket_count(memory->capacity, shard_count);
 
-    net_resend_pool_init(&server->pool, memory->resend_buffers, memory->resend_next, memory->resend_count);
+    // @todo The resend buffers are split evenly: a shard with many unacknowledged responses runs out of buffers while
+    //      another shard still has free ones. net_connection_write() then returns 0, net_server_send() returns false
+    //      and the response is dropped without an answer (the request was already acked, so the client only notices
+    //      by its request timeout). Options: let a shard borrow buffers from a shared reserve (a small global pool
+    //      next to the per shard pools, locked separately), and/or answer right away with an unreliable "busy"
+    //      response (needs no resend buffer, like AUTH_STATUS_SERVER_UNAVAILABLE of the full job queue) instead of
+    //      dropping it.
+    const uint32 shard_resend = memory->resend_count / shard_count;
+
+    for (uint32 s = 0; s < shard_count; ++s) {
+        NetServerShard* const shard = &server->shards[s];
+        memset(shard, 0, sizeof(*shard));
+
+        shard->first_slot = s * server->shard_capacity;
+        shard->capacity = server->shard_capacity;
+
+        // Free list in slot order (global slots)
+        for (uint32 i = 0; i < shard->capacity; ++i) {
+            server->connections[shard->first_slot + i].next_free = i + 1 < shard->capacity
+                ? (int32) (shard->first_slot + i + 1)
+                : -1;
+        }
+
+        shard->free_head = (int32) shard->first_slot;
+        shard->active_slots = memory->active_slots + shard->first_slot;
+
+        shard->pending_buckets = memory->pending_buckets + s * shard_buckets;
+        shard->pending_mask = shard_buckets - 1;
+
+        for (uint32 i = 0; i < shard_buckets; ++i) {
+            shard->pending_buckets[i] = -1;
+        }
+
+        net_resend_pool_init(
+            &shard->pool,
+            memory->resend_buffers + s * shard_resend,
+            memory->resend_next + s * shard_resend,
+            shard_resend
+        );
+
+        spinlock_init(&shard->lock);
+    }
 
     server->pending_timeout_us = NET_PENDING_TIMEOUT_US;
     server->idle_timeout_us = NET_IDLE_TIMEOUT_US;
-
-    spinlock_init(&server->lock);
 
     return true;
 }
@@ -73,17 +123,95 @@ bool net_server_init(
 FORCE_INLINE
 uint32 net_server_connection_id(uint32 slot, uint32 generation) NO_EXCEPT
 {
-    return ((generation & 0xFFF) << NET_SERVER_SLOT_BITS) | slot;
+    // The generation uses the bits of the connection id above the slot
+    const uint32 generation_mask = (1U << (8 * MEMBER_SIZEOF(NetConnection, connection_id) - NET_SERVER_SLOT_BITS)) - 1;
+
+    return ((generation & generation_mask) << NET_SERVER_SLOT_BITS) | slot;
 }
 
 /**
- * Finds a connection (lock must be held)
+ * Shard of a HELLO (the ephemeral key of the client is random, the seed prevents chosen collisions)
+ *
+ * Uses other key bytes than net_server_pending_bucket() -> shard and bucket are independent.
  */
 static inline
-NetConnection* net_server_find_locked(NetServer* const server, uint32 connection_id) NO_EXCEPT
+uint32 net_server_hello_shard(const NetServer* const server, const byte* const client_public) NO_EXCEPT
 {
-    const uint32 slot = connection_id & (NET_SERVER_MAX_CONNECTIONS - 1);
-    if (slot >= server->capacity) {
+    uint64 key;
+    memcpy(&key, client_public + sizeof(key), sizeof(key));
+
+    return hash_downscale_64(key ^ server->pending_seed) % server->shard_count;
+}
+
+/**
+ * Hash bucket of a pending handshake within its shard
+ */
+static inline
+uint32 net_server_pending_bucket(
+    const NetServer* const __restrict server,
+    const NetServerShard* const __restrict shard,
+    const byte* const __restrict client_public
+) NO_EXCEPT
+{
+    uint64 key;
+    memcpy(&key, client_public, sizeof(key));
+
+    return hash_downscale_64(key ^ server->pending_seed) & shard->pending_mask;
+}
+
+static inline
+void net_server_pending_insert_locked(NetServer* const server, NetServerShard* const shard, uint32 slot) NO_EXCEPT
+{
+    NetConnection* const conn = &server->connections[slot];
+    const uint32 bucket = net_server_pending_bucket(server, shard, conn->peer_public);
+
+    conn->pending_indexed = true;
+    conn->pending_prev = -1;
+    conn->pending_next = shard->pending_buckets[bucket];
+
+    if (conn->pending_next >= 0) {
+        server->connections[conn->pending_next].pending_prev = (int32) slot;
+    }
+
+    shard->pending_buckets[bucket] = (int32) slot;
+}
+
+static inline
+void net_server_pending_remove_locked(NetServer* const server, NetServerShard* const shard, NetConnection* const conn) NO_EXCEPT
+{
+    if (!conn->pending_indexed) {
+        return;
+    }
+
+    if (conn->pending_prev >= 0) {
+        server->connections[conn->pending_prev].pending_next = conn->pending_next;
+    } else {
+        shard->pending_buckets[net_server_pending_bucket(server, shard, conn->peer_public)] = conn->pending_next;
+    }
+
+    if (conn->pending_next >= 0) {
+        server->connections[conn->pending_next].pending_prev = conn->pending_prev;
+    }
+
+    conn->pending_indexed = false;
+    conn->pending_prev = -1;
+    conn->pending_next = -1;
+}
+
+/**
+ * Finds a connection (lock of the shard must be held)
+ */
+static inline
+NetConnection* net_server_find_locked(
+    NetServer* const __restrict server,
+    const NetServerShard* const __restrict shard,
+    uint32 connection_id
+) NO_EXCEPT
+{
+    const uint32 slot = net_server_connection_slot(connection_id);
+
+    // Unsigned: a slot below first_slot wraps around
+    if (slot - shard->first_slot >= shard->capacity) {
         return NULL;
     }
 
@@ -96,23 +224,31 @@ NetConnection* net_server_find_locked(NetServer* const server, uint32 connection
 }
 
 static inline
-void net_server_remove_locked(NetServer* const server, NetConnection* const conn) NO_EXCEPT
+void net_server_remove_locked(NetServer* const server, NetServerShard* const shard, NetConnection* const conn) NO_EXCEPT
 {
     const uint32 slot = (uint32) (conn - server->connections);
 
-    net_connection_release(conn, &server->pool);
+    net_server_pending_remove_locked(server, shard, conn);
+
+    // The last used slot takes the place in the list
+    const uint32 last = shard->active_slots[shard->count - 1];
+    shard->active_slots[conn->active_index] = last;
+    server->connections[last].active_index = conn->active_index;
+
+    net_connection_release(conn, &shard->pool);
     conn->connection_id = 0;
 
     // A new generation for the next connection in this slot (never 0 -> id never 0)
-    conn->generation = (conn->generation + 1) & 0xFFF;
+    const uint32 generation_mask = (1U << (8 * MEMBER_SIZEOF(NetConnection, connection_id) - NET_SERVER_SLOT_BITS)) - 1;
+    conn->generation = (conn->generation + 1) & generation_mask;
     if (!conn->generation) {
         conn->generation = 1;
     }
 
-    conn->next_free = server->free_head;
-    server->free_head = (int32) slot;
+    conn->next_free = shard->free_head;
+    shard->free_head = (int32) slot;
 
-    --server->count;
+    --shard->count;
 }
 
 /**
@@ -128,7 +264,7 @@ void net_server_cookie(
 ) NO_EXCEPT
 {
     byte slot[4];
-    net_write_u32(slot, time_slot);
+    write_le(slot, time_slot);
 
     HmacSha256Context ctx;
     hmac_sha256_init(&ctx, server->cookie_secret, sizeof(server->cookie_secret));
@@ -169,6 +305,8 @@ int32 net_server_handle_hello(
     const byte* const client_public = in + NET_HEADER_SIZE;
     const byte* const cookie = client_public + X25519_KEY_SIZE;
 
+    const uint32 hello_shard = net_server_hello_shard(server, client_public);
+
     const uint32 time_slot = (uint32) (now_us / SEC_MICRO / NET_COOKIE_SLOT_SECONDS);
 
     byte expected[NET_COOKIE_SIZE];
@@ -184,23 +322,28 @@ int32 net_server_handle_hello(
         // Stateless: just tell the client the cookie for its address
         net_server_cookie(server, from, time_slot, client_public, expected);
 
-        SpinlockGuard guard(&server->lock);
-        ++server->cookies_sent;
+        {
+            NetServerShard* const shard = &server->shards[hello_shard];
+            SpinlockGuard guard(&shard->lock);
+            ++shard->cookies_sent;
+        }
 
         return net_handshake_write_plain(reply, NET_HANDSHAKE_COOKIE, 0, expected, NET_COOKIE_SIZE);
     }
 
     // A repeated HELLO (the WELCOME got lost) gets the same WELCOME again
     {
-        SpinlockGuard guard(&server->lock);
+        NetServerShard* const shard = &server->shards[hello_shard];
+        SpinlockGuard guard(&shard->lock);
 
-        for (uint32 i = 0; i < server->capacity; ++i) {
-            NetConnection* const conn = &server->connections[i];
-            if (conn->state == NET_STATE_PENDING
-                && memcmp(conn->peer_public, client_public, X25519_KEY_SIZE) == 0
-            ) {
+        int32 slot = shard->pending_buckets[net_server_pending_bucket(server, shard, client_public)];
+        for (int32 probe = 0; slot >= 0 && probe < NET_SERVER_PENDING_PROBES; ++probe) {
+            const NetConnection* const conn = &server->connections[slot];
+            if (memcmp(conn->peer_public, client_public, X25519_KEY_SIZE) == 0) {
                 return net_handshake_write_welcome(reply, conn->connection_id, conn->handshake_public, conn->tx_key);
             }
+
+            slot = conn->pending_next;
         }
     }
 
@@ -223,51 +366,57 @@ int32 net_server_handle_hello(
 
     ct_memzero(server_private, sizeof(server_private));
 
-    if (!dh_valid) {
-        ct_memzero(dh_ephemeral, sizeof(dh_ephemeral));
-        ct_memzero(dh_static, sizeof(dh_static));
+    int32 reply_size = 0;
 
-        return 0;
+    // The shard of the HELLO, a full shard passes the connection to the next one.
+    // A repeated HELLO of a passed connection isn't found anymore (it creates a second pending connection, the first
+    // one times out after pending_timeout_us). That only happens if a shard is full.
+    for (uint32 i = 0; dh_valid && i < server->shard_count; ++i) {
+        NetServerShard* const shard = &server->shards[(hello_shard + i) % server->shard_count];
+        SpinlockGuard guard(&shard->lock);
+
+        if (shard->free_head < 0) {
+            continue;
+        }
+
+        const uint32 slot = (uint32) shard->free_head;
+        NetConnection* const conn = &server->connections[slot];
+        shard->free_head = conn->next_free;
+
+        net_connection_init(conn, true, now_us);
+        conn->connection_id = net_server_connection_id(slot, conn->generation);
+        conn->state = NET_STATE_PENDING;
+        memcpy(conn->addr, from, sizeof(*from));
+        memcpy(conn->peer_public, client_public, X25519_KEY_SIZE);
+        memcpy(conn->handshake_public, server_public, X25519_KEY_SIZE);
+
+        net_derive_keys(
+            dh_ephemeral,
+            server->security.has_static_key ? dh_static : NULL,
+            server->security.has_psk ? server->security.psk : NULL,
+            client_public,
+            server_public,
+            conn->connection_id,
+            conn->rx_key,
+            conn->tx_key
+        );
+
+        conn->active_index = shard->count;
+        shard->active_slots[shard->count] = slot;
+        ++shard->count;
+        ++shard->handshakes;
+
+        net_server_pending_insert_locked(server, shard, slot);
+
+        reply_size = net_handshake_write_welcome(reply, conn->connection_id, server_public, conn->tx_key);
+
+        break;
     }
-
-    SpinlockGuard guard(&server->lock);
-
-    if (server->free_head < 0) {
-        ct_memzero(dh_ephemeral, sizeof(dh_ephemeral));
-        ct_memzero(dh_static, sizeof(dh_static));
-
-        return 0;
-    }
-
-    const uint32 slot = (uint32) server->free_head;
-    NetConnection* const conn = &server->connections[slot];
-    server->free_head = conn->next_free;
-
-    net_connection_init(conn, true, now_us);
-    conn->connection_id = net_server_connection_id(slot, conn->generation);
-    conn->state = NET_STATE_PENDING;
-    memcpy(conn->addr, from, sizeof(*from));
-    memcpy(conn->peer_public, client_public, X25519_KEY_SIZE);
-    memcpy(conn->handshake_public, server_public, X25519_KEY_SIZE);
-
-    net_derive_keys(
-        dh_ephemeral,
-        server->security.has_static_key ? dh_static : NULL,
-        server->security.has_psk ? server->security.psk : NULL,
-        client_public,
-        server_public,
-        conn->connection_id,
-        conn->rx_key,
-        conn->tx_key
-    );
 
     ct_memzero(dh_ephemeral, sizeof(dh_ephemeral));
     ct_memzero(dh_static, sizeof(dh_static));
 
-    ++server->count;
-    ++server->handshakes;
-
-    return net_handshake_write_welcome(reply, conn->connection_id, server_public, conn->tx_key);
+    return reply_size;
 }
 
 /**
@@ -314,11 +463,12 @@ int32 net_server_receive(
         return NET_READ_NONE;
     }
 
-    SpinlockGuard guard(&server->lock);
+    NetServerShard* const shard = &server->shards[net_server_shard_index(server, header.connection_id)];
+    SpinlockGuard guard(&shard->lock);
 
-    NetConnection* const conn = net_server_find_locked(server, header.connection_id);
+    NetConnection* const conn = net_server_find_locked(server, shard, header.connection_id);
     if (!conn) {
-        ++server->invalid_packets;
+        ++shard->invalid_packets;
 
         return NET_READ_INVALID;
     }
@@ -326,18 +476,18 @@ int32 net_server_receive(
     const bool was_pending = conn->state == NET_STATE_PENDING;
 
     uint8 channel = 0;
-    const int32 result = net_connection_read(conn, &server->pool, in, size, now_us, payload, &channel);
+    const int32 result = net_connection_read(conn, &shard->pool, in, size, now_us, payload, &channel);
 
     info->connection_id = header.connection_id;
 
     if (result == NET_READ_INVALID) {
-        ++server->invalid_packets;
+        ++shard->invalid_packets;
 
         return result;
     }
 
     if (result == NET_READ_DISCONNECT) {
-        net_server_remove_locked(server, conn);
+        net_server_remove_locked(server, shard, conn);
 
         return result;
     }
@@ -349,9 +499,13 @@ int32 net_server_receive(
 
     info->connected = was_pending && conn->state == NET_STATE_CONNECTED;
 
+    if (info->connected) {
+        net_server_pending_remove_locked(server, shard, conn);
+    }
+
     // Duplicates are acked right away (nothing gets delivered)
     if (result == NET_READ_NONE && conn->duplicate_ack) {
-        *reply_size = net_connection_write_ack(conn, reply, now_us);
+        *reply_size = net_connection_write_ack(conn, reply);
     }
 
     if (result >= 0) {
@@ -364,12 +518,13 @@ int32 net_server_receive(
 /**
  * Sends a payload to a connection
  *
- * @param send Callback (const sockaddr_in6* addr, const byte* data, int32 size)
+ * Any thread can send to any connection (e.g. a broadcast or a job thread), the shard of the connection is locked.
+ *
+ * @param socketid sd Socket the packet is sent with
  *
  * @return bool False if the connection doesn't exist or the packet can't be sent
  *              (e.g. too many reliable packets in flight)
  */
-template <typename SendFn>
 inline
 bool net_server_send(
     NetServer* const server,
@@ -378,22 +533,24 @@ bool net_server_send(
     const void* const payload,
     uint16 size,
     uint64 now_us,
-    SendFn send
+    socketid sd
 ) NO_EXCEPT
 {
     byte packet[NET_MAX_PACKET_SIZE];
     sockaddr_in6 addr;
     int32 packet_size;
 
-    {
-        SpinlockGuard guard(&server->lock);
+    NetServerShard* const shard = &server->shards[net_server_shard_index(server, connection_id)];
 
-        NetConnection* const conn = net_server_find_locked(server, connection_id);
+    {
+        SpinlockGuard guard(&shard->lock);
+
+        NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
         if (!conn) {
             return false;
         }
 
-        packet_size = net_connection_write(conn, &server->pool, packet, channel, payload, size, now_us);
+        packet_size = net_connection_write(conn, &shard->pool, packet, channel, payload, size, now_us);
         memcpy(&addr, conn->addr, sizeof(addr));
     }
 
@@ -401,7 +558,17 @@ bool net_server_send(
         return false;
     }
 
-    send(&addr, packet, packet_size);
+    // Sent outside of the lock, the statistics need the lock again (the connection may be gone in the meantime).
+    // A reliable packet that doesn't go out now is re-sent by the update.
+    if (socket_send_to(sd, &addr, packet, packet_size)) {
+        SpinlockGuard guard(&shard->lock);
+
+        NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
+        if (conn) {
+            conn->last_sent_us = now_us;
+            ++conn->packets_sent;
+        }
+    }
 
     return true;
 }
@@ -409,54 +576,122 @@ bool net_server_send(
 /**
  * Sends the outstanding ack of a connection (if the response didn't carry it)
  */
-template <typename SendFn>
 inline
-void net_server_flush_ack(NetServer* const server, uint32 connection_id, uint64 now_us, SendFn send) NO_EXCEPT
+void net_server_flush_ack(NetServer* const server, uint32 connection_id, uint64 now_us, socketid sd) NO_EXCEPT
 {
     byte packet[NET_MAX_PACKET_SIZE];
     sockaddr_in6 addr;
     int32 packet_size;
 
-    {
-        SpinlockGuard guard(&server->lock);
+    NetServerShard* const shard = &server->shards[net_server_shard_index(server, connection_id)];
 
-        NetConnection* const conn = net_server_find_locked(server, connection_id);
+    {
+        SpinlockGuard guard(&shard->lock);
+
+        NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
         if (!conn) {
             return;
         }
 
-        packet_size = net_connection_write_ack(conn, packet, now_us);
+        packet_size = net_connection_write_ack(conn, packet);
         memcpy(&addr, conn->addr, sizeof(addr));
     }
 
-    if (packet_size > 0) {
-        send(&addr, packet, packet_size);
+    if (packet_size <= 0 || !socket_send_to(sd, &addr, packet, packet_size)) {
+        return;
+    }
+
+    SpinlockGuard guard(&shard->lock);
+
+    NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
+    if (conn) {
+        conn->last_sent_us = now_us;
+        ++conn->packets_sent;
     }
 }
 
 /**
- * Re-sends reliable packets and closes dead/timed out connections
+ * Closes a connection from the server side (e.g. kick)
  *
- * @param send      Callback (const sockaddr_in6* addr, const byte* data, int32 size)
- * @param on_close  Callback (uint32 connection_id), called after the connection was removed
+ * The peer gets a disconnect packet (once, it isn't re-sent: a lost packet ends the connection by its timeout).
+ * No NetCloseFn is called, the caller already knows the connection.
+ *
+ * @param socketid sd Socket the peer is connected to (its packets are only accepted from that address)
+ *
+ * @return bool False if the connection doesn't exist
+ */
+inline
+bool net_server_disconnect(NetServer* const server, uint32 connection_id, uint64 now_us, socketid sd) NO_EXCEPT
+{
+    byte packet[NET_MAX_PACKET_SIZE];
+    sockaddr_in6 addr;
+    int32 packet_size;
+
+    NetServerShard* const shard = &server->shards[net_server_shard_index(server, connection_id)];
+
+    {
+        SpinlockGuard guard(&shard->lock);
+
+        NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
+        if (!conn) {
+            return false;
+        }
+
+        // 0 for a connection without finished handshake
+        packet_size = net_connection_write_disconnect(conn, &shard->pool, packet, now_us);
+        memcpy(&addr, conn->addr, sizeof(addr));
+
+        net_server_remove_locked(server, shard, conn);
+    }
+
+    if (packet_size > 0) {
+        socket_send_to(sd, &addr, packet, packet_size);
+    }
+
+    return true;
+}
+
+/**
+ * Re-sends reliable packets and closes dead/timed out connections of one shard
+ *
+ * Every worker checks its own shard, the workers don't wait for each other.
+ *
+ * @param uint32     shard_index Shard (< shard_count)
+ * @param socketid   sd          Socket of the re-sends
+ * @param NetCloseFn on_close    Called after a connection was removed (NULL = not needed)
+ * @param void*      close_data  User data of on_close
  *
  * @return uint32 Amount of closed connections
  */
-template <typename SendFn, typename CloseFn>
 inline
-uint32 net_server_update(NetServer* const server, uint64 now_us, SendFn send, CloseFn on_close) NO_EXCEPT
+uint32 net_server_update_shard(
+    NetServer* const server,
+    uint32 shard_index,
+    uint64 now_us,
+    socketid sd,
+    NetCloseFn on_close,
+    void* close_data
+) NO_EXCEPT
 {
+    if (shard_index >= server->shard_count) {
+        return 0;
+    }
+
+    NetServerShard* const shard = &server->shards[shard_index];
+
     uint32 closed[64];
     uint32 closed_count = 0;
 
-    // The lock is released between the connections, sending doesn't block the workers for long
-    for (uint32 i = 0; i < server->capacity; ++i) {
-        SpinlockGuard guard(&server->lock);
+    // Only the used slots, the lock is released between the connections (sending doesn't block the shard for long).
+    // A connection that is added/removed in the meantime is checked by the next update.
+    for (uint32 i = 0;;) {
+        SpinlockGuard guard(&shard->lock);
 
-        NetConnection* const conn = &server->connections[i];
-        if (conn->state == NET_STATE_CLOSED) {
-            continue;
+        if (i >= shard->count) {
+            break;
         }
+
+        NetConnection* const conn = &server->connections[shard->active_slots[i]];
 
         const bool timed_out = conn->state == NET_STATE_PENDING
             ? now_us > conn->created_us + server->pending_timeout_us
@@ -466,16 +701,17 @@ uint32 net_server_update(NetServer* const server, uint64 now_us, SendFn send, Cl
         memcpy(&addr, conn->addr, sizeof(addr));
 
         const bool dead = timed_out
-            || net_connection_resend(conn, &server->pool, now_us, [&](const byte* data, int32 size) {
-                send(&addr, data, size);
-            }) < 0;
+            || net_connection_resend(conn, &shard->pool, now_us, sd, &addr) < 0;
 
         if (!dead) {
+            ++i;
+
             continue;
         }
 
+        // The last used slot moves to position i, i is checked again
         closed[closed_count++] = conn->connection_id;
-        net_server_remove_locked(server, conn);
+        net_server_remove_locked(server, shard, conn);
 
         // The remaining connections are checked by the next update
         if (closed_count >= ARRAY_COUNT(closed)) {
@@ -483,11 +719,39 @@ uint32 net_server_update(NetServer* const server, uint64 now_us, SendFn send, Cl
         }
     }
 
-    for (uint32 i = 0; i < closed_count; ++i) {
-        on_close(closed[i]);
+    for (uint32 i = 0; on_close && i < closed_count; ++i) {
+        on_close(close_data, closed[i]);
     }
 
     return closed_count;
+}
+
+/**
+ * Re-sends reliable packets and closes dead/timed out connections of all shards
+ *
+ * For tables with one worker (e.g. internal/admin socket), sharded tables use net_server_update_shard() per worker.
+ *
+ * @param socketid   sd          Socket of the re-sends
+ * @param NetCloseFn on_close    Called after a connection was removed (NULL = not needed)
+ * @param void*      close_data  User data of on_close
+ *
+ * @return uint32 Amount of closed connections
+ */
+inline
+uint32 net_server_update(
+    NetServer* const server,
+    uint64 now_us,
+    socketid sd,
+    NetCloseFn on_close,
+    void* close_data
+) NO_EXCEPT
+{
+    uint32 closed = 0;
+    for (uint32 i = 0; i < server->shard_count; ++i) {
+        closed += net_server_update_shard(server, i, now_us, sd, on_close, close_data);
+    }
+
+    return closed;
 }
 
 /**
@@ -496,9 +760,10 @@ uint32 net_server_update(NetServer* const server, uint64 now_us, SendFn send, Cl
 inline
 bool net_server_address(NetServer* const __restrict server, uint32 connection_id, sockaddr_in6* const __restrict addr) NO_EXCEPT
 {
-    SpinlockGuard guard(&server->lock);
+    NetServerShard* const shard = &server->shards[net_server_shard_index(server, connection_id)];
+    SpinlockGuard guard(&shard->lock);
 
-    const NetConnection* const conn = net_server_find_locked(server, connection_id);
+    const NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
     if (!conn) {
         return false;
     }
@@ -507,5 +772,139 @@ bool net_server_address(NetServer* const __restrict server, uint32 connection_id
 
     return true;
 }
+
+/**
+ * Statistics of all shards (e.g. admin status, the log)
+ *
+ * Locks one shard after the other: a snapshot per shard, not of the whole table.
+ */
+inline
+NetServerStats net_server_stats(NetServer* const server) NO_EXCEPT
+{
+    NetServerStats stats = {};
+
+    for (uint32 i = 0; i < server->shard_count; ++i) {
+        NetServerShard* const shard = &server->shards[i];
+        SpinlockGuard guard(&shard->lock);
+
+        stats.connections += shard->count;
+        stats.handshakes += shard->handshakes;
+        stats.cookies_sent += shard->cookies_sent;
+        stats.invalid_packets += shard->invalid_packets;
+        stats.resend_used += shard->pool.used;
+    }
+
+    return stats;
+}
+
+/**
+ * Changes the timeouts while the workers run (e.g. settings reload)
+ *
+ * Single aligned 32 bit values: an update sees either the old or the new value.
+ * @check Actually useless
+ */
+FORCE_INLINE
+void net_server_timeouts_set(
+    NetServer* const server,
+    uint32 idle_timeout_us,
+    uint32 pending_timeout_us
+) NO_EXCEPT
+{
+    server->idle_timeout_us = idle_timeout_us;
+    server->pending_timeout_us = pending_timeout_us;
+}
+
+// BPF opcodes (linux/filter.h, linux/bpf_common.h),
+// the values are part of the kernel ABI
+#define NET_BPF_LD_W_ABS 0x20
+#define NET_BPF_LD_B_ABS 0x30
+#define NET_BPF_LD_W_LEN 0x80
+#define NET_BPF_ALU_RSH_K 0x74
+#define NET_BPF_ALU_AND_K 0x54
+#define NET_BPF_ALU_DIV_K 0x34
+#define NET_BPF_JMP_JGE_K 0x35
+#define NET_BPF_JMP_JSET_K 0x45
+#define NET_BPF_RET_K 0x06
+#define NET_BPF_RET_A 0x16
+
+// Result of the steering program if the datagram has no shard: larger than every socket index -> the kernel picks
+// the socket by the hash of the address
+#define NET_STEERING_NO_SHARD 0xFFFFFFFF
+
+/**
+ * Kernel steering of the datagrams to the shards (classic BPF program of a SO_REUSEPORT group)
+ *
+ * The program runs on the UDP payload and returns the index of the socket in the group (= order of bind()):
+ *      datagram shorter than the header -> NET_STEERING_NO_SHARD (hash)
+ *      handshake (NET_FLAG_HANDSHAKE)   -> NET_STEERING_NO_SHARD (hash, the HELLO picks its shard itself)
+ *      otherwise                        -> slot of the connection id / shard_capacity
+ *
+ * An index >= the amount of sockets (e.g. a slot of the unused rest) also falls back to the hash. Every result is
+ * only a performance decision: a datagram on the "wrong" socket still works (it locks the right shard).
+ *
+ * The header is bit packed most significant bit first (NetPacket.h):
+ *      version (4) | flags (5) | channel (2) | payload_size (NET_PAYLOAD_SIZE_BITS) | connection_id (32) | ...
+ *
+ * @param NetBpfInstruction* program Output (NET_STEERING_PROGRAM_LENGTH instructions)
+ *
+ * @return uint16 Amount of instructions
+ */
+inline
+uint16 net_server_steering_program(const NetServer* const __restrict server, NetBpfInstruction* const __restrict program) NO_EXCEPT
+{
+    // Bit of NET_FLAG_HANDSHAKE in the 5 bit flags field, the field starts at bit 4
+    uint32 flag_bit = 0;
+    while ((1U << flag_bit) != (uint32) NET_FLAG_HANDSHAKE) {
+        ++flag_bit;
+    }
+
+    const uint32 handshake_stream_bit = 4 + (5 - 1 - flag_bit);
+
+    // Last bit of the connection id = last bit of its slot
+    const uint32 id_last_bit = 4 + 5 + 2 + NET_PAYLOAD_SIZE_BITS + 32 - 1;
+
+    // A big endian 32 bit load that ends after the last bit of the connection id
+    const uint32 word_byte = (id_last_bit - 31 + 7) / 8;
+    const uint32 shift = word_byte * 8 + 31 - id_last_bit;
+
+    static_assert((4 + 5 + 2 + NET_PAYLOAD_SIZE_BITS + 32 - 1 - 31 + 7) / 8 * 8 + 31 - (4 + 5 + 2 + NET_PAYLOAD_SIZE_BITS + 32 - 1) + NET_SERVER_SLOT_BITS <= 32, "The slot doesn't fit into one 32 bit load");
+
+    // Jump offsets are relative to the next instruction (jump_if_true/jump_if_false = 0 -> next instruction)
+    const NetBpfInstruction instructions[] = {
+        // 0: A = length of the payload
+        {NET_BPF_LD_W_LEN, 0, 0, 0},
+        // 1: shorter than a header -> 9
+        {NET_BPF_JMP_JGE_K, 0, 7, NET_HEADER_SIZE},
+        // 2: A = byte with the handshake flag
+        {NET_BPF_LD_B_ABS, 0, 0, handshake_stream_bit / 8},
+        // 3: handshake -> 9
+        {NET_BPF_JMP_JSET_K, 5, 0, 0x80U >> (handshake_stream_bit % 8)},
+        // 4: A = 32 bits that end with the connection id
+        {NET_BPF_LD_W_ABS, 0, 0, word_byte},
+        // 5-6: A = slot
+        {NET_BPF_ALU_RSH_K, 0, 0, shift},
+        {NET_BPF_ALU_AND_K, 0, 0, NET_SERVER_MAX_CONNECTIONS - 1},
+        // 7: A = shard
+        {NET_BPF_ALU_DIV_K, 0, 0, server->shard_capacity},
+        // 8: socket index of the shard
+        {NET_BPF_RET_A, 0, 0, 0},
+        // 9: no shard
+        {NET_BPF_RET_K, 0, 0, NET_STEERING_NO_SHARD},
+    };
+
+    static_assert(ARRAY_COUNT(instructions) <= NET_STEERING_PROGRAM_LENGTH, "NET_STEERING_PROGRAM_LENGTH is too small");
+
+    memcpy(program, instructions, sizeof(instructions));
+
+    return (uint16) ARRAY_COUNT(instructions);
+}
+
+// Platform part: the public sockets of the shard workers (net_server_shard_socket_create/close())
+// + Linux: net_server_steering_attach(), the kernel steering of a SO_REUSEPORT group
+#if __linux__
+    #include "../platform/linux/network/NetServer.cpp"
+#elif _WIN32
+    #include "../platform/win32/network/NetServer.cpp"
+#endif
 
 #endif

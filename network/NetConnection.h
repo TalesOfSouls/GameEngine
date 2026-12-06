@@ -55,12 +55,6 @@
 #define NET_HELLO_PAYLOAD_SIZE 128
 #define NET_WELCOME_PAYLOAD_SIZE X25519_KEY_SIZE
 
-// Bits of the replay window (sequences older than this are dropped)
-#define NET_REPLAY_WINDOW 1024
-
-// Max. reliable packets in flight per connection
-#define NET_RESEND_SLOTS 32
-
 #define NET_RESEND_MIN_US (100 * MILLI_MICRO)
 #define NET_RESEND_MAX_US (1000 * MILLI_MICRO)
 #define NET_RESEND_MAX_ATTEMPTS 12
@@ -106,6 +100,14 @@ enum NetReadResult : int32 {
  * Server: static_key = own static private key
  * Client: static_key = static public key of the server
  */
+/**
+ * Called after a connection was closed by the server (timeout, dead connection)
+ *
+ * @param void*     data            User data of the caller
+ * @param uint32    connection_id   Closed connection
+ */
+typedef void (*NetCloseFn)(void* data, uint32 connection_id);
+
 struct NetSecurity {
     byte static_key[X25519_KEY_SIZE];
     byte psk[NET_KEY_SIZE];
@@ -118,7 +120,7 @@ struct NetSecurity {
  * Buffers of the reliable packets in flight
  *
  * Shared by all connections of a server (a fixed buffer per connection would
- * need NET_RESEND_SLOTS * NET_MAX_PACKET_SIZE for every connection).
+ * need ARRAY_COUNT(NetConnection::resend) * NET_MAX_PACKET_SIZE for every connection).
  */
 struct NetResendBuffer {
     // Actual size used in data
@@ -142,7 +144,6 @@ struct NetResendSlot {
 
     uint64 sent_us;
     uint16 attempts;
-    uint16 reserved;
     uint32 reserved2;
 };
 
@@ -175,17 +176,23 @@ struct NetConnection {
     // Duplicate reliable packet that needs to be acked again (0 = none)
     uint32 duplicate_ack;
 
-    uint64 received_bits[NET_REPLAY_WINDOW / 64];
+    // Replay window, one bit per sequence (8 * sizeof(received_bits) = 1024 sequences, older ones are dropped)
+    uint64 received_bits[16];
 
     uint64 created_us;
     uint64 last_received_us;
+
+    // Last packet that was handed to the socket (set by the send functions, not by net_connection_write())
     uint64 last_sent_us;
 
     uint32 rtt_us;
     uint32 resend_used;
-    NetResendSlot resend[NET_RESEND_SLOTS];
+    // Max. reliable packets in flight (ARRAY_COUNT(resend))
+    NetResendSlot resend[32];
 
-    // Statistics
+    // Statistics, packets_sent/packets_resent only count packets the socket accepted
+    // (data and acks of net_client_*()/net_server_*() and the re-sends; not the handshake, the disconnect and the
+    // reply of net_server_receive(), the caller sends those)
     uint32 packets_sent;
     uint32 packets_received;
     uint32 packets_resent;
@@ -207,6 +214,14 @@ struct NetConnection {
     // Free list of the server connection table
     int32 next_free;
     uint32 generation;
+
+    // Position in the list of used slots of the server (NetServer::active_slots)
+    uint32 active_index;
+
+    // Pending handshake of a server: list of the same hash bucket (NetServer::pending_buckets), -1 = end
+    bool pending_indexed;
+    int32 pending_prev;
+    int32 pending_next;
 };
 
 enum NetClientHandshakeResult : int32 {

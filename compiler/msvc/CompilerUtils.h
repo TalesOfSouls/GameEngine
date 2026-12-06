@@ -140,6 +140,24 @@ size_t compiler_div_pow2(size_t a, size_t b) NO_EXCEPT
     return (size_t) (a >> index);
 }
 
+/**
+ * Full 64 x 64 -> 128 bit multiplication (same as compiler/gcc/CompilerUtils.h)
+ *
+ * @param uint64  a    Factor
+ * @param uint64  b    Factor
+ * @param uint64* high Output: upper 64 bits of the product
+ *
+ * @return uint64 Lower 64 bits of the product
+ */
+FORCE_INLINE
+uint64 compiler_mul_128(uint64 a, uint64 b, uint64* const high) NO_EXCEPT
+{
+    // x64 + arm64
+    *high = __umulh(a, b);
+
+    return a * b;
+}
+
 // Optimized way to calculate the division where b is a power of 2
 // Only required for compile time if we can guarantee b = power of 2
 FORCE_INLINE

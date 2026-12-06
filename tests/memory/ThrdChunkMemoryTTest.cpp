@@ -247,9 +247,12 @@ static void test_thrd_chunk_t_completeness() {
     chunk_reserve(&mem, 3);
 
     // Nothing is complete right after reserving
+    int32 wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
-        TEST_FALSE(chunk_is_complete(&mem, (uint32) i));
+        wrong += chunk_is_complete(&mem, (uint32) i);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     chunk_mark_complete(&mem, (uint32) 0);
     chunk_mark_complete(&mem, (void *) &mem.memory[2]);
@@ -343,9 +346,13 @@ static void test_thrd_chunk_t_dump_load() {
     TEST_EQUALS(dst.last_pos.load(memory_order_relaxed), src.last_pos.load(memory_order_relaxed));
 
     // The data and the free bitmap are restored
+    int32 wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
-        TEST_MEMORY_EQUALS(chunk_element_get(&dst, i), &reference[i], sizeof(ThrdChunkTElement));
+        wrong += memcmp(chunk_element_get(&dst, i), &reference[i], sizeof(ThrdChunkTElement)) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
+
     TEST_FALSE(chunk_is_free(&dst, (uint32) 0));
     TEST_FALSE(chunk_is_free(&dst, (uint32) 2));
     TEST_TRUE(chunk_is_free(&dst, (uint32) 3));

@@ -70,10 +70,13 @@ static void test_fragment_t_get_empty() {
     fragment_alloc(&fragment, 4, 4);
 
     FragmentTElement* elements[4] = {};
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         elements[i] = fragment_memory_get(&fragment);
-        TEST_NOT_EQUALS(elements[i], NULL);
+        wrong += !elements[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(fragment.last_pos, -1);
 
@@ -116,31 +119,40 @@ static void test_fragment_t_round_trip() {
     fragment_alloc(&fragment, 5, 5);
 
     FragmentTElement* elements[5] = {};
+    int32 wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         elements[i] = fragment_memory_get(&fragment);
-        TEST_NOT_EQUALS(elements[i], NULL);
+        wrong += !elements[i];
 
         elements[i]->id = i;
         elements[i]->value = i * 10;
     }
 
+    TEST_EQUALS(wrong, 0);
+
     // The reference values are readable through the returned pointers
+    wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         const FragmentTElement reference = {i, i * 10};
-        TEST_MEMORY_EQUALS(elements[i], &reference, sizeof(FragmentTElement));
+        wrong += memcmp(elements[i], &reference, sizeof(FragmentTElement)) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Release everything and request it again: the content must survive
     for (int32 i = 0; i < 5; ++i) {
         fragment_release_memory(&fragment, elements[i]);
     }
 
+    wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         FragmentTElement* reused = fragment_memory_get(&fragment);
-        TEST_EQUALS(reused, elements[4 - i]);
-        TEST_EQUALS(reused->id, 4 - i);
-        TEST_EQUALS(reused->value, (4 - i) * 10);
+        wrong += reused != elements[4 - i];
+        wrong += reused->id != 4 - i;
+        wrong += reused->value != (4 - i) * 10;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     fragment_free(&fragment);
 }
@@ -159,9 +171,12 @@ static void test_fragment_t_release_order() {
         fragment_release_memory(&fragment, first_pass[i]);
     }
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 6; ++i) {
-        TEST_EQUALS(fragment_memory_get(&fragment), first_pass[5 - i]);
+        wrong += fragment_memory_get(&fragment) != first_pass[5 - i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(fragment.last_pos, -1);
 

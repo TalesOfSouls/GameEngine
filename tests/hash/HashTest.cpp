@@ -4,6 +4,7 @@
 #include "../../hash/GeneralHash.h"
 #include "../../hash/Sha1.h"
 #include "../../hash/Sha256.h"
+#include "../../hash/Sha512.h"
 #include "../../hash/Hmac.h"
 
 /**
@@ -115,15 +116,18 @@ static void test_general_hash_strings() {
 
     // Different strings -> different hashes
     const char* const keys[] = {"test", "Test", "tEst", "teSt", "tesT", "tes", "test1", "1test", ""};
+    int32 wrong = 0;
     for (int32 i = 0; i < (int32) (sizeof(keys) / sizeof(keys[0])); ++i) {
         for (int32 j = i + 1; j < (int32) (sizeof(keys) / sizeof(keys[0])); ++j) {
             // hash_lose_lose/hash_ejb are weak but still distinguish these keys
-            TEST_NOT_EQUALS(hash_djb2(keys[i]), hash_djb2(keys[j]));
-            TEST_NOT_EQUALS(hash_fnv1a(keys[i]), hash_fnv1a(keys[j]));
-            TEST_NOT_EQUALS(hash_oat(keys[i]), hash_oat(keys[j]));
-            TEST_NOT_EQUALS(hash_sdbm((const byte *) keys[i]), hash_sdbm((const byte *) keys[j]));
+            wrong += hash_djb2(keys[i]) == hash_djb2(keys[j]);
+            wrong += hash_fnv1a(keys[i]) == hash_fnv1a(keys[j]);
+            wrong += hash_oat(keys[i]) == hash_oat(keys[j]);
+            wrong += hash_sdbm((const byte *) keys[i]) == hash_sdbm((const byte *) keys[j]);
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The void* overload has to behave like the string version
     TEST_EQUALS(hash_djb2((const void *) "abc"), hash_djb2("abc"));
@@ -175,21 +179,42 @@ static void test_general_hash_distribution() {
         ++buckets[hashes[i] & 15];
     }
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        TEST_GREATER_THAN(buckets[i], 20);
-        TEST_LESSER_THAN(buckets[i], 130);
+        wrong += buckets[i] <= 20;
+        wrong += buckets[i] >= 130;
     }
+
+    TEST_EQUALS(wrong, 0);
+}
+
+static void test_hash_fnv1a_32() {
+    // Reference values of FNV-1a 32 bit (the stored name ids of models/languages depend on them)
+    TEST_EQUALS(hash_fnv1a_32(""), 0x811C9DC5U);
+    TEST_EQUALS(hash_fnv1a_32("a"), 0xE40C292CU);
+    TEST_EQUALS(hash_fnv1a_32("foobar"), 0xBF9CF968U);
+
+    // All overloads give the same value
+    TEST_EQUALS(hash_fnv1a_32("foobar", 6), 0xBF9CF968U);
+    TEST_EQUALS(hash_fnv1a_32((const byte *) "foobar", (size_t) 6), 0xBF9CF968U);
+    TEST_EQUALS(hash_fnv1a_32("foobar_suffix", 6), 0xBF9CF968U);
+
+    // Evaluated at compile time
+    static_assert(hash_fnv1a_32("foobar") == 0xBF9CF968U, "hash_fnv1a_32 must be constexpr");
 }
 
 static void test_hash_murmur3() {
     // Every length (including the tail handling 0-15 bytes) has to work and differ
     const char* const text = "0123456789ABCDEF";
     uint32 previous = 0xFFFFFFFF;
+    int32 wrong = 0;
     for (int32 length = 0; length <= 16; ++length) {
         const uint32 hash = hash_murmur3_32((const byte *) text, length);
-        TEST_NOT_EQUALS(hash, previous);
+        wrong += hash == previous;
         previous = hash;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Seed changes the result
     TEST_NOT_EQUALS(
@@ -300,6 +325,57 @@ static void test_sha256_streaming() {
     TEST_EQUALS(sha256_maj(0xFF00FF00, 0x0FF00FF0, 0x00FFFFFF), 0x0FF0FFF0);
 }
 
+static void test_sha512_vectors() {
+    byte digest[64];
+    char hex[129];
+
+    sha512_hash((const byte *) "", 0, digest);
+    hash_to_hex(digest, 64, hex);
+    TEST_EQUALS(strcmp(hex, "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"), 0);
+
+    sha512_hash((const byte *) "abc", 3, digest);
+    hash_to_hex(digest, 64, hex);
+    TEST_EQUALS(strcmp(hex, "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"), 0);
+
+    // 111 and 112 bytes: the length field fits / doesn't fit into the last block anymore
+    byte a[1000];
+    memset(a, 'a', sizeof(a));
+
+    sha512_hash(a, 111, digest);
+    hash_to_hex(digest, 64, hex);
+    TEST_EQUALS(strcmp(hex, "fa9121c7b32b9e01733d034cfc78cbf67f926c7ed83e82200ef86818196921760b4beff48404df811b953828274461673c68d04e297b0eb7b2b4d60fc6b566a2"), 0);
+
+    sha512_hash(a, 112, digest);
+    hash_to_hex(digest, 64, hex);
+    TEST_EQUALS(strcmp(hex, "c01d080efd492776a1c43bd23dd99d0a2e626d481e16782e75d54c2503b5dc32bd05f0f1ba33e568b88fd2d970929b719ecbb152f58f130a407c8830604b70ca"), 0);
+
+    sha512_hash(a, 1000, digest);
+    hash_to_hex(digest, 64, hex);
+    TEST_EQUALS(strcmp(hex, "67ba5535a46e3f86dbfbed8cbbaf0125c76ed549ff8b0b9e03e0c88cf90fa634fa7b12b47d77b694de488ace8d9a65967dc96df599727d3292a8d9d447709c97"), 0);
+}
+
+static void test_sha512_streaming() {
+    byte data[1000];
+    for (int32 i = 0; i < 1000; ++i) {
+        data[i] = (byte) (i * 7);
+    }
+
+    byte one_shot[64];
+    sha512_hash(data, sizeof(data), one_shot);
+
+    // Chunks that don't line up with the 128 byte blocks
+    Sha512Context ctx;
+    sha512_init(&ctx);
+    for (size_t i = 0; i < sizeof(data); i += 37) {
+        sha512_update(&ctx, data + i, oms_min((size_t) 37, sizeof(data) - i));
+    }
+
+    byte streamed[64];
+    sha512_final(&ctx, streamed);
+
+    TEST_MEMORY_EQUALS(streamed, one_shot, 64);
+}
+
 static void test_hmac_sha256_vectors() {
     byte digest[HMAC_SHA256_DIGEST_SIZE];
     char hex[HMAC_SHA256_DIGEST_SIZE * 2 + 1];
@@ -382,11 +458,14 @@ int main() {
     TEST_RUN(test_general_hash_strings);
     TEST_RUN(test_general_hash_seeded);
     TEST_RUN(test_general_hash_distribution);
+    TEST_RUN(test_hash_fnv1a_32);
     TEST_RUN(test_hash_murmur3);
     TEST_RUN(test_sha1_vectors);
     TEST_RUN(test_sha1_streaming);
     TEST_RUN(test_sha256_vectors);
     TEST_RUN(test_sha256_streaming);
+    TEST_RUN(test_sha512_vectors);
+    TEST_RUN(test_sha512_streaming);
     TEST_RUN(test_hmac_sha256_vectors);
     TEST_RUN(test_hmac_sha256_streaming_and_verify);
 

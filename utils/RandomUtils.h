@@ -7,6 +7,7 @@
 #ifndef COMS_UTILS_RANDOM_H
 #define COMS_UTILS_RANDOM_H
 
+#include <math.h>
 #include "../stdlib/Stdlib.h"
 #include "../utils/TimeUtils.h"
 
@@ -128,12 +129,64 @@ f64 rand_uniform01() NO_EXCEPT
 }
 
 /**
+ * Integer hash with good bit mixing (lowbias32)
+ *
+ * @param uint32 x Seed
+ *
+ * @return uint32
+ */
+CONSTEXPR FORCE_INLINE
+uint32 rand_hash(uint32 x) NO_EXCEPT
+{
+    x ^= x >> 16;
+    x *= 0x7FEB352DU;
+    x ^= x >> 15;
+    x *= 0x846CA68BU;
+    x ^= x >> 16;
+
+    return x;
+}
+
+/**
+ * Random number [0, 1) of a hash (upper 24 bits = f32 mantissa precision)
+ *
+ * @param uint32 hash Hash (e.g. rand_hash())
+ *
+ * @return f32
+ */
+CONSTEXPR FORCE_INLINE
+f32 rand_hash_percent(uint32 hash) NO_EXCEPT
+{
+    return (f32) (hash >> 8) * (1.0f / 16777216.0f);
+}
+
+/**
+ * Random direction on the unit sphere (uniformly distributed)
+ *
+ * @param uint32    seed    Seed
+ * @param f32*      result  Direction (3 values)
+ *
+ * @return void
+ */
+inline
+void rand_hash_direction(uint32 seed, f32* const result) NO_EXCEPT
+{
+    const f32 z = rand_hash_percent(rand_hash(seed ^ 0x51ED270BU)) * 2.0f - 1.0f;
+    const f32 phi = rand_hash_percent(rand_hash(seed ^ 0x2C1B3C6DU)) * OMS_TWO_PI_F32;
+    const f32 r = sqrtf(oms_max(1.0f - z * z, 0.0f));
+
+    result[0] = r * cosf(phi);
+    result[1] = z;
+    result[2] = r * sinf(phi);
+}
+
+/**
  * Picks n random elements from end and stores them in begin.
  */
 inline
-void random_unique(int32* array, int32 size) NO_EXCEPT
+void random_unique(int32* array, int32 count) NO_EXCEPT
 {
-    for (int32 i = size - 1; i > 0; --i) {
+    for (int32 i = count - 1; i > 0; --i) {
         const int32 j = rand() % (i + 1);
 
         const int32 temp = array[i];
@@ -175,7 +228,10 @@ int32 random_weighted_index(const int32* arr, int32 array_count) NO_EXCEPT
 
 // WARNING: The allowed_chars string length needs to be of power 2 for performance reasons
 //          Supporting any allowed_chars length is trivial but usually we prefer the performance improvement
-void random_string(const char* __restrict allowed_chars, uint32 allowed_length, char* __restrict out, int32 out_length) NO_EXCEPT
+void random_string(
+    const char* __restrict allowed_chars, uint32 allowed_length,
+    char* __restrict out, int32 out_length
+) NO_EXCEPT
 {
     ASSERT_TRUE(allowed_length);
     ASSERT_TRUE((allowed_length & (allowed_length - 1)) == 0);

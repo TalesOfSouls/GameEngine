@@ -10,39 +10,42 @@
 #include "../stdlib/Stdlib.h"
 #include "../utils/StringUtils.h"
 #include "../encoding/Hex.h"
-#include "../hash/Hmac.h"
+#include "../encryption/Ed25519.h"
 #include "../utils/ConstantTime.h"
 
 /**
  * Authentication token
  *
  * The auth server issues a token after a successful login. The token is handed
- * to the other services (game, chat, ...) which can verify it without a
- * database lookup and without trusting the network:
+ * to the other services (game, chat, ...) which verify it on their own, without
+ * a database lookup and without asking the auth server:
  *
- *      token = payload || HMAC-SHA256(secret, payload)
+ *      token = payload || Ed25519(private key of the auth server, payload)
  *
  * The payload contains the account, the character (if already selected), the
- * server and the session id. Because the signature is created with a secret
- * shared between the servers, a service can validate the token on its own.
- * The session id additionally allows the auth server to revoke a token before
- * it expires (stateful check through the internal server interface).
+ * server and the session id. Only the auth server has the private key and can
+ * create tokens, the other servers only need the public key to verify them
+ * (a compromised game/chat server can't forge tokens).
+ *
+ * Revocation: tokens are short lived. A new token is only issued by the auth
+ * server (SESSION_REFRESH), which checks the session id against the account in
+ * the database. Logout, kick and a newer login of the account end the session
+ * at the next refresh at the latest.
  *
  * The payload is serialized explicitly in little endian byte order. Never use
  * the struct memory directly since that would depend on the compiler layout.
  *
  * SECURITY:
- *  - The secret must be at least 32 random bytes and never leave the server
- *    environment (config file with restricted permissions).
+ *  - The private key (seed) must be 32 random bytes and never leave the auth
+ *    server (config file with restricted permissions).
  *  - Tokens are bearer credentials. Always use them over an encrypted
- *    transport (DTLS/TLS) or a trusted internal network.
- *  - Expiry is only a fallback. Revocation is done through the session id.
+ *    transport (network envelope) or a trusted internal network.
  */
 
-#define AUTH_TOKEN_VERSION 1
+#define AUTH_TOKEN_VERSION 2
 
-#define AUTH_TOKEN_PAYLOAD_SIZE 40
-#define AUTH_TOKEN_SIGNATURE_SIZE 32
+#define AUTH_TOKEN_PAYLOAD_SIZE 36
+#define AUTH_TOKEN_SIGNATURE_SIZE ED25519_SIGNATURE_SIZE
 #define AUTH_TOKEN_SIZE (AUTH_TOKEN_PAYLOAD_SIZE + AUTH_TOKEN_SIGNATURE_SIZE)
 #define AUTH_TOKEN_HEX_LENGTH (AUTH_TOKEN_SIZE * 2)
 
@@ -80,8 +83,6 @@ struct AuthToken {
 
     // Random value which makes every token unique even within the same second
     uint32 nonce;
-
-    uint32 reserved;
 
     byte signature[AUTH_TOKEN_SIGNATURE_SIZE];
 };
@@ -133,11 +134,6 @@ void auth_token_serialize_payload(const AuthToken* const __restrict token, byte*
     out[33] = (byte) (token->nonce >> 8);
     out[34] = (byte) (token->nonce >> 16);
     out[35] = (byte) (token->nonce >> 24);
-
-    out[36] = (byte) (token->reserved);
-    out[37] = (byte) (token->reserved >> 8);
-    out[38] = (byte) (token->reserved >> 16);
-    out[39] = (byte) (token->reserved >> 24);
 }
 
 /**
@@ -187,75 +183,46 @@ void auth_token_deserialize_payload(const byte* const __restrict in, AuthToken* 
         | ((uint32) in[33] << 8)
         | ((uint32) in[34] << 16)
         | ((uint32) in[35] << 24);
-
-    token->reserved = (uint32) in[36]
-        | ((uint32) in[37] << 8)
-        | ((uint32) in[38] << 16)
-        | ((uint32) in[39] << 24);
 }
 
 /**
  * Sign a token
  *
  * @param AuthToken*    token       Token to sign
- * @param const byte*   secret      Signing secret
- * @param size_t        secret_size Secret size in bytes
- *
- * @return bool True on success
+ * @param const byte*   seed        Private key of the auth server (ED25519_SEED_SIZE bytes)
+ * @param const byte*   public_key  Public key of the seed (ed25519_public_key())
  */
 inline
-bool auth_token_sign(
+void auth_token_sign(
     AuthToken* const __restrict token,
-    const byte* const __restrict secret,
-    size_t secret_size
+    const byte* const __restrict seed,
+    const byte* const __restrict public_key
 ) NO_EXCEPT
 {
-    if (!token || !secret || secret_size < 16) {
-        return false;
-    }
-
     byte payload[AUTH_TOKEN_PAYLOAD_SIZE];
     auth_token_serialize_payload(token, payload);
 
-    hmac_sha256(secret, secret_size, payload, sizeof(payload), token->signature);
-
-    ct_memzero(payload, sizeof(payload));
-
-    return true;
+    ed25519_sign(token->signature, payload, sizeof(payload), seed, public_key);
 }
 
 /**
  * Verify the signature of a token
  *
  * @param const AuthToken*  token       Token
- * @param const byte*       secret      Signing secret
- * @param size_t            secret_size Secret size in bytes
+ * @param const byte*       public_key  Public key of the auth server (ED25519_PUBLIC_KEY_SIZE bytes)
  *
  * @return bool True if the signature is valid
  */
 inline
 bool auth_token_verify(
     const AuthToken* const __restrict token,
-    const byte* const __restrict secret,
-    size_t secret_size
+    const byte* const __restrict public_key
 ) NO_EXCEPT
 {
-    if (!token || !secret || secret_size < 16) {
-        return false;
-    }
-
     byte payload[AUTH_TOKEN_PAYLOAD_SIZE];
     auth_token_serialize_payload(token, payload);
 
-    const bool valid = hmac_sha256_verify(
-        secret, secret_size,
-        payload, sizeof(payload),
-        token->signature
-    );
-
-    ct_memzero(payload, sizeof(payload));
-
-    return valid;
+    return ed25519_verify(token->signature, payload, sizeof(payload), public_key);
 }
 
 /**
@@ -304,8 +271,7 @@ int32 auth_token_to_bytes(const AuthToken* const __restrict token, byte* const _
  *
  * @param const byte*   data        Serialized token
  * @param size_t        size        Size of the serialized token
- * @param const byte*   secret      Signing secret
- * @param size_t        secret_size Secret size in bytes
+ * @param const byte*   public_key  Public key of the auth server
  * @param AuthToken*    token       Output token
  *
  * @return bool True if the token is valid
@@ -314,8 +280,7 @@ inline
 bool auth_token_from_bytes(
     const byte* const __restrict data,
     size_t size,
-    const byte* const __restrict secret,
-    size_t secret_size,
+    const byte* const __restrict public_key,
     AuthToken* const __restrict token
 ) NO_EXCEPT
 {
@@ -326,7 +291,7 @@ bool auth_token_from_bytes(
     auth_token_deserialize_payload(data, token);
     memcpy(token->signature, data + AUTH_TOKEN_PAYLOAD_SIZE, AUTH_TOKEN_SIGNATURE_SIZE);
 
-    return auth_token_verify(token, secret, secret_size);
+    return auth_token_verify(token, public_key);
 }
 
 /**
@@ -362,8 +327,7 @@ bool auth_token_to_hex(
  * Parse and verify a hex encoded token
  *
  * @param const char* hex         Hex token (AUTH_TOKEN_HEX_LENGTH characters)
- * @param const byte* secret      Signing secret
- * @param size_t      secret_size Secret size in bytes
+ * @param const byte* public_key  Public key of the auth server
  * @param AuthToken*  token       Output token
  *
  * @return bool True if the token is valid
@@ -371,8 +335,7 @@ bool auth_token_to_hex(
 inline
 bool auth_token_from_hex(
     const char* const __restrict hex,
-    const byte* const __restrict secret,
-    size_t secret_size,
+    const byte* const __restrict public_key,
     AuthToken* const __restrict token
 ) NO_EXCEPT
 {
@@ -385,7 +348,7 @@ bool auth_token_from_hex(
         return false;
     }
 
-    const bool valid = auth_token_from_bytes(raw, sizeof(raw), secret, secret_size, token);
+    const bool valid = auth_token_from_bytes(raw, sizeof(raw), public_key, token);
     ct_memzero(raw, sizeof(raw));
 
     return valid;

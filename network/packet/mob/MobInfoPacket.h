@@ -53,26 +53,40 @@ struct MobInfo {
     uint8 skin_color;
 };
 
-template <typename Stream>
 inline
-bool net_packet_serialize(Stream* stream, MobInfo* msg) NO_EXCEPT
+bool net_packet_write(BitWriter* const __restrict writer, const MobInfo* const __restrict msg) NO_EXCEPT
 {
-    if (!serialize_uint(stream, &msg->mob_id, 32)
-        || !serialize_uint(stream, &msg->mob_type, 8)
-        || !serialize_uint(stream, &msg->chunk, 32)
-        || !serialize_uint(stream, &msg->level, MOB_STAT_BITS)
-        || !serialize_uint(stream, &msg->health, MOB_STAT_BITS)
-        || !serialize_uint(stream, &msg->resource, MOB_STAT_BITS)
-        || !serialize_uint(stream, &msg->xp, 8)
-        || !serialize_int_range(stream, &msg->scale, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX)
-        || !serialize_int_range(stream, &msg->weight, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX)
-        || !serialize_uint(stream, &msg->body_type, MOB_BODY_TYPE_BITS)
-        || !serialize_uint(stream, &msg->skin_color, MOB_COLOR_BITS)
-    ) {
-        return false;
-    }
+    bit_write_uint(writer, msg->mob_id, 32);
+    bit_write_uint(writer, msg->mob_type, 8);
+    bit_write_uint(writer, msg->chunk, 32);
+    bit_write_uint(writer, msg->level, MOB_STAT_BITS);
+    bit_write_uint(writer, msg->health, MOB_STAT_BITS);
+    bit_write_uint(writer, msg->resource, MOB_STAT_BITS);
+    bit_write_uint(writer, msg->xp, 8);
+    bit_write_int_range(writer, msg->scale, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+    bit_write_int_range(writer, msg->weight, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+    bit_write_uint(writer, msg->body_type, MOB_BODY_TYPE_BITS);
+    bit_write_uint(writer, msg->skin_color, MOB_COLOR_BITS);
 
-    return true;
+    return !writer->overflow;
+}
+
+inline
+bool net_packet_read(BitReader* const __restrict reader, MobInfo* const __restrict msg) NO_EXCEPT
+{
+    msg->mob_id = bit_read(reader, 32);
+    msg->mob_type = (uint8) bit_read(reader, 8);
+    msg->chunk = bit_read(reader, 32);
+    msg->level = (uint8) bit_read(reader, MOB_STAT_BITS);
+    msg->health = (uint8) bit_read(reader, MOB_STAT_BITS);
+    msg->resource = (uint8) bit_read(reader, MOB_STAT_BITS);
+    msg->xp = (uint8) bit_read(reader, 8);
+    msg->scale = (int8) bit_read_int_range(reader, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+    msg->weight = (int8) bit_read_int_range(reader, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+    msg->body_type = (uint8) bit_read(reader, MOB_BODY_TYPE_BITS);
+    msg->skin_color = (uint8) bit_read(reader, MOB_COLOR_BITS);
+
+    return !reader->overflow;
 }
 
 #endif

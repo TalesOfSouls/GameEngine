@@ -375,4 +375,107 @@ void exception_minidump_write(const wchar_t* const __restrict path, EXCEPTION_PO
     CloseHandle(fp);
 }
 
+// Only the first exception is handled (e.g. a crash inside of the handler or in a second thread at the same time)
+static volatile LONG _exception_handling = 0;
+
+/**
+ * General purpose exception "handling" of an application
+ *
+ * We don't really handle exceptions, we just report them so we can resolve them.
+ *
+ * Writes crash.log (exception + stack trace), flushes the log and writes crash_dump.dmp
+ * next to the executable, then the process terminates.
+ *
+ * WARNING: The log functions must not be used here, the crashed thread may hold the log lock
+ *          (logging + returning EXCEPTION_CONTINUE_EXECUTION -> the program hangs instead of crashing)
+ *
+ * @param EXCEPTION_POINTERS* exception_pointers Exception pointer
+ *
+ * @return LONG
+ */
+static
+LONG WINAPI exception_handler_crash_report(EXCEPTION_POINTERS* exception_pointers)
+{
+    if (InterlockedExchange(&_exception_handling, 1)) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    wchar_t path[MAX_PATH];
+    exception_file_path(path, (int32) ARRAY_COUNT(path), L"crash.log");
+
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file != INVALID_HANDLE_VALUE) {
+        const EXCEPTION_RECORD* const record = exception_pointers->ExceptionRecord;
+
+        char text[256];
+        snprintf(
+            text, sizeof(text), "Crash: exception 0x%08lx at 0x%llx in thread %lu\r\n",
+            (unsigned long) record->ExceptionCode,
+            (unsigned long long) (uintptr_t) record->ExceptionAddress,
+            GetCurrentThreadId()
+        );
+        exception_file_write(file, text);
+
+        if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
+            snprintf(
+                text, sizeof(text), "Access violation: %s 0x%llx\r\n",
+                record->ExceptionInformation[0] == 0 ? "read of" : (record->ExceptionInformation[0] == 1 ? "write to" : "execute at"),
+                (unsigned long long) record->ExceptionInformation[1]
+            );
+            exception_file_write(file, text);
+        }
+
+        DWORD64 addresses[64];
+        int32 count = 0;
+        if (exception_dbghelp_available()) {
+            DBGHELP_SymInitialize(GetCurrentProcess(), NULL, TRUE);
+            if (DBGHELP_LOADED(DBGHELP_SymSetOptions)) {
+                DBGHELP_SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+            }
+
+            CONTEXT context = *exception_pointers->ContextRecord;
+            count = exception_stack_collect(GetCurrentThread(), &context, addresses, (int32) ARRAY_COUNT(addresses));
+        }
+
+        exception_file_write(file, "Stack trace:\r\n");
+        exception_stack_write(file, addresses, count);
+
+        CloseHandle(file);
+    }
+
+    // The newest log messages are still in memory
+    if (_log_memory && _log_memory->memory && _log_memory->pos) {
+        log_to_file(_log_memory->memory, _log_memory->pos);
+    }
+
+    exception_file_path(path, (int32) ARRAY_COUNT(path), L"crash_dump.dmp");
+    exception_minidump_write(path, exception_pointers, GetCurrentThreadId());
+
+    // Terminates the process (continuing would run into the same exception again)
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+/**
+ * Installs the crash report handler (crash.log + crash_dump.dmp next to the executable)
+ *
+ * Called once in the setup of an application, as early as possible.
+ *
+ * @return bool False if dbghelp.dll couldn't be loaded (the crash report has no stack trace and no dump then,
+ *              the handler is installed anyway)
+ */
+static inline
+bool exception_handling_init() NO_EXCEPT
+{
+    bool has_dbghelp = true;
+
+    // The stack traces + minidumps need dbghelp.dll
+    #if !(defined(COMS_IMPLICIT_LINKING) && COMS_IMPLICIT_LINKING)
+        has_dbghelp = dbghelp_init();
+    #endif
+
+    SetUnhandledExceptionFilter(exception_handler_crash_report);
+
+    return has_dbghelp;
+}
+
 #endif

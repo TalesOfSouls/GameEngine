@@ -63,28 +63,29 @@ static void test_is_equal_unaligned() {
     memset(buffer2, 0x5A, sizeof(buffer2));
     memset(zero, 0, sizeof(zero));
 
+    int32 wrong = 0;
     for (int32 offset = 0; offset < 8; ++offset) {
         for (int32 length = 1; length <= 64; length += 7) {
-            TEST_EQUALS(
-                is_equal(buffer1 + offset, buffer2 + offset, length),
-                memcmp(buffer1 + offset, buffer2 + offset, length) == 0
-            );
+            wrong += is_equal(buffer1 + offset, buffer2 + offset, length)
+                != (memcmp(buffer1 + offset, buffer2 + offset, length) == 0);
 
             // Non zero data is never empty
-            TEST_FALSE(is_empty(buffer1 + offset, length));
+            wrong += is_empty(buffer1 + offset, length);
 
             // Zero data is always empty (the SIMD paths are alignment dependent)
-            TEST_TRUE(is_empty(zero + offset, length));
+            wrong += !is_empty(zero + offset, length);
 
             // One changed byte has to be detected by both functions
             buffer2[offset + length - 1] ^= 0xFF;
 
-            TEST_FALSE(is_equal(buffer1 + offset, buffer2 + offset, length));
-            TEST_FALSE(is_empty(buffer2 + offset, length));
+            wrong += is_equal(buffer1 + offset, buffer2 + offset, length);
+            wrong += is_empty(buffer2 + offset, length);
 
             buffer2[offset + length - 1] ^= 0xFF;
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_swap_memory() {

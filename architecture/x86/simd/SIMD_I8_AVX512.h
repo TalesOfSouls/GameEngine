@@ -4,8 +4,8 @@
  * @link      https://jingga.app
  */
 #pragma once
-#ifndef COMS_STDLIB_SIMD_I8_H
-#define COMS_STDLIB_SIMD_I8_H
+#ifndef COMS_STDLIB_SIMD_I8_AVX512_H
+#define COMS_STDLIB_SIMD_I8_AVX512_H
 
 #include <immintrin.h>
 #include <xmmintrin.h>

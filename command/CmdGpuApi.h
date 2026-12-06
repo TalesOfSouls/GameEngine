@@ -16,9 +16,8 @@
     #include "../gpuapi/vulkan/AppCmdBuffer.h"
 #elif defined(DIRECTX) && DIRECTX
     #include "../gpuapi/direct3d/AppCmdBuffer.h"
-#elif defined(SOFTWARE) && SOFTWARE
-    #include "../gpuapi/software/AppCmdBuffer.h"
 #else
+    // E.g. the software rasterizer (no shaders/pipelines)
     inline void* cmd_shader_load(AppCmdBuffer*, AppCommand*) NO_EXCEPT
 { return NULL; }
     inline void* cmd_pipeline_load_sync(AppCmdBuffer*, void*, const int32*, ...) NO_EXCEPT

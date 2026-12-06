@@ -7,6 +7,7 @@
 #include "../system/FileUtils.cpp"
 #include "../utils/StringUtils.h"
 #include "../utils/SimpleString.h"
+#include "../hash/GeneralHash.h"
 #include "Language.h"
 
 /**
@@ -19,16 +20,12 @@
 #define LANGUAGE_KEY_MAX_LENGTH 64
 
 /**
- * FNV-1a (32 bit), 0 is reserved for empty slots
+ * FNV-1a 32 bit (hash_fnv1a_32()), 0 is reserved for empty slots -> mapped to 1
  */
 inline CONSTEXPR
 uint32 language_hash(const char* key, int32 length) NO_EXCEPT
 {
-    uint32 hash = 2166136261U;
-    for (int32 i = 0; i < length; ++i) {
-        hash ^= (uint32) (byte) key[i];
-        hash *= 16777619U;
-    }
+    const uint32 hash = hash_fnv1a_32(key, length);
 
     return hash ? hash : 1;
 }
@@ -37,11 +34,7 @@ uint32 language_hash(const char* key, int32 length) NO_EXCEPT
 inline CONSTEXPR
 uint32 language_hash(const char* key) NO_EXCEPT
 {
-    uint32 hash = 2166136261U;
-    while (*key) {
-        hash ^= (uint32) (byte) *key++;
-        hash *= 16777619U;
-    }
+    const uint32 hash = hash_fnv1a_32(key);
 
     return hash ? hash : 1;
 }

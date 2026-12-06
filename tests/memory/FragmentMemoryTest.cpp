@@ -101,10 +101,13 @@ static void test_fragment_memory_get_empty() {
     fragment_alloc(&fragment, 4, 4, 8);
 
     byte* chunks[4] = {};
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         chunks[i] = fragment_memory_get(&fragment);
-        TEST_NOT_EQUALS(chunks[i], NULL);
+        wrong += !chunks[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(fragment.last_pos, -1);
 
@@ -154,13 +157,16 @@ static void test_fragment_round_trip() {
     }
 
     // The content of every chunk is independent
+    int32 wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         bool is_value = true;
         for (int32 j = 0; j < fragment.chunk_size; ++j) {
             is_value = is_value && chunks[i][j] == (byte) (i + 1);
         }
-        TEST_TRUE(is_value);
+        wrong += !is_value;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Releasing and requesting again returns the same chunks (in reverse release order)
     // and the chunk content is untouched
@@ -168,16 +174,19 @@ static void test_fragment_round_trip() {
         fragment_release_memory(&fragment, chunks[i]);
     }
 
+    wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         byte* reused = fragment_memory_get(&fragment);
-        TEST_EQUALS(reused, chunks[4 - i]);
+        wrong += reused != chunks[4 - i];
 
         bool is_value = true;
         for (int32 j = 0; j < fragment.chunk_size; ++j) {
             is_value = is_value && reused[j] == (byte) ((4 - i) + 1);
         }
-        TEST_TRUE(is_value);
+        wrong += !is_value;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     fragment_free(&fragment);
 }
@@ -202,9 +211,12 @@ static void test_fragment_reuse_all() {
     }
 
     // The same set of chunks is available, just in the opposite order
+    int32 wrong = 0;
     for (int32 i = 0; i < 8; ++i) {
-        TEST_EQUALS(second_pass[i], first_pass[7 - i]);
+        wrong += second_pass[i] != first_pass[7 - i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     fragment_free(&fragment);
 }
@@ -234,11 +246,14 @@ static void test_fragment_alignment() {
     TEST_EQUALS(fragment.chunk_size, 16);
     TEST_EQUALS(fragment.alignment, 8);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         byte* chunk = fragment_memory_get(&fragment);
-        TEST_EQUALS((uintptr_t) chunk % 8, 0);
-        TEST_EQUALS(chunk, fragment.memory + (3 - i) * 16);
+        wrong += (uintptr_t) chunk % 8 != 0;
+        wrong += chunk != fragment.memory + (3 - i) * 16;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     fragment_free(&fragment);
 

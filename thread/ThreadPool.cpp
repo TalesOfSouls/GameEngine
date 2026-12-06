@@ -143,19 +143,6 @@ THREAD_RETURN thread_pool_worker(void* arg) NO_EXCEPT
     return (THREAD_RETURN_BODY) NULL;
 }
 
-static FORCE_INLINE CONSTEXPR
-int32 thread_pool_next_pow2(int32 v) NO_EXCEPT
-{
-    --v;
-    v |= v >> 1;
-    v |= v >> 2;
-    v |= v >> 4;
-    v |= v >> 8;
-    v |= v >> 16;
-
-    return v + 1;
-}
-
 // The job slots are cache line aligned (ThreadPoolJob is one cache line) to avoid false sharing
 static FORCE_INLINE CONSTEXPR
 int32 thread_pool_alignment(int32 alignment) NO_EXCEPT
@@ -171,9 +158,9 @@ size_t thread_pool_size(
 ) NO_EXCEPT
 {
     return (size_t) thread_pool_alignment(alignment) // queue_init() aligns the slots up
-        + sizeof(ThreadPoolJob) * thread_pool_next_pow2(worker_capacity)
+        + sizeof(ThreadPoolJob) * round_to_pow2(worker_capacity)
         + ASSUMED_CACHE_LINE_SIZE // queue_init() aligns the sequence array up
-        + sizeof(atomic<size_t>) * thread_pool_next_pow2(worker_capacity)
+        + sizeof(atomic<size_t>) * round_to_pow2(worker_capacity)
         + alignof(coms_pthread_t)
         + sizeof(coms_pthread_t) * thread_count;
 }
@@ -241,7 +228,7 @@ void thread_pool_alloc(
         {DATA_TYPE_INT32, &worker_capacity}
     );
 
-    worker_capacity = thread_pool_next_pow2(worker_capacity);
+    worker_capacity = round_to_pow2(worker_capacity);
     alignment = thread_pool_alignment(alignment);
 
     const size_t size = thread_pool_size(thread_count, worker_capacity, alignment);
@@ -267,7 +254,7 @@ void thread_pool_init(
         {DATA_TYPE_INT32, &worker_capacity}
     );
 
-    worker_capacity = thread_pool_next_pow2(worker_capacity);
+    worker_capacity = round_to_pow2(worker_capacity);
     alignment = thread_pool_alignment(alignment);
 
     const size_t size = thread_pool_size(thread_count, worker_capacity, alignment);
@@ -399,12 +386,6 @@ uint64 thread_pool_add_work(ThreadPool* const pool, const ThreadPoolJob* const j
     return id;
 }
 
-inline
-uint64 thread_pool_add_work(ThreadPool* const pool, const ThreadPoolJob& job) NO_EXCEPT
-{
-    return thread_pool_add_work(pool, &job);
-}
-
 // Like thread_pool_add_work() but waits until a slot is free, always succeeds
 static inline
 uint64 thread_pool_add_work_wait(ThreadPool* const pool, const ThreadPoolJob* const job) NO_EXCEPT
@@ -418,12 +399,6 @@ uint64 thread_pool_add_work_wait(ThreadPool* const pool, const ThreadPoolJob* co
     thread_pool_add_work_end(pool, slot);
 
     return id;
-}
-
-inline
-uint64 thread_pool_add_work_wait(ThreadPool* const pool, const ThreadPoolJob& job) NO_EXCEPT
-{
-    return thread_pool_add_work_wait(pool, &job);
 }
 
 // sink = atomic<int32>*, the caller initializes it to the number of jobs and waits for 0

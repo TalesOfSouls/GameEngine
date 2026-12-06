@@ -138,6 +138,80 @@ static void test_asset_archive() {
     file_delete(archive_path);
 }
 
+/**
+ * Loading an asset into a caller provided buffer (no AMS)
+ */
+static void test_asset_archive_load_into_buffer() {
+    const char payload[] = "Asset loaded into a provided buffer, Asset loaded into a provided buffer";
+    const uint32 payload_size = (uint32) (sizeof(payload) - 1);
+
+    const uint32 header_size = (uint32) (sizeof(int32) * 3 + sizeof(AssetArchiveElement));
+
+    alignas(8) byte archive_buffer[4096];
+    memset(archive_buffer, 0, sizeof(archive_buffer));
+
+    // GENERAL assets are stored as LZ4 block
+    const uint32 encoded_size = lz4_encode((const byte *) payload, payload_size, archive_buffer + header_size);
+
+    byte* header = archive_buffer;
+    header = write_le(header, (int32) ASSET_ARCHIVE_VERSION);
+    header = write_le(header, (uint32) 1);
+    header = write_le(header, (uint32) 0);
+
+    header = write_le(header, (uint32) ASSET_TYPE_GENERAL);
+    header = write_le(header, header_size);
+    header = write_le(header, encoded_size);
+    header = write_le(header, payload_size);
+    header = write_le(header, (uint32) 0);
+    header = write_le(header, (uint32) 0);
+
+    char archive_path[PATH_MAX_LENGTH];
+    relative_to_absolute("./test_asset_archive_buffer.asset", archive_path);
+
+    FileBody archive_file = {
+        header_size + encoded_size,
+        archive_buffer
+    };
+    TEST_TRUE(file_write(archive_path, &archive_file));
+
+    BufferMemory mem = {};
+    buffer_alloc(&mem, 64 * KILOBYTE, 64 * KILOBYTE);
+
+    AssetArchive archive = {};
+    archive.data = (byte *) memory_get(&mem, 16 * KILOBYTE, alignof(size_t));
+    archive.data_size = 16 * KILOBYTE;
+    asset_archive_load(&archive, archive_path, &mem);
+
+    // Temporary memory for the compressed read
+    ThrdChunkMemory temp = {};
+    chunk_alloc(&temp, 8, 8, 256);
+
+    const size_t required = asset_archive_asset_buffer_size(&archive, 0);
+    TEST_TRUE(required >= sizeof(Asset) + payload_size);
+
+    // + 1 = intentionally misaligned buffer, the asset has to be aligned inside the buffer
+    byte* const raw = (byte *) memory_get(&mem, required + 1, alignof(size_t));
+    byte* const buffer = raw + 1;
+
+    const Asset* const asset = asset_archive_asset_load(&archive, 0, buffer, required, &temp);
+    TEST_NOT_EQUALS(asset, NULL);
+    TEST_TRUE((byte *) asset >= buffer);
+    TEST_EQUALS((uintptr_t) asset % alignof(Asset), 0);
+    TEST_TRUE(asset->self + asset->data_size <= buffer + required);
+    TEST_EQUALS(asset->data_size, (int32) payload_size);
+    TEST_TRUE(asset->state & ASSET_MEMORY_STATE_IN_RAM);
+    TEST_MEMORY_EQUALS(asset->self, payload, payload_size);
+
+    // The temporary read memory is released again
+    TEST_EQUALS(chunk_reserve(&temp, 8), 0);
+
+    // Cleanup
+    chunk_free(&temp);
+    asset_archive_close(&archive);
+    buffer_free(&mem);
+    file_delete(archive_path);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -149,6 +223,7 @@ int main() {
     TEST_INIT(5);
 
     TEST_RUN(test_asset_archive);
+    TEST_RUN(test_asset_archive_load_into_buffer);
 
     TEST_FINALIZE();
 

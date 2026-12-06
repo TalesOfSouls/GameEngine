@@ -9,6 +9,7 @@
 
 #include "../stdlib/Stdlib.h"
 #include "../animation/Animation.h"
+#include "../math/matrix/Matrix.h"
 #include "Model.h"
 
 // Animations target bones by name hash. Before an animation can be played on a skeleton it needs to be bound once:
@@ -277,51 +278,6 @@ void model_mat4_from_transform(const ModelTransform* __restrict t, f32* __restri
     m[15] = 1.0f;
 }
 
-// out = a * b (out must not alias a or b)
-CONSTEXPR static inline
-void model_mat4_mul(const f32* a, const f32* b, f32* out) NO_EXCEPT
-{
-    for (int32 col = 0; col < 4; ++col) {
-        for (int32 row = 0; row < 4; ++row) {
-            out[col * 4 + row] = a[row] * b[col * 4]
-                + a[4 + row] * b[col * 4 + 1]
-                + a[8 + row] * b[col * 4 + 2]
-                + a[12 + row] * b[col * 4 + 3];
-        }
-    }
-}
-
-// Inverse of an affine matrix (rotation * scale + translation)
-CONSTEXPR static inline
-void model_mat4_inverse_affine(const f32* __restrict m, f32* __restrict out) NO_EXCEPT
-{
-    const f32 a = m[0], b = m[4], c = m[8];
-    const f32 d = m[1], e = m[5], f = m[9];
-    const f32 g = m[2], h = m[6], i = m[10];
-
-    const f32 det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    const f32 inv_det = det != 0.0f ? 1.0f / det : 0.0f;
-
-    out[0] = (e * i - f * h) * inv_det;
-    out[4] = (c * h - b * i) * inv_det;
-    out[8] = (b * f - c * e) * inv_det;
-    out[1] = (f * g - d * i) * inv_det;
-    out[5] = (a * i - c * g) * inv_det;
-    out[9] = (c * d - a * f) * inv_det;
-    out[2] = (d * h - e * g) * inv_det;
-    out[6] = (b * g - a * h) * inv_det;
-    out[10] = (a * e - b * d) * inv_det;
-
-    out[12] = -(out[0] * m[12] + out[4] * m[13] + out[8] * m[14]);
-    out[13] = -(out[1] * m[12] + out[5] * m[13] + out[9] * m[14]);
-    out[14] = -(out[2] * m[12] + out[6] * m[13] + out[10] * m[14]);
-
-    out[3] = 0.0f;
-    out[7] = 0.0f;
-    out[11] = 0.0f;
-    out[15] = 1.0f;
-}
-
 // Local pose -> model space matrices (out = bone_count * 16 floats)
 // Works in a single loop since parents are always defined before their children
 CONSTEXPR void model_pose_to_model_space(const ModelFile* skel_file, const ModelSkeleton* skeleton, const ModelTransform* pose, f32* out) NO_EXCEPT
@@ -334,7 +290,7 @@ CONSTEXPR void model_pose_to_model_space(const ModelFile* skel_file, const Model
             model_mat4_from_transform(&pose[i], out + i * 16);
         } else {
             model_mat4_from_transform(&pose[i], local);
-            model_mat4_mul(out + bones[i].parent * 16, local, out + i * 16);
+            mat4mat4_mult(out + bones[i].parent * 16, local, out + i * 16);
         }
     }
 }
@@ -352,10 +308,10 @@ CONSTEXPR void model_skeleton_inverse_bind(const ModelFile* skel_file, const Mod
             model_mat4_from_transform(&t, temp + i * 16);
         } else {
             model_mat4_from_transform(&t, local);
-            model_mat4_mul(temp + bones[i].parent * 16, local, temp + i * 16);
+            mat4mat4_mult(temp + bones[i].parent * 16, local, temp + i * 16);
         }
 
-        model_mat4_inverse_affine(temp + i * 16, out + i * 16);
+        mat4_inverse_affine(temp + i * 16, out + i * 16);
     }
 }
 
@@ -365,7 +321,7 @@ void model_skin_matrices(const ModelSkeleton* __restrict skeleton, const f32* __
 {
     f32 temp[16];
     for (uint32 i = 0; i < skeleton->bone_count; ++i) {
-        model_mat4_mul(model_space + i * 16, inverse_bind + i * 16, temp);
+        mat4mat4_mult(model_space + i * 16, inverse_bind + i * 16, temp);
         memcpy(model_space + i * 16, temp, sizeof(temp));
     }
 }

@@ -12,8 +12,9 @@
 #include "../gpuapi/GpuApiType.h"
 
 #define CAMERA_MAX_INPUTS 4
-#define CAMERA_MIN_FOV  25.0f
-#define CAMERA_MAX_FOV 100.0f
+// Zoom limits of the vertical fov (radians)
+#define CAMERA_MIN_FOV (25.0f * OMS_PI_F32 / 180.0f)
+#define CAMERA_MAX_FOV (100.0f * OMS_PI_F32 / 180.0f)
 
 // Rotation per mouse count (before sensitivity), ~0.14 degrees
 #define CAMERA_RADIANS_PER_COUNT 0.0025f
@@ -66,7 +67,8 @@ struct Camera {
 
     v2_f32 viewport;
 
-    // FOV is defined horizontally
+    // Vertical fov in radians (projection: ymax = znear * tan(fov / 2), see mat4_perspective_sparse_rh())
+    // The horizontal fov follows from the aspect ratio
     f32 fov;
     f32 znear;
     f32 zfar;

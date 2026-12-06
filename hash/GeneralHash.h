@@ -113,6 +113,48 @@ uint64 hash_fnv1a(const char* str) NO_EXCEPT
     return hash;
 }
 
+#define HASH_FNV1A_32_OFFSET_BASIS 2166136261U
+#define HASH_FNV1A_32_PRIME 16777619U
+
+// FNV-1a 32 bit (e.g. name ids in files, the values must stay stable)
+CONSTEXPR inline
+uint32 hash_fnv1a_32(const char* str, int32 length) NO_EXCEPT
+{
+    uint32 hash = HASH_FNV1A_32_OFFSET_BASIS;
+    for (int32 i = 0; i < length; ++i) {
+        hash ^= (byte) str[i];
+        hash *= HASH_FNV1A_32_PRIME;
+    }
+
+    return hash;
+}
+
+// Same as above for \0 terminated strings
+CONSTEXPR inline
+uint32 hash_fnv1a_32(const char* str) NO_EXCEPT
+{
+    uint32 hash = HASH_FNV1A_32_OFFSET_BASIS;
+    while (*str) {
+        hash ^= (byte) *str++;
+        hash *= HASH_FNV1A_32_PRIME;
+    }
+
+    return hash;
+}
+
+// Same as above for binary data
+CONSTEXPR inline
+uint32 hash_fnv1a_32(const byte* data, size_t length) NO_EXCEPT
+{
+    uint32 hash = HASH_FNV1A_32_OFFSET_BASIS;
+    for (size_t i = 0; i < length; ++i) {
+        hash ^= data[i];
+        hash *= HASH_FNV1A_32_PRIME;
+    }
+
+    return hash;
+}
+
 CONSTEXPR inline
 uint32 hash_oat(const char* str) NO_EXCEPT
 {

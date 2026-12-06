@@ -22,13 +22,9 @@
  *
  * @return bool True if the buffer was filled
  */
-inline
+FORCE_INLINE
 bool secure_random_bytes(void* const data, size_t length) NO_EXCEPT
 {
-    if (!data || !length) {
-        return false;
-    }
-
     return BCryptGenRandom(
         NULL,
         (PUCHAR) data,

@@ -115,7 +115,8 @@ the history. This, surprisingly, is sufficient to get worthwhile predictions.
 This is all done with fixed point integers. Hence the right-shifts when updating
 the weights and calculating the prediction.
 */
-// @performance Depending on context most likely SIMDable
+// Vectorizing these 4 taps (SSE4.1) was measured slower: the per sample dependency chain + register transfers
+// cost more than the 4 multiply-adds. The decoder uses faster variants, see qoa_decode_frame()
 CONSTEXPR static inline
 int32 qoa_lms_predict(const QoaLms* lms)
 {
@@ -127,17 +128,19 @@ int32 qoa_lms_predict(const QoaLms* lms)
 	return (int32) (prediction >> 13);
 }
 
-// @performance Depending on context most likely SIMDable
+// Every weight is adjusted once based on the history before the shift (QOA reference)
 static inline
 void qoa_lms_update(QoaLms* lms, int32 sample, int32 residual) {
 	int32 delta = residual >> 4;
 
-    lms->weights[0] += lms->history[0] < 0 ? -delta : delta;
+	for (int32 i = 0; i < QOA_LMS_LEN; ++i) {
+		lms->weights[i] += lms->history[i] < 0 ? -delta : delta;
+	}
+
 	for (int32 i = 0; i < QOA_LMS_LEN - 1; ++i) {
         lms->history[i] = lms->history[i + 1];
-		lms->weights[i + 1] += lms->history[i + 1] < 0 ? -delta : delta;
 	}
-    lms->weights[QOA_LMS_LEN - 1] += lms->history[QOA_LMS_LEN - 1] < 0 ? -delta : delta;
+
 	lms->history[QOA_LMS_LEN - 1] = sample;
 }
 
@@ -351,20 +354,174 @@ uint32 qoa_encode(const Audio* audio, byte* data) {
 	return (uint32) (data - start);
 }
 
+// Scalar: every channel, the LMS state is kept in local variables during a slice
 static inline
-uint32 qoa_decode_frame(const byte* __restrict bytes, uint32 channels, QoaLms* __restrict lms, int16* __restrict sample_data)
+const byte* qoa_decode_slices(
+    const byte* __restrict bytes, uint32 channels, uint32 frame_samples,
+    QoaLms* __restrict lms, int16* __restrict sample_data
+) NO_EXCEPT
+{
+	for (uint32 sample_index = 0; sample_index < frame_samples; sample_index += QOA_SLICE_LEN) {
+		const uint32 slice_len = (uint32) qoa_clamp(QOA_SLICE_LEN, 0, frame_samples - sample_index);
+
+		for (uint32 c = 0; c < channels; ++c) {
+			uint64 slice = SWAP_ENDIAN_LITTLE(*((uint64 *) bytes));
+            bytes += sizeof(slice);
+
+			const int32* const dequant_tab = qoa_dequant_tab[(slice >> 60) & 0xf];
+			slice <<= 4;
+
+			int32 h0 = lms[c].history[0];
+			int32 h1 = lms[c].history[1];
+			int32 h2 = lms[c].history[2];
+			int32 h3 = lms[c].history[3];
+
+			int32 w0 = lms[c].weights[0];
+			int32 w1 = lms[c].weights[1];
+			int32 w2 = lms[c].weights[2];
+			int32 w3 = lms[c].weights[3];
+
+			int16* const out = sample_data + sample_index * channels + c;
+			for (uint32 j = 0; j < slice_len; ++j) {
+				// qoa_lms_predict()
+				const int32 predicted = (int32) ((
+					(int64) w0 * h0 + (int64) w1 * h1 + (int64) w2 * h2 + (int64) w3 * h3
+				) >> 13);
+
+				const int32 dequantized = dequant_tab[(slice >> 61) & 0x7];
+				slice <<= 3;
+
+				const int32 reconstructed = qoa_clamp_s16(predicted + dequantized);
+				out[j * channels] = (int16) reconstructed;
+
+				// qoa_lms_update()
+				const int32 delta = dequantized >> 4;
+				w0 += h0 < 0 ? -delta : delta;
+				w1 += h1 < 0 ? -delta : delta;
+				w2 += h2 < 0 ? -delta : delta;
+				w3 += h3 < 0 ? -delta : delta;
+
+				h0 = h1;
+				h1 = h2;
+				h2 = h3;
+				h3 = reconstructed;
+			}
+
+			lms[c].history[0] = h0;
+			lms[c].history[1] = h1;
+			lms[c].history[2] = h2;
+			lms[c].history[3] = h3;
+
+			lms[c].weights[0] = w0;
+			lms[c].weights[1] = w1;
+			lms[c].weights[2] = w2;
+			lms[c].weights[3] = w3;
+		}
+	}
+
+	return bytes;
+}
+
+#ifdef __AVX2__
+// AVX2, stereo: lanes 0-3 = channel 0, lanes 4-7 = channel 1 -> one chain step decodes both channels
+// 64 bit products like qoa_lms_predict() (vpmuldq also has a shorter latency than vpmulld)
+static inline
+const byte* qoa_decode_slices_stereo(
+    const byte* __restrict bytes, uint32 frame_samples,
+    QoaLms* __restrict lms, int16* __restrict sample_data
+) NO_EXCEPT
+{
+	__m256i history = _mm256_set_m128i(_mm_load_si128((const __m128i *) lms[1].history), _mm_load_si128((const __m128i *) lms[0].history));
+	__m256i weights = _mm256_set_m128i(_mm_load_si128((const __m128i *) lms[1].weights), _mm_load_si128((const __m128i *) lms[0].weights));
+
+	const __m256i s16_min = _mm256_set1_epi32(-32768);
+	const __m256i s16_max = _mm256_set1_epi32(32767);
+
+	// Dequantized value of channel 0 into lanes 0-3, channel 1 into lanes 4-7
+	const __m256i broadcast_index = _mm256_set_epi32(1, 1, 1, 1, 0, 0, 0, 0);
+
+	// Lane 0 (channel 0) + lane 4 (channel 1) next to each other for the interleaved output
+	const __m256i output_index = _mm256_set_epi32(0, 0, 0, 0, 0, 0, 4, 0);
+
+	alignas(8) int32 dequantized_values[QOA_SLICE_LEN][2];
+
+	for (uint32 sample_index = 0; sample_index < frame_samples; sample_index += QOA_SLICE_LEN) {
+		uint64 slice0 = SWAP_ENDIAN_LITTLE(*((uint64 *) bytes));
+		uint64 slice1 = SWAP_ENDIAN_LITTLE(*((uint64 *) (bytes + sizeof(uint64))));
+		bytes += 2 * sizeof(uint64);
+
+		const int32* const dequant_tab0 = qoa_dequant_tab[(slice0 >> 60) & 0xf];
+		const int32* const dequant_tab1 = qoa_dequant_tab[(slice1 >> 60) & 0xf];
+		slice0 <<= 4;
+		slice1 <<= 4;
+
+		const uint32 slice_len = (uint32) qoa_clamp(QOA_SLICE_LEN, 0, frame_samples - sample_index);
+
+		// The dequantized residuals don't depend on the LMS chain
+		for (uint32 j = 0; j < slice_len; ++j) {
+			dequantized_values[j][0] = dequant_tab0[(slice0 >> 61) & 0x7];
+			dequantized_values[j][1] = dequant_tab1[(slice1 >> 61) & 0x7];
+			slice0 <<= 3;
+			slice1 <<= 3;
+		}
+
+		int16* const out = sample_data + sample_index * 2;
+		for (uint32 j = 0; j < slice_len; ++j) {
+			// qoa_lms_predict(): int64 sum of the 4 products per channel
+			const __m256i even = _mm256_mul_epi32(weights, history);
+			const __m256i odd = _mm256_mul_epi32(_mm256_srli_epi64(weights, 32), _mm256_srli_epi64(history, 32));
+			__m256i predicted = _mm256_add_epi64(even, odd);
+			predicted = _mm256_add_epi64(predicted, _mm256_shuffle_epi32(predicted, _MM_SHUFFLE(1, 0, 3, 2)));
+
+			// The low 32 bit of (sum >> 13) = (int32) (sum >> 13), logical/arithmetic shift doesn't matter for them
+			predicted = _mm256_srli_epi64(predicted, 13);
+			predicted = _mm256_shuffle_epi32(predicted, _MM_SHUFFLE(0, 0, 0, 0));
+
+			const __m256i dequantized = _mm256_permutevar8x32_epi32(
+				_mm256_castsi128_si256(_mm_loadl_epi64((const __m128i *) dequantized_values[j])), broadcast_index
+			);
+
+			// qoa_clamp_s16()
+			const __m256i reconstructed = _mm256_min_epi32(
+				_mm256_max_epi32(_mm256_add_epi32(predicted, dequantized), s16_min), s16_max
+			);
+
+			// Both channels with one store
+			const __m128i output = _mm_packs_epi32(
+				_mm256_castsi256_si128(_mm256_permutevar8x32_epi32(reconstructed, output_index)), _mm_setzero_si128()
+			);
+			*((int32 *) (out + j * 2)) = _mm_cvtsi128_si32(output);
+
+			// qoa_lms_update(): weights += history < 0 ? -delta : delta, history shifted by one + new sample
+			const __m256i delta = _mm256_srai_epi32(dequantized, 4);
+			const __m256i sign = _mm256_srai_epi32(history, 31);
+			weights = _mm256_add_epi32(weights, _mm256_sub_epi32(_mm256_xor_si256(delta, sign), sign));
+			history = _mm256_blend_epi32(_mm256_srli_si256(history, 4), reconstructed, 0x88);
+		}
+	}
+
+	_mm_store_si128((__m128i *) lms[0].history, _mm256_castsi256_si128(history));
+	_mm_store_si128((__m128i *) lms[1].history, _mm256_extracti128_si256(history, 1));
+	_mm_store_si128((__m128i *) lms[0].weights, _mm256_castsi256_si128(weights));
+	_mm_store_si128((__m128i *) lms[1].weights, _mm256_extracti128_si256(weights, 1));
+
+	return bytes;
+}
+#endif
+
+// @param steps Runtime SIMD step size (cpu_info_simd_step_size()), the AVX2 path requires >= 8
+static inline
+uint32 qoa_decode_frame(
+    const byte* __restrict bytes, uint32 channels,
+    QoaLms* __restrict lms, int16* __restrict sample_data,
+    MAYBE_UNUSED int32 steps
+) NO_EXCEPT
 {
     const byte* const start = bytes;
 
 	// Read and verify the frame header
     uint32 frame_samples = SWAP_ENDIAN_LITTLE(*((uint32 *) bytes));
     bytes += sizeof(frame_samples);
-
-    //uint32 slices = (frame_samples + QOA_SLICE_LEN - 1) / QOA_SLICE_LEN;
-    //uint32 frame_size = QOA_FRAME_SIZE(channels, slices);
-	//uint32 data_size = frame_size - 4 - QOA_LMS_LEN * 4 * channels;
-	//uint32 num_slices = data_size / 8;
-	// uint32 max_total_samples = num_slices * QOA_SLICE_LEN;
 
 	// Read the LMS state: 4 x 2 bytes history, 4 x 2 bytes weights per channel
 	for (uint32 c = 0; c < channels; ++c) {
@@ -384,81 +541,99 @@ uint32 qoa_decode_frame(const byte* __restrict bytes, uint32 channels, QoaLms* _
 	}
 
 	// Decode all slices for all channels in this frame
-	for (uint32 sample_index = 0; sample_index < frame_samples; sample_index += QOA_SLICE_LEN) {
-		for (uint32 c = 0; c < channels; c++) {
-			uint64 slice = SWAP_ENDIAN_LITTLE(*((uint64 *) bytes));
-            bytes += sizeof(slice);
+	#ifdef __AVX2__
+		if (steps >= 8 && channels == 2) {
+			bytes = qoa_decode_slices_stereo(bytes, frame_samples, lms, sample_data);
 
-			int32 scalefactor = (slice >> 60) & 0xf;
-			slice <<= 4;
-
-			int32 slice_start = sample_index * channels + c;
-			int32 slice_end = qoa_clamp(sample_index + QOA_SLICE_LEN, 0, frame_samples) * channels + c;
-
-			for (int32 si = slice_start; si < slice_end; si += channels) {
-				int32 predicted = qoa_lms_predict(&lms[c]);
-				int32 quantized = (slice >> 61) & 0x7;
-				int32 dequantized = qoa_dequant_tab[scalefactor][quantized];
-				int32 reconstructed = qoa_clamp_s16(predicted + dequantized);
-
-				sample_data[si] = (int16) reconstructed;
-				slice <<= 3;
-
-				qoa_lms_update(&lms[c], reconstructed, dequantized);
-			}
+			return (uint32) (bytes - start);
 		}
-	}
+	#endif
+
+	bytes = qoa_decode_slices(bytes, channels, frame_samples, lms, sample_data);
 
 	return (uint32) (bytes - start);
 }
 
-// @param data_size Size of the compressed data (NOT the uncompressed audio->size)
-uint32 qoa_decode(const byte* data, Audio* audio, uint32 data_size = UINT32_MAX)
+/**
+ * Size of a QOA frame in the encoded data
+ *
+ * All frames except the last one have QOA_FRAME_LEN samples per channel -> the same size,
+ * frame k of a sound starts at k * qoa_frame_size(channels, QOA_FRAME_LEN)
+ *
+ * @param uint32 channels       Channels
+ * @param uint32 frame_samples  Samples per channel in the frame
+ *
+ * @return uint32 Bytes
+ */
+CONSTEXPR FORCE_INLINE
+uint32 qoa_frame_size(uint32 channels, uint32 frame_samples) NO_EXCEPT
 {
-	// @todo replace log with performance log
-	LOG_3("[INFO] QOA decode audio");
+    return QOA_FRAME_SIZE(channels, (frame_samples + QOA_SLICE_LEN - 1) / QOA_SLICE_LEN);
+}
 
+/**
+ * Decodes the whole frames of encoded QOA data (a sound or a part of it that starts at a frame)
+ *
+ * Every frame stores its own LMS state -> any frame can be decoded on its own (chunked/streamed loading).
+ * A frame that is incomplete in data or doesn't fit into out ends the decoding.
+ *
+ * @param const byte*   data        Encoded frames
+ * @param uint32        data_size   Size of the encoded data
+ * @param uint32        channels    Channels
+ * @param byte*         out         Decoded int16 samples (interleaved)
+ * @param uint32        out_size    Size of out in bytes
+ * @param int32         steps       Runtime SIMD step size (cpu_info_simd_step_size()), 1 = scalar
+ *
+ * @return uint32 Decoded bytes
+ */
+static inline
+uint32 qoa_decode_frames(
+    const byte* __restrict data, uint32 data_size, uint32 channels,
+    byte* __restrict out, uint32 out_size, int32 steps
+) NO_EXCEPT
+{
     uint32 p = 0;
-    byte* sample_ptr = audio->data;
-    const byte* const sample_end = audio->data + audio->size;
+    uint32 written = 0;
 
+    // Overwritten by every frame header
     QoaLms lms[QOA_MAX_CHANNELS];
 
-    const uint32 limit = 4 + QOA_LMS_LEN * 4 * audio->channels;
+    const uint32 limit = 4 + QOA_LMS_LEN * 4 * channels;
 
     // p is the position in the compressed data -> it must be bound by data_size
-    // The output must be bound by audio->size, otherwise we write past the audio data
-	while (p < data_size
-        && data_size - p >= limit
-        && sample_ptr < sample_end
-    ) {
-		ASSERT_TRUE(p % 4 == 0);
+    // The output must be bound by out_size, otherwise we write past the audio data
+    while (data_size - p >= limit && written < out_size) {
+        ASSERT_TRUE(p % 4 == 0);
 
-		uint32 frame_samples;
-		// @performance We can probably replace this with a type case assignment if p % 4 == 0
-		memcpy(&frame_samples, data + p, sizeof(frame_samples));
-		SWAP_ENDIAN_LITTLE_SELF(frame_samples);
+        uint32 frame_samples;
+        memcpy(&frame_samples, data + p, sizeof(frame_samples));
+        SWAP_ENDIAN_LITTLE_SELF(frame_samples);
 
-		const uint32 out_bytes = frame_samples * audio->channels * sizeof(int16);
-		if (frame_samples == 0
+        const uint32 out_bytes = frame_samples * channels * sizeof(int16);
+        if (frame_samples == 0
             || frame_samples > QOA_FRAME_LEN
-            || out_bytes > (uint32) (sample_end - sample_ptr)
+            || out_bytes > out_size - written
+            || qoa_frame_size(channels, frame_samples) > data_size - p
         ) {
-            // Corrupt data or the asset was encoded with different audio settings
+            // Corrupt/truncated data or the asset was encoded with different audio settings
             break;
         }
 
-		const uint32 consumed = qoa_decode_frame(data + p, audio->channels, lms, (int16*)sample_ptr);
+        p += qoa_decode_frame(data + p, channels, lms, (int16 *) (out + written), steps);
+        written += out_bytes;
+    }
 
-		if (consumed == 0) {
-			break;
-		}
+    return written;
+}
 
-        p += consumed;
-        sample_ptr += out_bytes;
-	}
+// @param data_size Size of the compressed data (NOT the uncompressed audio->size)
+// @param steps     Runtime SIMD step size (cpu_info_simd_step_size()), 1 = scalar
+inline
+uint32 qoa_decode(const byte* data, Audio* audio, uint32 data_size, int32 steps) NO_EXCEPT
+{
+    LOG_3("[INFO] QOA decode audio");
 
-	return (uint32)(sample_ptr - audio->data);
+    return qoa_decode_frames(data, data_size, audio->channels, audio->data, audio->size, steps);
 }
 
 #endif

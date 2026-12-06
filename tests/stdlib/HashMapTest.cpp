@@ -66,15 +66,14 @@ static void test_hashmap_hash_range() {
     // Every count (not only powers of 2) has to produce a valid index
     const uint32 counts[] = {3, 5, 7, 8, 9, 16, 17, 64, 100, 1000, 65535};
 
+    int32 wrong = 0;
     for (uint32 c = 0; c < ARRAY_COUNT(counts); ++c) {
         for (uint32 i = 0; i < 1000; ++i) {
-            const uint32 index = hashmap_hash_range(hashmap_hash_mix(i), counts[c]);
-            if (index >= counts[c]) {
-                TEST_TRUE(false);
-                break;
-            }
+            wrong += hashmap_hash_range(hashmap_hash_mix(i), counts[c]) >= counts[c];
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The first/last bucket has to be reachable
     TEST_EQUALS(hashmap_hash_range(0, 10), 0);
@@ -197,20 +196,25 @@ static void test_hashmap_many() {
 
     char key[32];
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 256; ++i) {
         sprintf_fast(key, sizeof(key), "key_%d", i);
-        TEST_NOT_EQUALS(hashmap_insert(&hm, key, i), NULL);
+        wrong += !hashmap_insert(&hm, key, i);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The map is full now
     TEST_EQUALS(hashmap_insert(&hm, "overflow", 1), NULL);
 
+    wrong = 0;
     for (int32 i = 0; i < 256; ++i) {
         sprintf_fast(key, sizeof(key), "key_%d", i);
-        HashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->value, i);
+        const HashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
+        wrong += !entry || entry->value != i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Removing half of the entries keeps the other half reachable
     for (int32 i = 0; i < 256; i += 2) {
@@ -218,17 +222,17 @@ static void test_hashmap_many() {
         hashmap_remove(&hm, key);
     }
 
+    wrong = 0;
     for (int32 i = 0; i < 256; ++i) {
         sprintf_fast(key, sizeof(key), "key_%d", i);
-        HashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
+        const HashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
 
-        if (i % 2 == 0) {
-            TEST_EQUALS(entry, NULL);
-        } else {
-            TEST_NOT_EQUALS(entry, NULL);
-            TEST_EQUALS(entry->value, i);
-        }
+        wrong += i % 2 == 0
+            ? entry != NULL
+            : !entry || entry->value != i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     hashmap_free(&hm);
 }
@@ -253,15 +257,16 @@ static void test_hashmap_str_equals() {
     const char* const keys = "0123456789ABCDEFGHIJKLMNOP";
 
     // Every length uses a different compare path (byte loop, 2x 4 bytes, 8 byte words + overlapping tail)
+    int32 wrong = 0;
     for (int32 length = 0; length < HASH_MAP_MAX_KEY_LENGTH; ++length) {
         memcpy(stored, keys, length);
         stored[length] = '\0';
 
-        TEST_TRUE(hashmap_str_equals(stored, keys, length));
+        wrong += !hashmap_str_equals(stored, keys, length);
 
         // Shorter key = prefix of the stored key -> no match (the stored key has no \0 at this position)
         if (length > 0) {
-            TEST_FALSE(hashmap_str_equals(stored, keys, length - 1));
+            wrong += hashmap_str_equals(stored, keys, length - 1);
         }
 
         // Every single character difference is detected
@@ -270,9 +275,11 @@ static void test_hashmap_str_equals() {
             memcpy(other, keys, length);
             other[i] = '#';
 
-            TEST_FALSE(hashmap_str_equals(stored, other, length));
+            wrong += hashmap_str_equals(stored, other, length);
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 // Keys with known length (not \0 terminated) and SimpleString keys find the same entries as \0 terminated keys
@@ -282,24 +289,29 @@ static void test_hashmap_length_keys() {
 
     // Every prefix of the string is a different key
     const char* const text = "abcdefghijklmnopqrstu";
+    int32 wrong = 0;
     for (int32 length = 0; length < 21; ++length) {
-        TEST_NOT_EQUALS(hashmap_insert(&hm, text, length, length), NULL);
+        wrong += !hashmap_insert(&hm, text, length, length);
     }
 
+    TEST_EQUALS(wrong, 0);
+
     char key[32];
+    wrong = 0;
     for (int32 length = 0; length < 21; ++length) {
         memcpy(key, text, length);
         key[length] = '\0';
 
         // \0 terminated
         HashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->value, length);
 
         // SimpleString
         SimpleString<const char> str = { length, length, text };
-        TEST_EQUALS(hashmap_entry_get(&hm, str), entry);
+
+        wrong += !entry || entry->value != length || hashmap_entry_get(&hm, str) != entry;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // SimpleString insert/get_reserve/remove
     SimpleString<const char> name = { 6, 6, "button_close" };
@@ -322,18 +334,21 @@ static void test_hashmap_int_key() {
     HashMapT<HashEntryT<int32, int32>> hm = {};
     hashmap_alloc(&hm, 16, 16);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        HashEntryT<int32, int32>* entry = hashmap_insert(&hm, i * 7, i * 100);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->key, i * 7);
-        TEST_EQUALS(entry->value, i * 100);
+        const HashEntryT<int32, int32>* entry = hashmap_insert(&hm, i * 7, i * 100);
+        wrong += !entry || entry->key != i * 7 || entry->value != i * 100;
     }
 
+    TEST_EQUALS(wrong, 0);
+
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        HashEntryT<int32, int32>* entry = hashmap_entry_get(&hm, i * 7);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->value, i * 100);
+        const HashEntryT<int32, int32>* entry = hashmap_entry_get(&hm, i * 7);
+        wrong += !entry || entry->value != i * 100;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     hashmap_remove(&hm, 7);
     TEST_EQUALS(hashmap_entry_get(&hm, 7), NULL);

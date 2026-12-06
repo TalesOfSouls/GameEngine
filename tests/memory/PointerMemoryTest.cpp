@@ -100,15 +100,18 @@ static void test_pointer_memory_alignment_variants() {
     const int32 alignments[] = {1, 2, 4, 8, 16, 32, 64};
     alignas(64) byte buffer[256] = {};
 
+    int32 wrong = 0;
     for (uint32 i = 0; i < ARRAY_COUNT(alignments); ++i) {
         byte* data = buffer + 1;
         byte* out = memory_get(&data, 3, alignments[i]);
 
-        TEST_EQUALS((uintptr_t) out % alignments[i], 0);
-        TEST_TRUE(out >= buffer + 1);
-        TEST_TRUE(out <= buffer + 1 + alignments[i] - 1);
-        TEST_EQUALS(data, out + 3);
+        wrong += (uintptr_t) out % alignments[i] != 0;
+        wrong += out < buffer + 1;
+        wrong += out > buffer + 1 + alignments[i] - 1;
+        wrong += data != out + 3;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Already aligned memory stays untouched
     byte* aligned = memory_get(buffer, 7, 64);

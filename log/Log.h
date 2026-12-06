@@ -256,7 +256,8 @@ static inline HOT_CODE
 void log_to_terminal(uint64 time, const char* const msg) NO_EXCEPT
 {
     char time_str[13];
-    format_time_hh_mm_ss_ms(time_str, time / 1000ULL);
+    // LOG_TIME_PER_SECOND units per second (platform dependent) -> milliseconds
+    format_time_hh_mm_ss_ms(time_str, time * 1000ULL / LOG_TIME_PER_SECOND);
     compiler_debug_print(time_str);
     compiler_debug_print(" ");
     compiler_debug_print(msg);

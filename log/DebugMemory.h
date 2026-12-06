@@ -65,6 +65,7 @@ struct DebugMemory {
 };
 
 #ifndef DEBUG_MEMORY_MAX_ALLOC
+    // Maximum amount of memory containers
     #define DEBUG_MEMORY_MAX_ALLOC 16
 #endif
 struct DebugMemoryContainer {
@@ -106,7 +107,10 @@ DebugMemory* debug_memory_find(uintptr_t start) NO_EXCEPT
  */
 void debug_memory_init(uintptr_t start, size_t size) NO_EXCEPT
 {
-    if (!start || !_dmc) {
+    // Small regions are fine (e.g. the fixed memory of a tool), an empty region is a bug of the caller
+    ASSERT_TRUE(size > 0);
+
+    if (!start || !_dmc || !size) {
         return;
     }
 
@@ -121,8 +125,6 @@ void debug_memory_init(uintptr_t start, size_t size) NO_EXCEPT
     if (!new_stats) {
         return;
     }
-
-    ASSERT_TRUE(size > 64 * KILOBYTE);
 
     const int32 is_active = _dmc->is_active.load();
     _dmc->is_active.store(0);

@@ -10,6 +10,7 @@
 #include "HtmlTemplateContext.h"
 #include "HtmlTemplateParser.h"
 #include "../../utils/StringUtils.h"
+#include "../../system/Console.h"
 
 #define MAX_VARIABLES 1000
 
@@ -83,7 +84,7 @@ HtmlTemplateValue html_template_variable_get(const char* __restrict name, HtmlTe
             return result;
         }
     }
-    printf("Error: Variable %s not found\n", name);
+    printf_fast("Error: Variable %s not found\n", name);
     exit(1);
 }
 
@@ -142,7 +143,7 @@ void html_template_variable_set(const char* __restrict name, HtmlTemplateValue v
 
         ++symbol_table_size;
     } else {
-        printf("Error: Symbol table overflow\n");
+        print_fast(simple_string_literal<const char>("Error: Symbol table overflow\n"));
         exit(1);
     }
 }
@@ -205,12 +206,12 @@ HtmlTemplateValue html_template_expression_eval(HtmlTemplateASTNode* node, HtmlT
 
                 return result;
             } else {
-                printf("Error: Incompatible types for binary operation\n");
+                print_fast(simple_string_literal<const char>("Error: Incompatible types for binary operation\n"));
                 exit(1);
             }
         }
         default:
-            printf("Error: Unknown node type in expression\n");
+            print_fast(simple_string_literal<const char>("Error: Unknown node type in expression\n"));
             exit(1);
     }
 }
@@ -257,11 +258,11 @@ bool html_template_condition_eval(HtmlTemplateASTNode *node, HtmlTemplateContext
                 exit(1);
             }
         } else {
-            printf("Error: Incompatible types for comparison\n");
+            print_fast(simple_string_literal<const char>("Error: Incompatible types for comparison\n"));
             exit(1);
         }
     } else {
-        printf("Error: Expected a binary operation in condition\n");
+        print_fast(simple_string_literal<const char>("Error: Expected a binary operation in condition\n"));
         exit(1);
     }
 }

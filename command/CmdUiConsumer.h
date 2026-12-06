@@ -33,7 +33,6 @@
  * Loads a layout snapshot (layout_to_data: the created elements incl. styles + strings, replaces the whole layout)
  * NOT a .layoutbin file (that is the parsed layout document @see UILayout.h, the application creates its
  * elements with ui_layout_from_document)
- * @check what? this makes no sense why are there 2 binary formats. layout_to_data should create the binary data and layout_from_data should load that data
  */
 inline
 UILayout* cmd_layout_load_sync(
@@ -79,11 +78,41 @@ struct CmdThemeAssets {
 };
 
 /**
+ * Texture asset of a loaded font/atlas: its first dependency, loaded together with the font/atlas
+ * (.fonttxt/.atlastxt "texture: ..." -> ArchiveBuilder)
+ *
+ * @param AssetManagementSystem*    ams     Asset management system
+ * @param const Asset*              asset   Font/atlas asset
+ *
+ * @return Asset* Texture asset, NULL if not loaded
+ */
+static inline
+Asset* cmd_theme_texture_get(AssetManagementSystem* const __restrict ams, const Asset* const __restrict asset) NO_EXCEPT
+{
+    if (!asset->reference_count) {
+        return NULL;
+    }
+
+    char id_str[9];
+    int_to_hex(asset->references[0], id_str);
+
+    Asset* const texture = ams_asset_get_wait(ams, id_str);
+    if (texture) {
+        texture->state &= ~(ASSET_MEMORY_STATE_RAM_GC | ASSET_MEMORY_STATE_VRAM_GC);
+    }
+
+    return texture;
+}
+
+/**
  * Loads the assets of a theme ("@theme" block: font, atlas) or re-uses them:
  *      1. same asset id as the shared theme (e.g. general theme) -> the font system/atlas of the shared theme is used
  *      2. asset already loaded (asset management system) -> the asset is used as is
  *      3. otherwise the asset is loaded from its archive (incl. the texture)
  * An asset that is not defined by the theme stays NULL (-> the ui uses the font/atlas of another theme)
+ *
+ * The assets incl. their textures are pinned (no GC). The textures are uploaded by the render thread
+ * (theme->font_texture, theme->atlas_texture), nobody else loads the font/ui atlas.
  *
  * @return bool false if a defined asset couldn't be loaded
  */
@@ -97,6 +126,8 @@ bool cmd_theme_assets_load_sync(
 
     theme->font = NULL;
     theme->atlas = NULL;
+    theme->font_texture = NULL;
+    theme->atlas_texture = NULL;
 
     // Font
     if (theme->font_asset_id != UI_THEME_ASSET_NONE) {
@@ -104,19 +135,29 @@ bool cmd_theme_assets_load_sync(
             && assets->shared->font_asset_id == theme->font_asset_id
         ) {
             theme->font = assets->shared->font;
+            theme->font_texture = assets->shared->font_texture;
         } else if (theme->font_asset_id) {
-            const Asset* const font_asset = cmd_font_load_sync(
+            Asset* const font_asset = cmd_font_load_sync(
                 assets->archives, assets->ams, assets->mem, assets->gpu_api_type,
                 theme->font_asset_id
             );
 
-            // The font system is a copy of the font + caches
-            FontSystem* const font_system = assets->font_storage;
-            ZERO_PTR(font_system);
-            memcpy(&font_system->base, (const Font *) font_asset->self, sizeof(Font));
-            font_system_newline_cache(font_system);
+            // A theme without font storage (e.g. a scene theme) can only re-use the font of the shared theme
+            Asset* const font_texture = font_asset ? cmd_theme_texture_get(assets->ams, font_asset) : NULL;
+            if (font_texture && assets->font_storage) {
+                font_asset->state &= ~(ASSET_MEMORY_STATE_RAM_GC | ASSET_MEMORY_STATE_VRAM_GC);
 
-            theme->font = font_system;
+                // The font system is a copy of the font + caches
+                FontSystem* const font_system = assets->font_storage;
+                ZERO_PTR(font_system);
+                memcpy(&font_system->base, (const Font *) font_asset->self, sizeof(Font));
+                font_system_newline_cache(font_system);
+
+                theme->font = font_system;
+                theme->font_texture = font_texture;
+            } else {
+                success = false;
+            }
         } else {
             success = false;
         }
@@ -128,13 +169,22 @@ bool cmd_theme_assets_load_sync(
             && assets->shared->atlas_asset_id == theme->atlas_asset_id
         ) {
             theme->atlas = assets->shared->atlas;
+            theme->atlas_texture = assets->shared->atlas_texture;
         } else if (theme->atlas_asset_id) {
-            const Asset* const atlas_asset = cmd_texture_atlas_load(
+            Asset* const atlas_asset = cmd_texture_atlas_load(
                 assets->archives, assets->ams, assets->mem, assets->gpu_api_type,
                 theme->atlas_asset_id
             );
 
-            theme->atlas = (const TextureAtlas *) atlas_asset->self;
+            Asset* const atlas_texture = atlas_asset ? cmd_theme_texture_get(assets->ams, atlas_asset) : NULL;
+            if (atlas_texture) {
+                atlas_asset->state &= ~(ASSET_MEMORY_STATE_RAM_GC | ASSET_MEMORY_STATE_VRAM_GC);
+
+                theme->atlas = (const TextureAtlas *) atlas_asset->self;
+                theme->atlas_texture = atlas_texture;
+            } else {
+                success = false;
+            }
         } else {
             success = false;
         }

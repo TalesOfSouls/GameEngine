@@ -24,6 +24,8 @@ enum AppCommandType : uint8 {
     CMD_TEXTURE_ATLAS_LOAD,
     CMD_INTERNAL_TEXTURE_CREATE,
     CMD_AUDIO_PLAY,
+    CMD_AUDIO_STOP,
+    CMD_AUDIO_EFFECT,
     CMD_INTERNAL_AUDIO_ENQUEUE,
     CMD_SHADER_LOAD,
     CMD_UI_LOAD,
@@ -56,7 +58,19 @@ struct CmdAssetBody {
 struct CmdAudioBody {
     int32 mixer_id;
 
+    // Mixer instance id (0 = asset id + 1)
+    int32 instance_id;
+
     CmdAssetBody asset;
+
+    // AudioEffect flags
+    uint64 effect;
+
+    // Linear gain of the instance (0.0 - 1.0)
+    f32 volume;
+
+    // CMD_AUDIO_PLAY: the instances with the same id are stopped first (restart instead of a second instance)
+    bool replace;
 };
 
 struct CmdFontBody {

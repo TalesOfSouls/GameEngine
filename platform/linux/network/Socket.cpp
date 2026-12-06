@@ -42,6 +42,52 @@ void socket_close(socketid* const sd) NO_EXCEPT
 }
 
 /**
+ * Sends a datagram on a connected socket (connect() fixed the receiver)
+ *
+ * @param socketid    sd   Socket
+ * @param const byte* data Datagram
+ * @param int32       size Datagram size
+ *
+ * @return bool True if the datagram was handed to the network stack
+ */
+inline
+bool socket_send(socketid sd, const byte* const data, int32 size) NO_EXCEPT
+{
+    return send(sd, data, (size_t) size, 0) == (ssize_t) size;
+}
+
+/**
+ * Receives a datagram on a connected socket (connect() fixed the sender)
+ *
+ * @param socketid  sd      Socket
+ * @param byte*     data    Output buffer
+ * @param int32     size    Buffer size
+ *
+ * @return int32 Datagram size, <= 0 = nothing received (timeout, error)
+ */
+inline
+int32 socket_receive(socketid sd, byte* const data, int32 size) NO_EXCEPT
+{
+    return (int32) recv(sd, data, (size_t) size, 0);
+}
+
+/**
+ * Sends a datagram to an address (UDP)
+ *
+ * @param socketid              sd      Socket
+ * @param const sockaddr_in6*   addr    Receiver
+ * @param const byte*           data    Datagram
+ * @param int32                 size    Datagram size
+ *
+ * @return bool True if the datagram was handed to the network stack
+ */
+inline
+bool socket_send_to(socketid sd, const sockaddr_in6* const __restrict addr, const byte* const __restrict data, int32 size) NO_EXCEPT
+{
+    return sendto(sd, data, (size_t) size, 0, (const sockaddr *) addr, sizeof(*addr)) == (ssize_t) size;
+}
+
+/**
  * Max. time a blocking receive waits for data
  *
  * @param socketid  sd          Socket

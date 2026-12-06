@@ -141,6 +141,9 @@ struct AssetArchive {
     // Not created in debug/internal builds, the mapping would prevent rebuilding the file (hot reload)
     MMFHandle mmf;
 
+    // Runtime SIMD step size (cpu_info_simd_step_size()) used when decoding the assets
+    int32 steps;
+
     // Required for hot reload (e.g. asset changed on filesystem)
     // Absolute path + modification time of the file when it was loaded
     char path[PATH_MAX_LENGTH];

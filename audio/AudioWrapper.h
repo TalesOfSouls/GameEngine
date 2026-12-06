@@ -7,18 +7,11 @@
 #ifndef COMS_AUDIO_WRAPPER_H
 #define COMS_AUDIO_WRAPPER_H
 
+// union ApiAudioSetting
 #if _WIN32
-    #include "../platform/win32/audio/DirectSound.h"
-    #include "../platform/win32/audio/XAudio2.h"
-    #include "../platform/win32/audio/Wasapi.h"
+    #include "../platform/win32/audio/AudioWrapper.h"
+#elif __linux__
+    #include "../platform/linux/audio/AudioWrapper.h"
 #endif
-
-union ApiAudioSetting {
-    #if _WIN32
-        DirectSoundSetting direct_sound_setting;
-        XAudio2Setting xaudio2_setting;
-        WasapiSetting wasapi_setting;
-    #endif
-};
 
 #endif

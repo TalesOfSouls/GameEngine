@@ -26,7 +26,7 @@
 #endif
 
 inline
-void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __restrict result, int32 size, int32 steps = 8)
+void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -40,7 +40,7 @@ void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __re
             __m512i b_16;
             __m512i result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 b_16 = _mm512_load_epi32(b);
                 result_16 = _mm512_mul_epi32(a_16, b_16);
@@ -62,7 +62,7 @@ void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __re
             __m256i b_8;
             __m256i result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 b_8 = _mm256_load_si256((__m256i *) b);
                 result_8 = _mm256_mul_epi32(a_8, b_8);
@@ -84,7 +84,7 @@ void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __re
             __m128i b_4;
             __m128i result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 b_4 = _mm_load_si128((__m128i *) b);
                 result_4 = _mm_mul_epi32(a_4, b_4);
@@ -97,7 +97,7 @@ void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __re
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         ++a;
         ++b;
         ++result;
@@ -107,7 +107,7 @@ void simd_mult(const int32* __restrict a, const int32* __restrict b, int32* __re
 }
 
 inline
-void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restrict result, int32 size, int32 steps = 8)
+void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -122,7 +122,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restri
             __m512 b_16;
             __m512 result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 af_16 = _mm512_cvtepi32_ps(a_16);
                 b_16 = _mm512_load_ps(b);
@@ -146,7 +146,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restri
             __m256 b_8;
             __m256 result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 af_8 = _mm256_cvtepi32_ps(a_8);
                 b_8 = _mm256_load_ps(b);
@@ -170,7 +170,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restri
             __m128 b_4;
             __m128 result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 af_4 = _mm_cvtepi32_ps(a_4);
                 b_4 = _mm_load_ps(b);
@@ -184,7 +184,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restri
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a * *b;
 
         ++a;
@@ -194,7 +194,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, f32* __restri
 }
 
 inline
-void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __restrict result, int32 size, int32 steps = 8)
+void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -210,7 +210,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __rest
             __m512 result_16;
             __m512i resulti_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 af_16 = _mm512_cvtepi32_ps(a_16);
                 b_16 = _mm512_load_ps(b);
@@ -236,7 +236,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __rest
             __m256 result_8;
             __m256i resulti_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 af_8 = _mm256_cvtepi32_ps(a_8);
                 b_8 = _mm256_load_ps(b);
@@ -262,7 +262,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __rest
             __m128 result_4;
             __m128i resulti_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 af_4 = _mm_cvtepi32_ps(a_4);
                 b_4 = _mm_load_ps(b);
@@ -277,7 +277,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __rest
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = (int32) (*a * *b);
 
         ++a;
@@ -287,7 +287,7 @@ void simd_mult(const int32* __restrict a, const f32* __restrict b, int32* __rest
 }
 
 inline
-void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32 size, int32 steps = 8)
+void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -302,7 +302,7 @@ void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32
             __m512 result_16;
             __m512i resulti_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 af_16 = _mm512_cvtepi32_ps(a_16);
                 result_16 = _mm512_mul_ps(af_16, b_16);
@@ -326,7 +326,7 @@ void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32
             __m256 result_8;
             __m256i resulti_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 af_8 = _mm256_cvtepi32_ps(a_8);
                 result_8 = _mm256_mul_ps(af_8, b_8);
@@ -350,7 +350,7 @@ void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32
             __m128 result_4;
             __m128i resulti_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 af_4 = _mm_cvtepi32_ps(a_4);
                 result_4 = _mm_mul_ps(af_4, b_4);
@@ -363,7 +363,7 @@ void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = (int32) (*a * b);
 
         ++a;
@@ -372,7 +372,7 @@ void simd_mult(const int32* __restrict a, f32 b, int32* __restrict result, int32
 }
 
 inline
-void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 size, int32 steps = 8)
+void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -386,7 +386,7 @@ void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 si
             __m512 b_16 = _mm512_set1_ps(b);
             __m512 result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 af_16 = _mm512_cvtepi32_ps(a_16);
                 result_16 = _mm512_div_ps(af_16, b_16);
@@ -408,7 +408,7 @@ void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 si
             __m256 b_8 = _mm256_set1_ps(b);
             __m256 result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 af_8 = _mm256_cvtepi32_ps(a_8);
                 result_8 = _mm256_div_ps(af_8, b_8);
@@ -430,7 +430,7 @@ void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 si
             __m128 b_4 = _mm_set1_ps(b);
             __m128 result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 af_4 = _mm_cvtepi32_ps(a_4);
                 result_4 = _mm_div_ps(af_4, b_4);
@@ -442,7 +442,7 @@ void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 si
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a / b;
 
         ++a;
@@ -451,7 +451,7 @@ void simd_div(const int32* __restrict a, f32 b, f32* __restrict result, int32 si
 }
 
 inline
-void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __restrict result, int32 size, int32 steps = 8)
+void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -465,7 +465,7 @@ void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __res
             __m512i b_16;
             __m512i result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 b_16 = _mm512_load_epi32(b);
                 result_16 = _mm512_add_epi32(a_16, b_16);
@@ -487,7 +487,7 @@ void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __res
             __m256i b_8;
             __m256i result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 b_8 = _mm256_load_si256((__m256i *) b);
                 result_8 = _mm256_add_epi32(a_8, b_8);
@@ -509,7 +509,7 @@ void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __res
             __m128i b_4;
             __m128i result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 b_4 = _mm_load_si128((__m128i *) b);
                 result_4 = _mm_add_epi32(a_4, b_4);
@@ -522,7 +522,7 @@ void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __res
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a + *b;
 
         ++a;
@@ -532,7 +532,7 @@ void simd_add(const int32* __restrict a, const int32* __restrict b, int32* __res
 }
 
 inline
-void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restrict result, int32 size, int32 steps = 8)
+void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -547,7 +547,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restric
             __m512 b_16;
             __m512 result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 af_16 = _mm512_cvtepi32_ps(a_16);
                 b_16 = _mm512_load_ps(b);
@@ -571,7 +571,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restric
             __m256 b_8;
             __m256 result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 af_8 = _mm256_cvtepi32_ps(a_8);
                 b_8 = _mm256_load_ps(b);
@@ -595,7 +595,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restric
             __m128 b_4;
             __m128 result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 af_4 = _mm_cvtepi32_ps(a_4);
                 b_4 = _mm_load_ps(b);
@@ -609,7 +609,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restric
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a + *b;
 
         ++a;
@@ -619,7 +619,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, f32* __restric
 }
 
 inline
-void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restrict result, int32 size, int32 steps = 8)
+void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restrict result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -635,7 +635,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restr
             __m512 result_16;
             __m512i resulti_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_epi32(a);
                 af_16 = _mm512_cvtepi32_ps(a_16);
                 b_16 = _mm512_load_ps(b);
@@ -661,7 +661,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restr
             __m256 result_8;
             __m256i resulti_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_si256((__m256i *) a);
                 af_8 = _mm256_cvtepi32_ps(a_8);
                 b_8 = _mm256_load_ps(b);
@@ -687,7 +687,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restr
             __m128 result_4;
             __m128i resulti_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_si128((__m128i *) a);
                 af_4 = _mm_cvtepi32_ps(a_4);
                 b_4 = _mm_load_ps(b);
@@ -702,7 +702,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restr
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = (int32) (*a + *b);
 
         ++a;
@@ -712,7 +712,7 @@ void simd_add(const int32* __restrict a, const f32* __restrict b, int32* __restr
 }
 
 void
-endian_swap(const int32* val, int32* result, int32 size, int32 steps = 8)
+endian_swap(const int32* val, int32* result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) val, steps);
@@ -728,7 +728,7 @@ endian_swap(const int32* val, int32* result, int32 size, int32 steps = 8)
                 27, 26, 25, 24,  31, 30, 29, 28
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m256i vec = _mm256_load_si256((const __m256i *) (val + i));
                 vec = _mm256_shuffle_epi8(vec, mask_256);
 
@@ -749,7 +749,7 @@ endian_swap(const int32* val, int32* result, int32 size, int32 steps = 8)
                 15, 14, 13, 12
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m128i vec = _mm_load_si128((__m128i *) (const __m128i *) (val + i));
                 vec = _mm_shuffle_epi8(vec, mask_128);
 
@@ -758,7 +758,7 @@ endian_swap(const int32* val, int32* result, int32 size, int32 steps = 8)
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         uint32 v = ((uint32 *) val)[i];
         ((int32 *) result)[i] = ((v << 24)
             | ((v & 0xFF00) << 8)
@@ -768,7 +768,7 @@ endian_swap(const int32* val, int32* result, int32 size, int32 steps = 8)
 }
 
 void
-endian_swap(const uint32* val, uint32* result, int32 size, int32 steps = 8)
+endian_swap(const uint32* val, uint32* result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) val, steps);
@@ -784,7 +784,7 @@ endian_swap(const uint32* val, uint32* result, int32 size, int32 steps = 8)
                 27, 26, 25, 24,  31, 30, 29, 28
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m256i vec = _mm256_load_si256((const __m256i *) (val + i));
                 vec = _mm256_shuffle_epi8(vec, mask_256);
 
@@ -805,7 +805,7 @@ endian_swap(const uint32* val, uint32* result, int32 size, int32 steps = 8)
                 15, 14, 13, 12
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m128i vec = _mm_load_si128((__m128i *) (const __m128i *) (val + i));
                 vec = _mm_shuffle_epi8(vec, mask_128);
 
@@ -814,7 +814,7 @@ endian_swap(const uint32* val, uint32* result, int32 size, int32 steps = 8)
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         uint32 v = ((uint32 *) val)[i];
         ((uint32 *) result)[i] = ((v << 24)
             | ((v & 0xFF00) << 8)
@@ -823,7 +823,7 @@ endian_swap(const uint32* val, uint32* result, int32 size, int32 steps = 8)
     }
 }
 
-void endian_swap(const int16* val, int16* result, int32 size, int32 steps = 8)
+void endian_swap(const int16* val, int16* result, int32 count, int32 steps = 8)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) val, steps);
@@ -837,7 +837,7 @@ void endian_swap(const int16* val, int16* result, int32 size, int32 steps = 8)
             17, 16, 19, 18, 21, 20, 23, 22, 25, 24, 27, 26, 29, 28, 31, 30
         );
 
-        for (i = 0; i <= size - steps; i += steps) {
+        for (i = 0; i <= count - steps; i += steps) {
             __m256i vec = _mm256_load_si256((const __m256i *) (val + i));
             vec = _mm256_shuffle_epi8(vec, mask_256);
 
@@ -855,7 +855,7 @@ void endian_swap(const int16* val, int16* result, int32 size, int32 steps = 8)
                 1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m128i vec = _mm_load_si128((const __m128i *) (val + i));
                 vec = _mm_shuffle_epi8(vec, mask_128);
 
@@ -864,13 +864,13 @@ void endian_swap(const int16* val, int16* result, int32 size, int32 steps = 8)
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         uint16 v = ((uint16 *) val)[i];
         ((int16 *) result)[i] = ((v << 8) | (v >> 8));
     }
 }
 
-void endian_swap(const uint16* val, uint16* result, int32 size, int32 steps = 16) NO_EXCEPT
+void endian_swap(const uint16* val, uint16* result, int32 count, int32 steps = 16) NO_EXCEPT
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) val, steps);
@@ -885,7 +885,7 @@ void endian_swap(const uint16* val, uint16* result, int32 size, int32 steps = 16
                 17, 16, 19, 18, 21, 20, 23, 22, 25, 24, 27, 26, 29, 28, 31, 30
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m256i vec = _mm256_load_si256((const __m256i *) (val + i));
                 vec = _mm256_shuffle_epi8(vec, mask_256);
 
@@ -904,7 +904,7 @@ void endian_swap(const uint16* val, uint16* result, int32 size, int32 steps = 16
                 1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14
             );
 
-            for (i = 0; i <= size - steps; i += steps) {
+            for (i = 0; i <= count - steps; i += steps) {
                 __m128i vec = _mm_load_si128((const __m128i *) (val + i));
                 vec = _mm_shuffle_epi8(vec, mask_128);
 
@@ -913,7 +913,7 @@ void endian_swap(const uint16* val, uint16* result, int32 size, int32 steps = 16
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         uint16 v = ((uint16 *) val)[i];
         ((uint16 *) result)[i] = ((v << 8) | (v >> 8));
     }

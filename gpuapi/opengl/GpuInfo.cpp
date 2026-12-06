@@ -15,23 +15,23 @@
 /**
  * Copies a GPU/driver string into a fixed-size buffer and always null terminates
  *
- * @param char*         dest    Destination buffer
- * @param int32         size    Destination buffer size in bytes
- * @param const char*   src     Source string (may be NULL)
+ * @param char*         dest        Destination buffer
+ * @param int32         capacity    Characters dest can hold (incl. the null terminator)
+ * @param const char*   src         Source string (may be NULL)
  *
  * @return void
  */
 static inline
-void gpu_info_string_set(char* const __restrict dest, int32 size, const char* const __restrict src) NO_EXCEPT
+void gpu_info_string_set(char* const __restrict dest, int32 capacity, const char* const __restrict src) NO_EXCEPT
 {
-    if (!dest || size <= 0) {
+    if (!dest || capacity <= 0) {
         return;
     }
 
     int32 length = 0;
 
     if (src) {
-        while (src[length] && length < size - 1) {
+        while (src[length] && length < capacity - 1) {
             ++length;
         }
     }

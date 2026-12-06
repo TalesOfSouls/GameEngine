@@ -19,19 +19,6 @@
 #include "packet/NetMessage.cpp"
 #include "NetClient.h"
 
-static inline
-void net_client_send_raw(const NetClient* const __restrict client, const byte* const __restrict data, int32 size) NO_EXCEPT
-{
-    ASSERT_TRUE(size > 0);
-    send(client->sd, (const char *) data, size, 0);
-}
-
-static inline
-int32 net_client_recv_raw(const NetClient* const __restrict client, byte* const __restrict data) NO_EXCEPT
-{
-    return (int32) recv(client->sd, (char *) data, NET_MAX_PACKET_SIZE, 0);
-}
-
 /**
  * Initializes the client (once, before the first net_client_open())
  *
@@ -141,12 +128,12 @@ bool net_client_open(
         }
 
         if (send_hello || now >= last_hello + NET_CLIENT_HELLO_INTERVAL_US) {
-            net_client_send_raw(client, packet, net_client_write_hello(&client->conn, packet));
+            socket_send(client->sd, packet, net_client_write_hello(&client->conn, packet));
             last_hello = now;
             send_hello = false;
         }
 
-        const int32 received = net_client_recv_raw(client, packet);
+        const int32 received = socket_receive(client->sd, packet, sizeof(packet));
         if (received <= 0) {
             continue;
         }
@@ -186,14 +173,24 @@ bool net_client_send(
     uint16 size
 ) NO_EXCEPT
 {
+    const uint64 now = time_mu();
+
     byte packet[NET_MAX_PACKET_SIZE];
     const int32 packet_size = net_connection_write(
-        &client->conn, &client->pool, packet, channel, payload, size, time_mu()
+        &client->conn, &client->pool, packet, channel, payload, size, now
     );
 
-    net_client_send_raw(client, packet, packet_size);
+    if (packet_size <= 0) {
+        return false;
+    }
 
-    return packet_size > 0;
+    // A reliable packet that doesn't go out now is re-sent by net_client_update()
+    if (socket_send(client->sd, packet, packet_size)) {
+        client->conn.last_sent_us = now;
+        ++client->conn.packets_sent;
+    }
+
+    return true;
 }
 
 /**
@@ -206,9 +203,7 @@ bool net_client_update(NetClient* const client) NO_EXCEPT
 {
     const uint64 now = time_mu();
 
-    const int32 resent = net_connection_resend(&client->conn, &client->pool, now, [&](const byte* data, int32 size) {
-        net_client_send_raw(client, data, size);
-    });
+    const int32 resent = net_connection_resend(&client->conn, &client->pool, now, client->sd, NULL);
 
     if (resent < 0) {
         net_connection_release(&client->conn, &client->pool);
@@ -218,8 +213,11 @@ bool net_client_update(NetClient* const client) NO_EXCEPT
 
     byte packet[NET_MAX_PACKET_SIZE];
     int32 size;
-    while ((size = net_connection_write_ack(&client->conn, packet, now)) > 0) {
-        net_client_send_raw(client, packet, size);
+    while ((size = net_connection_write_ack(&client->conn, packet)) > 0) {
+        if (socket_send(client->sd, packet, size)) {
+            client->conn.last_sent_us = now;
+            ++client->conn.packets_sent;
+        }
     }
 
     return true;
@@ -257,7 +255,7 @@ int32 net_client_receive(
             return NET_CLIENT_DEAD;
         }
 
-        const int32 received = net_client_recv_raw(client, packet);
+        const int32 received = socket_receive(client->sd, packet, sizeof(packet));
         if (received <= 0) {
             continue;
         }
@@ -412,9 +410,13 @@ void net_client_disconnect(NetClient* const client) NO_EXCEPT
     const int32 size = net_connection_write_disconnect(&client->conn, &client->pool, packet, time_mu());
     net_connection_release(&client->conn, &client->pool);
 
+    if (size <= 0) {
+        return;
+    }
+
     // Unreliable -> twice, a lost disconnect only means the server times the connection out
-    net_client_send_raw(client, packet, size);
-    net_client_send_raw(client, packet, size);
+    socket_send(client->sd, packet, size);
+    socket_send(client->sd, packet, size);
 }
 
 /**

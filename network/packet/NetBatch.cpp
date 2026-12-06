@@ -35,14 +35,14 @@ void net_batch_begin(NetBatchWriter* const __restrict batch, byte* const __restr
  */
 template <typename T>
 inline
-bool net_batch_add(NetBatchWriter* const batch, uint8 type, T* const message) NO_EXCEPT
+bool net_batch_add(NetBatchWriter* const __restrict batch, uint8 type, const T* const __restrict message) NO_EXCEPT
 {
     const BitWriter backup = batch->bits;
 
     bit_write(&batch->bits, 1, 1);
-    bit_write(&batch->bits, type, NET_BATCH_TYPE_BITS);
+    bit_write(&batch->bits, type, 8 * sizeof(type));
 
-    const bool valid = net_packet_serialize(&batch->bits, message);
+    const bool valid = net_packet_write(&batch->bits, message);
 
     // The end bit must still fit
     if (!valid
@@ -106,7 +106,7 @@ bool net_batch_next(NetBatchReader* const __restrict reader, uint8* const __rest
         return false;
     }
 
-    *type = (uint8) bit_read(&reader->bits, NET_BATCH_TYPE_BITS);
+    *type = (uint8) bit_read(&reader->bits, 8 * sizeof(*type));
     if (reader->bits.overflow) {
         reader->done = true;
 
@@ -125,7 +125,7 @@ template <typename T>
 inline
 bool net_batch_read(NetBatchReader* const reader, T* const message) NO_EXCEPT
 {
-    if (reader->done || !net_packet_serialize(&reader->bits, message)) {
+    if (reader->done || !net_packet_read(&reader->bits, message)) {
         reader->done = true;
 
         return false;

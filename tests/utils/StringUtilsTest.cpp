@@ -236,6 +236,64 @@ static void test_sprintf_fast()
     char buffer[256];
     sprintf_fast(buffer, "This %d is a %s with %f values", 1337, "test", 3.0f);
     TEST_TRUE(strcmp(buffer, "This 1337 is a test with 3.00000 values") == 0);
+
+    // %L = uint64 (>= 2^63 stays positive, %l = int64)
+    sprintf_fast(buffer, "key=%L id=%l", (uint64) 14341533079502921577ULL, (int64) -5);
+    TEST_TRUE(strcmp(buffer, "key=14341533079502921577 id=-5") == 0);
+
+    sprintf_fast(buffer, (int32) sizeof(buffer), "key=%L", (uint64) 18446744073709551615ULL);
+    TEST_TRUE(strcmp(buffer, "key=18446744073709551615") == 0);
+}
+
+// Forwards its arguments like printf_fast() does
+static int32 test_vsprintf_fast_forward(char* buffer, int32 capacity, const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    const int32 length = vsprintf_fast(buffer, capacity, format, args);
+    va_end(args);
+
+    return length;
+}
+
+static void test_vsprintf_fast()
+{
+    char buffer[64];
+
+    int32 length = test_vsprintf_fast_forward(buffer, (int32) sizeof(buffer), "%s UTC [%s] %u/%d %L", "2026-11-29 14:05:09", "AUTH", 7u, -3, (uint64) 42);
+    TEST_TRUE(strcmp(buffer, "2026-11-29 14:05:09 UTC [AUTH] 7/-3 42") == 0);
+    TEST_EQUALS(length, (int32) strlen(buffer));
+
+    // Cut at the buffer end, always \0 terminated
+    char cut[8];
+    test_vsprintf_fast_forward(cut, (int32) sizeof(cut), "%s", "0123456789");
+    TEST_TRUE(strcmp(cut, "0123456") == 0);
+
+    // Numbers, floats and hex at the buffer end are cut as well (the guard byte after the buffer stays untouched)
+    struct {
+        char text[8];
+        char guard;
+    } bounded;
+
+    bounded.guard = 'G';
+    length = test_vsprintf_fast_forward(bounded.text, (int32) sizeof(bounded.text), "abcde%l", (int64) -1234567890123LL);
+    TEST_TRUE(strcmp(bounded.text, "abcde-1") == 0);
+    TEST_EQUALS(length, 7);
+    TEST_EQUALS(bounded.guard, 'G');
+
+    test_vsprintf_fast_forward(bounded.text, (int32) sizeof(bounded.text), "abc%f5", 123.456);
+    TEST_TRUE(strcmp(bounded.text, "abc123.") == 0);
+    TEST_EQUALS(bounded.guard, 'G');
+
+    test_vsprintf_fast_forward(bounded.text, (int32) sizeof(bounded.text), "%d%L", 123456, (uint64) 987654321);
+    TEST_TRUE(strcmp(bounded.text, "1234569") == 0);
+    TEST_EQUALS(bounded.guard, 'G');
+
+    // Hex: only complete pairs
+    const byte hex[] = {0xAB, 0xCD, 0xEF, 0x01};
+    test_vsprintf_fast_forward(bounded.text, (int32) sizeof(bounded.text), "x%h4", hex);
+    TEST_TRUE(strcmp(bounded.text, "xABCDEF") == 0);
+    TEST_EQUALS(bounded.guard, 'G');
 }
 
 #if PERFORMANCE_TEST
@@ -749,57 +807,6 @@ static void test_str_toupper_tolower_and_pad()
     TEST_TRUE(strncmp(truncated_right, "ab", 2) == 0);
 }
 
-static void test_hex_helpers()
-{
-    char hex_buffer[32] = {};
-
-    byte_to_hex((byte) 0xAB, hex_buffer);
-    TEST_TRUE(strcmp(hex_buffer, "AB") == 0);
-
-    memset(hex_buffer, 0, sizeof(hex_buffer));
-    byte_to_hex((byte) 0x0F, hex_buffer);
-    TEST_TRUE(strcmp(hex_buffer, "0F") == 0);
-
-    byte hex_data[] = {0x00, 0x1F, 0x2A};
-    memset(hex_buffer, 0, sizeof(hex_buffer));
-    bytes_to_hex(hex_data, sizeof(hex_data), hex_buffer);
-    TEST_TRUE(strcmp(hex_buffer, "001F2A") == 0);
-
-    wchar_t wide_hex[8] = {};
-    byte_to_hex((byte) 0x0F, wide_hex);
-    TEST_TRUE(wcscmp(wide_hex, L"0F") == 0);
-
-    memset(hex_buffer, 0, sizeof(hex_buffer));
-    TEST_EQUALS(int_to_hex((uint32) 0xDEADBEEF, hex_buffer), 8);
-    TEST_TRUE(strcmp(hex_buffer, "DEADBEEF") == 0);
-
-    memset(hex_buffer, 0, sizeof(hex_buffer));
-    TEST_EQUALS(int_to_hex((uint64) 0, hex_buffer), 1);
-    TEST_TRUE(strcmp(hex_buffer, "0") == 0);
-
-    memset(hex_buffer, 0, sizeof(hex_buffer));
-    TEST_EQUALS(int_to_hex((byte) 0x0F, hex_buffer), 1);
-    TEST_TRUE(strcmp(hex_buffer, "F") == 0);
-
-    TEST_EQUALS(hex_to_int("1A2B"), 0x1A2B);
-    TEST_EQUALS(hex_to_int("ff"), 0xFF);
-    TEST_EQUALS(hex_to_int("0"), 0);
-    TEST_EQUALS(hex_to_int("xyz"), 0);
-    TEST_EQUALS(hex_to_int("FF8000FF"), (int64) 0xFF8000FF);
-
-    TEST_TRUE(str_is_hex_color("#A1B2C3"));
-    TEST_TRUE(str_is_hex_color("#a1b2c3"));
-    TEST_FALSE(str_is_hex_color("A1B2C3"));
-    TEST_FALSE(str_is_hex_color("#GG0000"));
-
-    v4_f32 color = {};
-    hexstr_to_rgba(&color, "#FF8000FF");
-    TEST_EQUALS_WITH_DELTA(color.r, 1.0f, 0.0001);
-    TEST_EQUALS_WITH_DELTA(color.g, 128.0f / 255.0f, 0.0001);
-    TEST_EQUALS_WITH_DELTA(color.b, 0.0f, 0.0001);
-    TEST_EQUALS_WITH_DELTA(color.a, 1.0f, 0.0001);
-}
-
 static void test_str_to_float_and_float_to_str()
 {
     TEST_EQUALS_WITH_DELTA(str_to_float("1.5"), 1.5f, 0.0001f);
@@ -865,6 +872,25 @@ static void test_format_time_helpers()
 
     format_time_hh_mm(time_buffer, 12, 5);
     TEST_TRUE(strcmp(time_buffer, "12:05") == 0);
+
+    // UTC date + time (expected values from Python datetime): epoch, leap days, 2100 is no leap year
+    format_date_time(time_buffer, (uint64) 0);
+    TEST_TRUE(strcmp(time_buffer, "1970-01-01 00:00:00") == 0);
+
+    format_date_time(time_buffer, (uint64) 951782400);
+    TEST_TRUE(strcmp(time_buffer, "2000-02-29 00:00:00") == 0);
+
+    format_date_time(time_buffer, (uint64) 1709251199);
+    TEST_TRUE(strcmp(time_buffer, "2024-02-29 23:59:59") == 0);
+
+    format_date_time(time_buffer, (uint64) 4102444799);
+    TEST_TRUE(strcmp(time_buffer, "2099-12-31 23:59:59") == 0);
+
+    format_date_time(time_buffer, (uint64) 4107542400);
+    TEST_TRUE(strcmp(time_buffer, "2100-03-01 00:00:00") == 0);
+
+    format_date_time(time_buffer, (uint64) 1795961109);
+    TEST_TRUE(strcmp(time_buffer, "2026-11-29 14:05:09") == 0);
 }
 
 static void test_sprintf_fast_and_iter()
@@ -901,6 +927,10 @@ static void test_sprintf_fast_and_iter()
     byte hex_data[] = {0xDE, 0xAD, 0x00};
     sprintf_fast(buffer, "%h", (const byte*) hex_data);
     TEST_TRUE(strcmp(buffer, "DEAD") == 0);
+
+    // Explicit byte count: 2 characters per byte, the text after it must not overwrite the hex
+    sprintf_fast(buffer, "%h2-", (const byte*) hex_data);
+    TEST_TRUE(strcmp(buffer, "DEAD-") == 0);
 
     sprintf_fast(buffer, "%T", (int64) 3661);
     TEST_TRUE(strcmp(buffer, "01:01:01") == 0);
@@ -959,13 +989,16 @@ static void test_utf8_and_wchar_conversions()
     const uint32 codepoints[] = {0x41, 0xA9, 0x20AC, 0x1F600};
     const int32 expected_bytes[] = {1, 2, 3, 4};
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         memset(encoded, 0, sizeof(encoded));
-        TEST_EQUALS(utf8_encode(codepoints[i], encoded), expected_bytes[i]);
+        wrong += utf8_encode(codepoints[i], encoded) != expected_bytes[i];
         codepoint = 0;
-        TEST_EQUALS(utf8_decode(encoded, &codepoint), expected_bytes[i]);
-        TEST_EQUALS(codepoint, codepoints[i]);
+        wrong += utf8_decode(encoded, &codepoint) != expected_bytes[i];
+        wrong += codepoint != codepoints[i];
     }
+
+    TEST_EQUALS(wrong, 0);
 
     char text[32] = "Foo \xC2\xA9 bar";
     TEST_EQUALS(utf8_get_char_at(text, 0), 'F');
@@ -1225,6 +1258,7 @@ int main() {
     TEST_RUN(test_str_is_float);
     TEST_RUN(test_str_is_integer);
     TEST_RUN(test_sprintf_fast);
+    TEST_RUN(test_vsprintf_fast);
     TEST_RUN(test_sprintf_fmt);
     TEST_RUN(test_str_is_alpha);
     TEST_RUN(test_str_is_num);
@@ -1250,7 +1284,6 @@ int main() {
     TEST_RUN(test_str_count_and_contains);
     TEST_RUN(test_str_compare_caseless_and_ends_with);
     TEST_RUN(test_str_toupper_tolower_and_pad);
-    TEST_RUN(test_hex_helpers);
     TEST_RUN(test_str_to_float_and_float_to_str);
     TEST_RUN(test_format_time_helpers);
     TEST_RUN(test_sprintf_fast_and_iter);

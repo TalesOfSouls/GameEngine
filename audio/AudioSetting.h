@@ -9,10 +9,23 @@
 
 #include "../stdlib/Stdlib.h"
 
+// Audio output APIs (@see AudioWrapper.cpp)
+// An API that doesn't exist on the platform (or fails to load) is replaced by the next API of the platform:
+//      windows: WASAPI -> XAudio2 -> DirectSound -> WinMM
+//      linux:   PulseAudio (incl. PipeWire via pipewire-pulse) -> ALSA
+// WARNING: The values are stored in settings, only append new APIs
 enum SoundApiType : byte {
     SOUND_API_TYPE_DIRECT_SOUND,
     SOUND_API_TYPE_XAUDIO2,
     SOUND_API_TYPE_WASAPI,
+
+    // waveOut, available on every windows version (last fallback)
+    SOUND_API_TYPE_WINMM,
+
+    SOUND_API_TYPE_ALSA,
+    SOUND_API_TYPE_PULSE_AUDIO,
+
+    SOUND_API_TYPE_SIZE,
 };
 
 struct AudioSetting {
@@ -47,13 +60,6 @@ struct AudioSetting {
     // Depending on the used sound API we need to provide a buffer for it for use
     // This is only used by the respective sound API if it needs it.
     byte* buffer_internal;
-};
-
-struct AudioLocationSetting {
-    v3_f32 audio_location;
-    v3_f32 audio_lookat;
-    v3_f32 audio_moveto;
-    f32 audio_velocity;
 };
 
 #endif

@@ -173,10 +173,8 @@ void octnode_insert(Octree* const tree, const void* data, const v3_int32& node_c
 static inline
 bool octnode_remove_recursive(OctNode* const node) NO_EXCEPT
 {
-    // @performance Do I even need this check? - Can't we handle this at the calling place?
-    if (!node) {
-        return false;
-    }
+    // The callers check the children before the recursion
+    ASSERT_TRUE(node);
 
     for (int32 i = 0; i < (int32) ARRAY_COUNT(node->child); ++i) {
         if (node->child[i] && node->child[i]->has_data) {

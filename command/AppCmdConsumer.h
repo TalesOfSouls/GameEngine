@@ -205,7 +205,13 @@ bool cmd_execute(AppCmdBuffer* const cb, AppCommand* cmd) NO_EXCEPT
                 cmd_internal_font_create(cb, cmd);
             } break;
         case CMD_AUDIO_PLAY: {
-                completed = cmd_audio_play(cb, cmd) != NULL;
+                completed = cmd_audio_play(cb, cmd);
+            } break;
+        case CMD_AUDIO_STOP: {
+                cmd_audio_stop(cb, cmd);
+            } break;
+        case CMD_AUDIO_EFFECT: {
+                cmd_audio_effect(cb, cmd);
             } break;
         case CMD_INTERNAL_AUDIO_ENQUEUE: {
                 completed = cmd_internal_audio_play_enqueue(cb->ams, cb->mixer, cmd) != NULL;

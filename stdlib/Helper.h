@@ -209,6 +209,24 @@ CONSTEXPR int32_t array_count_helper(const T (&)[N]) {
 #define MEMSET_ZERO_64(ptr) (*(uint64 *)(ptr) = 0ULL)
 #define MEMSET_ZERO(ptr) (*(size_t *)(ptr) = 0)
 
+// In theory we could use this in places where a string literal is available
+// and a function requires a string and it's length
+// However. I'm not sure I like that, which I currently prefere to use simple_String_literal(...)
+#define C_STR_LEN(str) str, (int32) sizeof(str) - 1
+
+// Rounds to next pow2 value
+inline CONSTEXPR
+int32 round_to_pow2(int32 v) {
+    --v;
+    v |= v >> 1;
+    v |= v >> 2;
+    v |= v >> 4;
+    v |= v >> 8;
+    v |= v >> 16;
+
+    return v + 1;
+}
+
 // Casting between e.g. f32 and int32 without changing bits
 template<typename To, typename From>
 static inline To bitcast(From src)
@@ -335,6 +353,19 @@ bool is_little_endian() NO_EXCEPT
     return ((int32) (*(char *) & num)) == 1;
 }
 
+// A single byte has no byte order (lets write_le()/read_le() handle every integer width)
+FORCE_INLINE CONSTEXPR
+uint8 endian_swap(uint8 val) NO_EXCEPT
+{
+    return val;
+}
+
+FORCE_INLINE CONSTEXPR
+int8 endian_swap(int8 val) NO_EXCEPT
+{
+    return val;
+}
+
 FORCE_INLINE CONSTEXPR_DOGSHIT
 uint16 endian_swap(uint16 val) NO_EXCEPT
 {
@@ -453,6 +484,25 @@ const byte* read_le(const byte* __restrict p, T* __restrict out) NO_EXCEPT
     memcpy(out, &v, sizeof(v));
 
     return p + sizeof(v);
+}
+
+// Same as write_le/read_le but in native byte order (e.g. in memory hashing/comparison, data never leaves the machine)
+template <typename T>
+FORCE_INLINE
+byte* write_data(byte* __restrict p, T v) NO_EXCEPT
+{
+    memcpy(p, &v, sizeof(v));
+
+    return p + sizeof(v);
+}
+
+template <typename T>
+FORCE_INLINE
+const byte* read_data(const byte* __restrict p, T* __restrict out) NO_EXCEPT
+{
+    memcpy(out, p, sizeof(*out));
+
+    return p + sizeof(*out);
 }
 
 // Used to hash strings used in macros (e.g. __FILE__)

@@ -1,6 +1,6 @@
 #pragma once
-#ifndef COMS_IMAGE_QOI_H
-#define COMS_IMAGE_QOI_H
+#ifndef COMS_VIDEO_QOV_H
+#define COMS_VIDEO_QOV_H
 
 #include "../stdlib/Stdlib.h"
 

@@ -3,6 +3,7 @@
 #define COMS_PLATFORM_WIN32_DRM
 
 #include "../../stdlib/Stdlib.h"
+#include "../../hash/GeneralHash.h"
 
 #include <windows.h>
 #include <psapi.h>
@@ -330,17 +331,6 @@ void drm_process_scan(
     }
 }
 
-CONSTEXPR static uint32 drm_hash(const byte* base, size_t len) NO_EXCEPT
-{
-    // FNV-1a
-    uint32 h = 2166136261u;
-    for (size_t i = 0; i < len; ++i) {
-        h ^= base[i]; h *= 16777619u;
-    }
-
-    return h;
-}
-
 // Resolve the module's .text range from its PE headers, hash it.
 bool drm_text_integrity_ok(uint32 expected) NO_EXCEPT
 {
@@ -353,7 +343,7 @@ bool drm_text_integrity_ok(uint32 expected) NO_EXCEPT
 
     for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
         if (memcmp(sec[i].Name, ".text", 5) == 0) {
-            return drm_hash(base + sec[i].VirtualAddress, sec[i].Misc.VirtualSize) == expected;
+            return hash_fnv1a_32(base + sec[i].VirtualAddress, sec[i].Misc.VirtualSize) == expected;
         }
     }
 

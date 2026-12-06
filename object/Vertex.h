@@ -19,18 +19,6 @@ struct Vertex4DSamplerTextureColor {
     uint32 color;
 };
 
-struct VertexUI {
-    v2_f32 position;
-    v2_f32 uv;
-    int32 sampler;
-
-    // e.g. color and outline color
-    uint32 idata[2];
-
-    // e.g. outline width
-    f32 fdata[2];
-};
-
 struct Vertex3D {
     v3_f32 position;
     v3_f32 normal;
@@ -42,6 +30,9 @@ struct Vertex3DNormal {
     v3_f32 position;
     v3_f32 normal;
 };
+
+// Same layout as an interleaved mesh with position + normal (Mesh.cpp)
+static_assert(sizeof(Vertex3DNormal) == 6 * sizeof(f32), "Vertex3DNormal must be tightly packed");
 
 struct Vertex3DSamplerTextureColor {
     v3_f32 position;
@@ -64,19 +55,8 @@ struct Vertex3DTextureColor {
     uint32 color;
 };
 
-struct Vertex3DColorIndex {
-    v3_f32 position;
-    f32 color;
-};
-
 struct Vertex3DColor {
     v3_f32 position;
-    v4_f32 color;
-};
-
-struct Vertex2D {
-    v2_f32 position;
-    v2_f32 tex_coord;
     v4_f32 color;
 };
 
@@ -93,37 +73,6 @@ struct Vertex2DSamplerTextureColor {
     // Texture coordinates, only used if sampler > 0
     v2_f32 tex_coord;
     uint32 color;
-};
-
-struct Vertex2DColor {
-    v2_f32 position;
-    v4_f32 color;
-};
-
-struct VertexRef {
-    uint32 data_id;
-
-    uint32 position_id;
-    uint32 normal_id;
-
-    uint32 tex_coord_id;
-    uint32 sampler_id; // e.g. GL_TEXTURE0
-
-    uint32 color_id;
-
-    uint32 index_id;
-};
-
-// Data for the text shader
-struct TextPipeline {
-    uint32 program_id;
-
-    uint32 matrix_id;
-    uint32 matrix_addr;
-
-    uint32 uv_addr;
-    uint32 color_addr;
-    uint32 sampler_addr;
 };
 
 enum VertexType {

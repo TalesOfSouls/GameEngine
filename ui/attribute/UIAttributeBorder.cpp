@@ -81,7 +81,9 @@ void ui_border_vertices(
     const f32 w = rect.width;
     const f32 h = rect.height;
 
+    // Is it a colored border or a textured border?
     if (border->sampler == UI_SAMPLER_NONE) {
+        // It's a colored border but it is transparent
         if (!(border->color & 0xFF)) {
             return;
         }

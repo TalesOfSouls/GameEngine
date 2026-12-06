@@ -160,6 +160,30 @@ bool ams_is_in_vram(Asset* const asset) NO_EXCEPT
     return asset && (asset->state & ASSET_MEMORY_STATE_IN_VRAM);
 }
 
+/**
+ * Marks all assets as not in vram
+ *
+ * Used after the gpu api was replaced (e.g. OpenGL -> software renderer): the gpu objects of the old
+ * api don't exist anymore, the new api uploads the assets again when it uses them.
+ * The cpu data stays untouched.
+ *
+ * WARNING: No other thread may upload assets to the gpu during the call (only the render thread does)
+ *
+ * @param AssetManagementSystem* ams Asset management system
+ *
+ * @return void
+ */
+inline
+void ams_vram_invalidate(AssetManagementSystem* const ams) NO_EXCEPT
+{
+    int32 chunk_id = 0;
+    chunk_iterate_start(&ams->hash_map.buf, chunk_id) {
+        Asset* const asset = &ams->hash_map.buf.memory[chunk_id].value;
+        asset->state &= ~(ASSET_MEMORY_STATE_IN_VRAM | ASSET_MEMORY_STATE_VRAM_OUTDATED);
+        asset->vram_size = 0;
+    } chunk_iterate_end;
+}
+
 inline
 Asset* ams_asset_get(AssetManagementSystem* const ams, const char* key) NO_EXCEPT
 {

@@ -50,20 +50,28 @@ struct PlayerTransmog {
     uint8 effect_color;
 };
 
-template <typename Stream>
 inline
-bool net_packet_serialize(Stream* stream, PlayerTransmog* msg) NO_EXCEPT
+bool net_packet_write(BitWriter* const __restrict writer, const PlayerTransmog* const __restrict msg) NO_EXCEPT
 {
-    if (!serialize_uint(stream, &msg->primary_color, 5)
-        || !serialize_uint(stream, &msg->secondary_color, 5)
-        || !serialize_uint(stream, &msg->tertiary_color, 5)
-        || !serialize_uint(stream, &msg->effect, 9)
-        || !serialize_uint(stream, &msg->effect_color, 5)
-    ) {
-        return false;
-    }
+    bit_write_uint(writer, msg->primary_color, 5);
+    bit_write_uint(writer, msg->secondary_color, 5);
+    bit_write_uint(writer, msg->tertiary_color, 5);
+    bit_write_uint(writer, msg->effect, 9);
+    bit_write_uint(writer, msg->effect_color, 5);
 
-    return true;
+    return !writer->overflow;
+}
+
+inline
+bool net_packet_read(BitReader* const __restrict reader, PlayerTransmog* const __restrict msg) NO_EXCEPT
+{
+    msg->primary_color = (uint8) bit_read(reader, 5);
+    msg->secondary_color = (uint8) bit_read(reader, 5);
+    msg->tertiary_color = (uint8) bit_read(reader, 5);
+    msg->effect = (uint16) bit_read(reader, 9);
+    msg->effect_color = (uint8) bit_read(reader, 5);
+
+    return !reader->overflow;
 }
 
 struct PlayerInfo {
@@ -102,75 +110,94 @@ struct PlayerInfo {
     uint32 equipment[PLAYER_EQUIPMENT_SLOTS];
 };
 
-template <typename Stream>
 inline
-bool net_packet_serialize(Stream* stream, PlayerInfo* msg) NO_EXCEPT
+bool net_packet_write(BitWriter* const __restrict writer, const PlayerInfo* const __restrict msg) NO_EXCEPT
 {
-    if (!serialize_uint(stream, &msg->mob_id, 32)
-        || !serialize_uint(stream, &msg->chunk, 32)
-        || !serialize_string(stream, msg->name, PLAYER_NAME_LENGTH)
-        || !serialize_string(stream, msg->title, PLAYER_TITLE_LENGTH)
-    ) {
-        return false;
+    bit_write_uint(writer, msg->mob_id, 32);
+    bit_write_uint(writer, msg->chunk, 32);
+    bit_write_string(writer, msg->name, PLAYER_NAME_LENGTH);
+    bit_write_string(writer, msg->title, PLAYER_TITLE_LENGTH);
+
+    bit_write_uint(writer, msg->xp, 8);
+    bit_write_int_range(writer, msg->scale, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+    bit_write_int_range(writer, msg->weight, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+
+    bit_write_uint(writer, msg->level, MOB_STAT_BITS);
+    bit_write_uint(writer, msg->health, MOB_STAT_BITS);
+    bit_write_uint(writer, msg->resource, MOB_STAT_BITS);
+
+    bit_write_uint(writer, msg->body_type, MOB_BODY_TYPE_BITS);
+    bit_write_uint(writer, msg->body_color, MOB_COLOR_BITS);
+
+    bit_write_uint(writer, msg->race, 4);
+    bit_write_uint(writer, msg->face_type, 5);
+    bit_write_uint(writer, msg->hair_style, 6);
+    bit_write_uint(writer, msg->hair_color, 5);
+    bit_write_uint(writer, msg->beard_style, 5);
+    bit_write_uint(writer, msg->eye_style, 5);
+    bit_write_uint(writer, msg->eye_color, 5);
+    bit_write_uint(writer, msg->face_scar, 5);
+    bit_write_uint(writer, msg->body_scar, 5);
+    bit_write_uint(writer, msg->tattoo, 6);
+    bit_write_uint(writer, msg->tattoo_color, 5);
+
+    for (int32 i = 0; i < PLAYER_EQUIPMENT_SLOTS; ++i) {
+        net_packet_write(writer, &msg->transmog[i]);
     }
 
-    if (!serialize_uint(stream, &msg->xp, 8)
-        || !serialize_int_range(stream, &msg->scale, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX)
-        || !serialize_int_range(stream, &msg->weight, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX)
-    ) {
-        return false;
+    // Empty slots only send the equipped bit
+    for (int32 i = 0; i < PLAYER_EQUIPMENT_SLOTS; ++i) {
+        // writing a bool as a bit
+        bit_write(writer, (int32) (msg->equipment[i] != 0), 1);
+
+        if (msg->equipment[i]) {
+            bit_write_uint(writer, msg->equipment[i], 32);
+        }
     }
 
-    if (!serialize_uint(stream, &msg->level, MOB_STAT_BITS)
-        || !serialize_uint(stream, &msg->health, MOB_STAT_BITS)
-        || !serialize_uint(stream, &msg->resource, MOB_STAT_BITS)
-    ) {
-        return false;
-    }
+    return !writer->overflow;
+}
 
-    if (!serialize_uint(stream, &msg->body_type, MOB_BODY_TYPE_BITS)
-        || !serialize_uint(stream, &msg->body_color, MOB_COLOR_BITS)
-    ) {
-        return false;
-    }
+inline
+bool net_packet_read(BitReader* const __restrict reader, PlayerInfo* const __restrict msg) NO_EXCEPT
+{
+    msg->mob_id = bit_read(reader, 32);
+    msg->chunk = bit_read(reader, 32);
+    bit_read_string(reader, msg->name, PLAYER_NAME_LENGTH);
+    bit_read_string(reader, msg->title, PLAYER_TITLE_LENGTH);
 
-    if (!serialize_uint(stream, &msg->race, 4)
-        || !serialize_uint(stream, &msg->face_type, 5)
-        || !serialize_uint(stream, &msg->hair_style, 6)
-        || !serialize_uint(stream, &msg->hair_color, 5)
-        || !serialize_uint(stream, &msg->beard_style, 5)
-        || !serialize_uint(stream, &msg->eye_style, 5)
-        || !serialize_uint(stream, &msg->eye_color, 5)
-        || !serialize_uint(stream, &msg->face_scar, 5)
-        || !serialize_uint(stream, &msg->body_scar, 5)
-        || !serialize_uint(stream, &msg->tattoo, 6)
-        || !serialize_uint(stream, &msg->tattoo_color, 5)
-    ) {
-        return false;
+    msg->xp = (uint8) bit_read(reader, 8);
+    msg->scale = (int8) bit_read_int_range(reader, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+    msg->weight = (int8) bit_read_int_range(reader, -MOB_SIZE_FACTOR_MAX, MOB_SIZE_FACTOR_MAX);
+
+    msg->level = (uint8) bit_read(reader, MOB_STAT_BITS);
+    msg->health = (uint8) bit_read(reader, MOB_STAT_BITS);
+    msg->resource = (uint8) bit_read(reader, MOB_STAT_BITS);
+
+    msg->body_type = (uint8) bit_read(reader, MOB_BODY_TYPE_BITS);
+    msg->body_color = (uint8) bit_read(reader, MOB_COLOR_BITS);
+
+    msg->race = (uint8) bit_read(reader, 4);
+    msg->face_type = (uint8) bit_read(reader, 5);
+    msg->hair_style = (uint8) bit_read(reader, 6);
+    msg->hair_color = (uint8) bit_read(reader, 5);
+    msg->beard_style = (uint8) bit_read(reader, 5);
+    msg->eye_style = (uint8) bit_read(reader, 5);
+    msg->eye_color = (uint8) bit_read(reader, 5);
+    msg->face_scar = (uint8) bit_read(reader, 5);
+    msg->body_scar = (uint8) bit_read(reader, 5);
+    msg->tattoo = (uint8) bit_read(reader, 6);
+    msg->tattoo_color = (uint8) bit_read(reader, 5);
+
+    for (int32 i = 0; i < PLAYER_EQUIPMENT_SLOTS; ++i) {
+        net_packet_read(reader, &msg->transmog[i]);
     }
 
     for (int32 i = 0; i < PLAYER_EQUIPMENT_SLOTS; ++i) {
-        if (!net_packet_serialize(stream, &msg->transmog[i])) {
-            return false;
-        }
+        msg->equipment[i] = bit_read(reader, 1) != 0 ? bit_read(reader, 32) : 0;
     }
 
-    for (int32 i = 0; i < PLAYER_EQUIPMENT_SLOTS; ++i) {
-        bool equipped = msg->equipment[i] != 0;
-        if (!serialize_bool(stream, &equipped)) {
-            return false;
-        }
-
-        if (equipped) {
-            if (!serialize_uint(stream, &msg->equipment[i], 32)) {
-                return false;
-            }
-        } else {
-            msg->equipment[i] = 0;
-        }
-    }
-
-    return true;
+    return !reader->overflow;
 }
 
 #endif

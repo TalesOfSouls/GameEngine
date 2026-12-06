@@ -23,7 +23,7 @@
  *      per message:
  *          1 bit   more        1 = a message follows
  *          8 bits  type        message type (e.g. PACKET_TYPE_* of packet_types.h)
- *          ...     body        net_packet_serialize() of the message
+ *          ...     body        net_packet_write()/net_packet_read() of the message
  *      1 bit       end         0
  *
  * The messages have no length, the receiver must know every type (both sides
@@ -56,8 +56,6 @@
  *          }
  *      }
  */
-
-#define NET_BATCH_TYPE_BITS 8
 
 struct NetBatchWriter {
     BitWriter bits;

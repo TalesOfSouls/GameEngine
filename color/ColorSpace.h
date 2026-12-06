@@ -63,4 +63,21 @@ void srgb_color_to_linear(f32* const color) NO_EXCEPT
     color[2] = srgb_to_linear(color[2]);
 }
 
+/**
+ * Converts a sRGB 0xRRGGBB color to a linear rgba color (alpha = 1)
+ *
+ * @param uint32    color   sRGB color
+ * @param f32*      result  Linear color (4 values)
+ *
+ * @return void
+ */
+FORCE_INLINE
+void srgb_color_to_linear(uint32 color, f32* const result) NO_EXCEPT
+{
+    result[0] = srgb_to_linear((f32) ((color >> 16) & 0xFF) / 255.0f);
+    result[1] = srgb_to_linear((f32) ((color >> 8) & 0xFF) / 255.0f);
+    result[2] = srgb_to_linear((f32) (color & 0xFF) / 255.0f);
+    result[3] = 1.0f;
+}
+
 #endif

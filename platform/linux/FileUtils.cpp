@@ -853,6 +853,35 @@ void file_read(
     STATS_INCREMENT_BY(DEBUG_COUNTER_DRIVE_IO, total);
 }
 
+/**
+ * Reads from an open file, file->content is allocated from mem (length + 1 bytes)
+ * The content is null terminated
+ */
+template <typename T>
+inline
+void file_read(
+    FileHandle fp,
+    FileBody* __restrict file,
+    T* const __restrict mem,
+    uint64 offset = 0,
+    uint64 length = MAX_UINT64
+) NO_EXCEPT
+{
+    const uint64 fsize = file_size(fp);
+    if (offset >= fsize) {
+        file->size = 0;
+        file->content = NULL;
+        ASSERT_THROW();
+
+        return;
+    }
+
+    const uint64 read_length = oms_min(length, fsize - offset);
+    file->content = memory_get((T *) mem, read_length + 1);
+
+    file_read(fp, file, offset, read_length);
+}
+
 inline
 uint64 file_count_lines(FileHandle fp, uint64 offset = 0, uint64 length = MAX_UINT64) NO_EXCEPT
 {

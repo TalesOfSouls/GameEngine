@@ -17,6 +17,7 @@
 #include "../encryption/X25519.h"
 #include "../encryption/ChaCha20Poly1305.h"
 #include "packet/NetPacket.cpp"
+#include "Socket.cpp"
 #include "NetConnection.h"
 
 /**
@@ -85,13 +86,13 @@ void net_resend_pool_release(NetResendPool* const pool, int32 index) NO_EXCEPT
 static inline
 bool net_window_has(const NetConnection* const conn, uint32 sequence) NO_EXCEPT
 {
-    if (!sequence || sequence > conn->remote_sequence || conn->remote_sequence - sequence >= NET_REPLAY_WINDOW) {
+    if (!sequence || sequence > conn->remote_sequence || conn->remote_sequence - sequence >= (8 * sizeof(conn->received_bits))) {
         return false;
     }
 
-    const uint32 bit = sequence % NET_REPLAY_WINDOW;
+    const uint32 bit = (uint32) (sequence % (8 * sizeof(conn->received_bits)));
 
-    return (conn->received_bits[bit / 64] >> (bit % 64)) & 1;
+    return (conn->received_bits[bit / (8 * sizeof(conn->received_bits[0]))] >> (bit % (8 * sizeof(conn->received_bits[0])))) & 1;
 }
 
 /**
@@ -104,7 +105,7 @@ int32 net_window_check(const NetConnection* const conn, uint32 sequence) NO_EXCE
         return 0;
     }
 
-    if (conn->remote_sequence - sequence >= NET_REPLAY_WINDOW) {
+    if (conn->remote_sequence - sequence >= (8 * sizeof(conn->received_bits))) {
         return 2;
     }
 
@@ -115,20 +116,20 @@ static inline
 void net_window_set(NetConnection* const conn, uint32 sequence) NO_EXCEPT
 {
     if (sequence > conn->remote_sequence) {
-        if (sequence - conn->remote_sequence >= NET_REPLAY_WINDOW) {
+        if (sequence - conn->remote_sequence >= (8 * sizeof(conn->received_bits))) {
             memset(conn->received_bits, 0, sizeof(conn->received_bits));
         } else {
             for (uint32 s = conn->remote_sequence + 1; s < sequence; ++s) {
-                const uint32 bit = s % NET_REPLAY_WINDOW;
-                conn->received_bits[bit / 64] &= ~((uint64) 1 << (bit % 64));
+                const uint32 bit = (uint32) (s % (8 * sizeof(conn->received_bits)));
+                conn->received_bits[bit / (8 * sizeof(conn->received_bits[0]))] &= ~((uint64) 1 << (bit % (8 * sizeof(conn->received_bits[0]))));
             }
         }
 
         conn->remote_sequence = sequence;
     }
 
-    const uint32 bit = sequence % NET_REPLAY_WINDOW;
-    conn->received_bits[bit / 64] |= (uint64) 1 << (bit % 64);
+    const uint32 bit = (uint32) (sequence % (8 * sizeof(conn->received_bits)));
+    conn->received_bits[bit / (8 * sizeof(conn->received_bits[0]))] |= (uint64) 1 << (bit % (8 * sizeof(conn->received_bits[0])));
 }
 
 /**
@@ -138,7 +139,7 @@ static inline
 uint32 net_window_ack_bits(const NetConnection* const conn, uint32 base) NO_EXCEPT
 {
     uint32 bits = 0;
-    for (uint32 i = 0; i < 32; ++i) {
+    for (uint32 i = 0; i < 8 * MEMBER_SIZEOF(NetHeader, ack_bits); ++i) {
         if (base <= i + 1) {
             break;
         }
@@ -172,7 +173,7 @@ void net_connection_init(NetConnection* const conn, bool is_server, uint64 now_u
     conn->last_received_us = now_us;
     conn->last_sent_us = now_us;
 
-    for (int32 i = 0; i < NET_RESEND_SLOTS; ++i) {
+    for (uint32 i = 0; i < ARRAY_COUNT(conn->resend); ++i) {
         conn->resend[i].buffer = -1;
     }
 }
@@ -183,7 +184,7 @@ void net_connection_init(NetConnection* const conn, bool is_server, uint64 now_u
 inline
 void net_connection_release(NetConnection* const conn, NetResendPool* const pool) NO_EXCEPT
 {
-    for (int32 i = 0; i < NET_RESEND_SLOTS; ++i) {
+    for (uint32 i = 0; i < ARRAY_COUNT(conn->resend); ++i) {
         if (conn->resend[i].buffer >= 0) {
             net_resend_pool_release(pool, conn->resend[i].buffer);
             conn->resend[i].buffer = -1;
@@ -215,14 +216,14 @@ void net_connection_process_ack(
         return;
     }
 
-    for (int32 i = 0; i < NET_RESEND_SLOTS; ++i) {
+    for (uint32 i = 0; i < ARRAY_COUNT(conn->resend); ++i) {
         NetResendSlot* const slot = &conn->resend[i];
         if (slot->buffer < 0 || slot->sequence > ack) {
             continue;
         }
 
         const uint32 distance = ack - slot->sequence;
-        const bool acked = distance == 0 || (distance <= 32 && ((ack_bits >> (distance - 1)) & 1));
+        const bool acked = distance == 0 || (distance <= 8 * MEMBER_SIZEOF(NetHeader, ack_bits) && ((ack_bits >> (distance - 1)) & 1));
         if (!acked) {
             continue;
         }
@@ -285,11 +286,11 @@ int32 net_connection_write(
     int32 buffer = -1;
 
     if (reliable) {
-        if (conn->resend_used >= NET_RESEND_SLOTS) {
+        if (conn->resend_used >= ARRAY_COUNT(conn->resend)) {
             return 0;
         }
 
-        for (int32 i = 0; i < NET_RESEND_SLOTS; ++i) {
+        for (uint32 i = 0; i < ARRAY_COUNT(conn->resend); ++i) {
             if (conn->resend[i].buffer < 0) {
                 slot_index = i;
                 break;
@@ -345,12 +346,9 @@ int32 net_connection_write(
 
     // The latest received packet is acknowledged by this packet
     conn->ack_pending = false;
-    if (conn->duplicate_ack && conn->remote_sequence - conn->duplicate_ack <= 32) {
+    if (conn->duplicate_ack && conn->remote_sequence - conn->duplicate_ack <= 8 * MEMBER_SIZEOF(NetHeader, ack_bits)) {
         conn->duplicate_ack = 0;
     }
-
-    conn->last_sent_us = now_us;
-    ++conn->packets_sent;
 
     return packet_size;
 }
@@ -364,7 +362,7 @@ int32 net_connection_write(
  * @return int32 Datagram size, 0 = nothing to send
  */
 inline
-int32 net_connection_write_ack(NetConnection* const __restrict conn, byte* const __restrict out, uint64 now_us) NO_EXCEPT
+int32 net_connection_write_ack(NetConnection* const __restrict conn, byte* const __restrict out) NO_EXCEPT
 {
     if ((conn->state != NET_STATE_CONNECTED && conn->state != NET_STATE_PENDING)
         || conn->next_sequence == 0xFFFFFFFF
@@ -377,7 +375,7 @@ int32 net_connection_write_ack(NetConnection* const __restrict conn, byte* const
         ack = conn->remote_sequence;
         conn->ack_pending = false;
 
-        if (conn->duplicate_ack && conn->remote_sequence - conn->duplicate_ack <= 32) {
+        if (conn->duplicate_ack && conn->remote_sequence - conn->duplicate_ack <= 8 * MEMBER_SIZEOF(NetHeader, ack_bits)) {
             conn->duplicate_ack = 0;
         }
     } else if (conn->duplicate_ack) {
@@ -394,9 +392,6 @@ int32 net_connection_write_ack(NetConnection* const __restrict conn, byte* const
     header.sequence = conn->next_sequence++;
     header.ack = ack;
     header.ack_bits = net_window_ack_bits(conn, ack);
-
-    conn->last_sent_us = now_us;
-    ++conn->packets_sent;
 
     return net_packet_seal(out, &header, NULL, 0, conn->tx_key, false);
 }
@@ -535,14 +530,20 @@ int32 net_connection_read(
  *
  * @param NetConnection*    conn        Connection
  * @param uint64            now_us      Monotonic time in us
- * @param send              Send function (datagram to the connection address)
+ * @param socketid          sd          Socket the packets are sent with
+ * @param const sockaddr_in6* addr      Address of the connection, NULL = connected socket (client)
  *
  * @return int32 Amount of re-sent packets, -1 if a packet exceeded NET_RESEND_MAX_ATTEMPTS
  *               (the connection is dead and should be closed)
  */
-template <typename SendFn>
 inline
-int32 net_connection_resend(NetConnection* const conn, NetResendPool* const pool, uint64 now_us, SendFn send) NO_EXCEPT
+int32 net_connection_resend(
+    NetConnection* const conn,
+    NetResendPool* const pool,
+    uint64 now_us,
+    socketid sd,
+    const sockaddr_in6* const addr
+) NO_EXCEPT
 {
     if (!conn->resend_used) {
         return 0;
@@ -555,7 +556,7 @@ int32 net_connection_resend(NetConnection* const conn, NetResendPool* const pool
 
     int32 resent = 0;
 
-    for (int32 i = 0; i < NET_RESEND_SLOTS; ++i) {
+    for (uint32 i = 0; i < ARRAY_COUNT(conn->resend); ++i) {
         NetResendSlot* const slot = &conn->resend[i];
         if (slot->buffer < 0) {
             continue;
@@ -574,16 +575,20 @@ int32 net_connection_resend(NetConnection* const conn, NetResendPool* const pool
         }
 
         const NetResendBuffer* const buffer = &pool->buffers[slot->buffer];
-        send(buffer->data, (int32) buffer->size);
+        // A connected socket (client) can't send to an address (Windows: WSAEISCONN)
+        const bool sent = addr
+            ? socket_send_to(sd, addr, buffer->data, (int32) buffer->size)
+            : socket_send(sd, buffer->data, (int32) buffer->size);
 
+        // A failed send is an attempt as well (the back off and the attempt limit still apply)
         slot->sent_us = now_us;
         ++slot->attempts;
         ++resent;
-    }
 
-    conn->packets_resent += resent;
-    if (resent) {
-        conn->last_sent_us = now_us;
+        if (sent) {
+            ++conn->packets_resent;
+            conn->last_sent_us = now_us;
+        }
     }
 
     return resent;
@@ -628,7 +633,7 @@ void net_derive_keys(
     memcpy(info, label, sizeof(label) - 1);
     memcpy(info + sizeof(label) - 1, client_public, X25519_KEY_SIZE);
     memcpy(info + sizeof(label) - 1 + X25519_KEY_SIZE, server_public, X25519_KEY_SIZE);
-    net_write_u32(info + sizeof(label) - 1 + 2 * X25519_KEY_SIZE, connection_id);
+    write_le(info + sizeof(label) - 1 + 2 * X25519_KEY_SIZE, connection_id);
 
     byte okm[2 * NET_KEY_SIZE];
     if (psk) {
@@ -717,11 +722,9 @@ bool net_client_handshake_begin(
     const NetSecurity* const __restrict security
 ) NO_EXCEPT
 {
-    if (!security || (!security->has_static_key && !security->has_psk)) {
-        return false;
-    }
-
-    if (!secure_random_bytes(conn->handshake_private, sizeof(conn->handshake_private))) {
+    if ((!security->has_static_key && !security->has_psk)
+        || !secure_random_bytes(conn->handshake_private, sizeof(conn->handshake_private))
+    ) {
         return false;
     }
 
@@ -769,9 +772,7 @@ int32 net_client_handshake_read(
     NetHeader header;
     if (!net_packet_peek(in, size, &header) || !(header.flags & NET_FLAG_HANDSHAKE)) {
         return NET_HANDSHAKE_IGNORED;
-    }
-
-    if (header.channel == NET_HANDSHAKE_COOKIE) {
+    } else if (header.channel == NET_HANDSHAKE_COOKIE) {
         if ((header.flags & NET_FLAG_ENCRYPTED) || header.payload_size != NET_COOKIE_SIZE) {
             return NET_HANDSHAKE_INVALID;
         }
@@ -797,9 +798,7 @@ int32 net_client_handshake_read(
 
     if (!x25519_shared(dh_ephemeral, conn->handshake_private, server_public)) {
         return NET_HANDSHAKE_INVALID;
-    }
-
-    if (conn->security.has_static_key
+    } else if (conn->security.has_static_key
         && !x25519_shared(dh_static, conn->handshake_private, conn->security.static_key)
     ) {
         ct_memzero(dh_ephemeral, sizeof(dh_ephemeral));

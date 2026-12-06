@@ -60,6 +60,9 @@
         // Max of all mixers, only written when the mixers run (0 = no value)
         DEBUG_COUNTER_AUDIO_DELAY,
 
+        // Mixes in which a sound caught up with its chunked loading (silence until the data is decoded)
+        DEBUG_COUNTER_AUDIO_UNDERRUN,
+
         // Used to describe the open handles
         DEBUG_COUNTER_FILE_HANDLE_COUNT,
         DEBUG_COUNTER_LIB_HANDLE_COUNT,

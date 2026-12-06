@@ -14,6 +14,7 @@
 #include "../log/PerformanceProfiler.h"
 #include "../log/DebugContainer.h"
 #include "Thread.h"
+#include "Semaphore.h"
 #include "Atomic.h"
 #include "ThreadJob.h"
 #include "../utils/RandomUtils.h"

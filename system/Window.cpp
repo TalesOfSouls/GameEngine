@@ -36,6 +36,8 @@ uint32 window_physical_to_logical(
 
 #if _WIN32
     #include "../platform/win32/Window.cpp"
+#elif __linux__
+    #include "../platform/linux/Window.cpp"
 #endif
 
 #endif

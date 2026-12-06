@@ -88,6 +88,7 @@
 #define MIN_MICRO 60000000
 #define SEC_MICRO 1000000
 #define MILLI_MICRO 1000
+#define HOUR_SEC 3600
 
 #define KHZ 1000
 #define MHZ 1000000

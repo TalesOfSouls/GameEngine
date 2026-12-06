@@ -67,12 +67,15 @@ static void test_queue_fifo_order() {
         queue_enqueue(&queue, (const byte *) &in);
     }
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         QueueTestElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, (byte *) &out));
-        TEST_EQUALS(out.id, i);
-        TEST_EQUALS(out.value, i * 10);
+        wrong += !queue_dequeue(&queue, (byte *) &out);
+        wrong += out.id != i;
+        wrong += out.value != i * 10;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
 
@@ -86,10 +89,13 @@ static void test_queue_full() {
     // One slot always stays empty
     const uint64 max_elements = queue_capacity(&queue) - 1;
 
+    int32 wrong = 0;
     for (uint64 i = 0; i < max_elements; ++i) {
         QueueTestElement in = {(int32) i, (int32) i};
-        TEST_NOT_EQUALS(queue_enqueue_safe(&queue, (const byte *) &in), NULL);
+        wrong += !queue_enqueue_safe(&queue, (const byte *) &in);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_full(&queue));
     TEST_FALSE(queue_has_space(&queue));
@@ -119,23 +125,32 @@ static void test_queue_wrapping() {
         queue_enqueue(&queue, (const byte *) &in);
     }
 
+    int32 wrong = 0;
     for (uint64 i = 0; i < capacity - 2; ++i) {
         QueueTestElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, (byte *) &out));
-        TEST_EQUALS(out.id, (int32) i);
+        wrong += !queue_dequeue(&queue, (byte *) &out);
+        wrong += out.id != (int32) i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Enqueue again -> the data has to wrap around
+    wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         QueueTestElement in = {100 + i, 0};
-        TEST_NOT_EQUALS(queue_enqueue_safe(&queue, (const byte *) &in), NULL);
+        wrong += !queue_enqueue_safe(&queue, (const byte *) &in);
     }
 
+    TEST_EQUALS(wrong, 0);
+
+    wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         QueueTestElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, (byte *) &out));
-        TEST_EQUALS(out.id, 100 + i);
+        wrong += !queue_dequeue(&queue, (byte *) &out);
+        wrong += out.id != 100 + i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
 
@@ -206,10 +221,13 @@ static void test_queue_init() {
     TEST_EQUALS(queue_capacity(&queue), 8);
     TEST_TRUE(queue_is_empty(&queue));
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 7; ++i) {
         QueueTestElement in = {i, i};
-        TEST_NOT_EQUALS(queue_enqueue_safe(&queue, (const byte *) &in), NULL);
+        wrong += !queue_enqueue_safe(&queue, (const byte *) &in);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     QueueTestElement in = {7, 7};
     TEST_EQUALS(queue_enqueue_safe(&queue, (const byte *) &in), NULL);
@@ -231,12 +249,15 @@ static void test_queue_typed() {
         queue_enqueue(&queue, &in);
     }
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
         QueueTestElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, &out));
-        TEST_EQUALS(out.id, i);
-        TEST_EQUALS(out.value, i * 2);
+        wrong += !queue_dequeue(&queue, &out);
+        wrong += out.id != i;
+        wrong += out.value != i * 2;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
 

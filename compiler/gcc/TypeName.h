@@ -10,6 +10,20 @@
 #include "CompilerUtils.h"
 #include "../../utils/StringUtils.h"
 
+// Holds the type name in a CONSTEXPR-friendly way (GetRawTypeName())
+struct TypeNameResult {
+    char str[128] = {};
+
+    CONSTEXPR TypeNameResult(const char* const name, size_t length) {
+        for (size_t i = 0; i < length && i < 127; ++i) {
+            str[i] = name[i];
+        }
+        str[length < 127 ? length : 127] = '\0';
+    }
+
+    CONSTEXPR const char* Get() const { return str; }
+};
+
 template<typename T>
 CONSTEXPR auto GetRawTypeName() {
     CONSTEXPR const char* fn = __PRETTY_FUNCTION__;
@@ -22,22 +36,8 @@ CONSTEXPR auto GetRawTypeName() {
     CONSTEXPR const char* final_start = end ? adjusted_start : fn;
     CONSTEXPR size_t length = end ? (end - adjusted_start) : strlen(adjusted_start);
 
-    // Create a struct that holds the string in a CONSTEXPR-friendly way
-    struct Result {
-        char str[128] = {};
-
-        CONSTEXPR Result() {
-            for (size_t i = 0; i < length && i < 127; ++i) {
-                str[i] = final_start[i];
-            }
-            str[length < 127 ? length : 127] = '\0';
-        }
-
-        CONSTEXPR const char* Get() const { return str; }
-    };
-
     // This will create a static storage duration object when used at runtime
-    static CONSTEXPR Result result;
+    static CONSTEXPR TypeNameResult result(final_start, length);
     return result.Get();
 }
 

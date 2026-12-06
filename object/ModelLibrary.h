@@ -21,31 +21,105 @@ struct ModelLibrary {
     const ModelFile** files;
 };
 
-#define MODEL_LIBRARY_FIND(func_name, type, array, count)                                       \
-    inline                                                                                    \
-    const type* func_name(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT \
-    {                                                                                         \
-        for (uint32 f = 0; f < lib->file_count; ++f) {                                        \
-            const ModelFile* file = lib->files[f];                                              \
-            for (uint32 i = 0; i < file->count; ++i) {                                        \
-                if (file->array[i].id == id) {                                                \
-                    if (owner) {                                                              \
-                        *owner = file;                                                        \
-                    }                                                                         \
-                                                                                              \
-                    return &file->array[i];                                                   \
-                }                                                                             \
-            }                                                                                 \
-        }                                                                                     \
-                                                                                              \
-        return NULL;                                                                          \
+// Finds a material by id in all files of the library, owner = file that contains it (optional)
+inline
+const ModelMaterial* model_find_material(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT
+{
+    for (uint32 f = 0; f < lib->file_count; ++f) {
+        const ModelFile* const file = lib->files[f];
+        for (uint32 i = 0; i < file->material_count; ++i) {
+            if (file->materials[i].id == id) {
+                if (owner) {
+                    *owner = file;
+                }
+
+                return &file->materials[i];
+            }
+        }
     }
 
-MODEL_LIBRARY_FIND(model_find_material, ModelMaterial, materials, material_count)
-MODEL_LIBRARY_FIND(model_find_skeleton, ModelSkeleton, skeletons, skeleton_count)
-MODEL_LIBRARY_FIND(model_find_animation, ModelAnimation, animations, animation_count)
-MODEL_LIBRARY_FIND(model_find_hitbox, ModelHitbox, hitboxes, hitbox_count)
-MODEL_LIBRARY_FIND(model_find_particle_system, ModelParticleSystem, particle_systems, particle_system_count)
+    return NULL;
+}
+
+// Same as model_find_material() for skeletons
+inline
+const ModelSkeleton* model_find_skeleton(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT
+{
+    for (uint32 f = 0; f < lib->file_count; ++f) {
+        const ModelFile* const file = lib->files[f];
+        for (uint32 i = 0; i < file->skeleton_count; ++i) {
+            if (file->skeletons[i].id == id) {
+                if (owner) {
+                    *owner = file;
+                }
+
+                return &file->skeletons[i];
+            }
+        }
+    }
+
+    return NULL;
+}
+
+// Same as model_find_material() for animations
+inline
+const ModelAnimation* model_find_animation(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT
+{
+    for (uint32 f = 0; f < lib->file_count; ++f) {
+        const ModelFile* const file = lib->files[f];
+        for (uint32 i = 0; i < file->animation_count; ++i) {
+            if (file->animations[i].id == id) {
+                if (owner) {
+                    *owner = file;
+                }
+
+                return &file->animations[i];
+            }
+        }
+    }
+
+    return NULL;
+}
+
+// Same as model_find_material() for hitboxes
+inline
+const ModelHitbox* model_find_hitbox(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT
+{
+    for (uint32 f = 0; f < lib->file_count; ++f) {
+        const ModelFile* const file = lib->files[f];
+        for (uint32 i = 0; i < file->hitbox_count; ++i) {
+            if (file->hitboxes[i].id == id) {
+                if (owner) {
+                    *owner = file;
+                }
+
+                return &file->hitboxes[i];
+            }
+        }
+    }
+
+    return NULL;
+}
+
+// Same as model_find_material() for particle systems
+inline
+const ModelParticleSystem* model_find_particle_system(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT
+{
+    for (uint32 f = 0; f < lib->file_count; ++f) {
+        const ModelFile* const file = lib->files[f];
+        for (uint32 i = 0; i < file->particle_system_count; ++i) {
+            if (file->particle_systems[i].id == id) {
+                if (owner) {
+                    *owner = file;
+                }
+
+                return &file->particle_systems[i];
+            }
+        }
+    }
+
+    return NULL;
+}
 
 // Animation id of a gameplay slot (e.g. "run"), MODEL_INVALID_ID if the model doesn't support it
 inline

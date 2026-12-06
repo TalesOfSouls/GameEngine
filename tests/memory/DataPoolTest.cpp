@@ -289,17 +289,23 @@ static void test_data_pool_round_trip() {
     const DataPoolElement reference[] = {{1, 10}, {2, 20}, {3, 30}};
 
     DataPoolElement* elements[3] = {};
+    int32 wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
         elements[i] = (DataPoolElement *) pool_memory_get_one(&pool);
-        TEST_NOT_EQUALS(elements[i], NULL);
+        wrong += !elements[i];
         memcpy(elements[i], &reference[i], sizeof(DataPoolElement));
     }
 
+    TEST_EQUALS(wrong, 0);
+
+    wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
-        TEST_EQUALS(elements[i]->id, reference[i].id);
-        TEST_EQUALS(elements[i]->value, reference[i].value);
-        TEST_MEMORY_EQUALS(elements[i], &reference[i], sizeof(DataPoolElement));
+        wrong += elements[i]->id != reference[i].id;
+        wrong += elements[i]->value != reference[i].value;
+        wrong += memcmp(elements[i], &reference[i], sizeof(DataPoolElement)) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The elements are distinct and ordered like the reference array
     TEST_EQUALS(elements[1], elements[0] + 1);
@@ -309,9 +315,13 @@ static void test_data_pool_round_trip() {
     // Defragmenting must not move any of the elements because all are in use
     pool_defragment(&pool);
 
+    wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
-        TEST_MEMORY_EQUALS(elements[i], &reference[i], sizeof(DataPoolElement));
+        wrong += memcmp(elements[i], &reference[i], sizeof(DataPoolElement)) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
+
     TEST_EQUALS(pool.last_pos, 2);
 
     pool_free(&pool);

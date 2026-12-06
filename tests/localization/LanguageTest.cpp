@@ -42,12 +42,15 @@ static void test_language_from_txt() {
 
     // Strings incl. their length (stored in the slot -> no strlen)
     const char* const length_keys[] = {"menu_quit", "status_prefix", "indented", "multi_line", "empty", "format"};
+    int32 wrong = 0;
     for (int32 i = 0; i < (int32) ARRAY_COUNT(length_keys); ++i) {
         const SimpleString<const char> str = language_get_string(&lang, length_keys[i]);
-        TEST_TRUE(str.str == language_get(&lang, length_keys[i]));
-        TEST_EQUALS(str.length, (int32) strlen(str.str));
-        TEST_EQUALS(str.max_length, str.length);
+        wrong += str.str != language_get(&lang, length_keys[i]);
+        wrong += str.length != (int32) strlen(str.str);
+        wrong += str.max_length != str.length;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The overwritten duplicate has the length of the new value
     TEST_EQUALS(language_get_string(&lang, "menu_quit").length, 9);

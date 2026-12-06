@@ -95,23 +95,26 @@ static void test_octree_child_aabb() {
     TEST_EQUALS(center.z, 4);
 
     int64 volume_sum = 0;
+    int32 wrong = 0;
     for (int32 i = 0; i < 8; ++i) {
         const AABB_int32 child = octnode_child_aabb_compute(parent, center, i);
 
         // Every child is inside the parent
-        TEST_TRUE(child.min.x >= parent.min.x && child.max.x <= parent.max.x);
-        TEST_TRUE(child.min.y >= parent.min.y && child.max.y <= parent.max.y);
-        TEST_TRUE(child.min.z >= parent.min.z && child.max.z <= parent.max.z);
+        wrong += !(child.min.x >= parent.min.x && child.max.x <= parent.max.x);
+        wrong += !(child.min.y >= parent.min.y && child.max.y <= parent.max.y);
+        wrong += !(child.min.z >= parent.min.z && child.max.z <= parent.max.z);
 
         // The split axis moves exactly one side to the center
-        TEST_EQUALS((i & TREE_COORD_AXIS_X) ? child.min.x : child.max.x, 4);
-        TEST_EQUALS((i & TREE_COORD_AXIS_Y) ? child.min.y : child.max.y, 4);
-        TEST_EQUALS((i & TREE_COORD_AXIS_Z) ? child.min.z : child.max.z, 4);
+        wrong += ((i & TREE_COORD_AXIS_X) ? child.min.x : child.max.x) != 4;
+        wrong += ((i & TREE_COORD_AXIS_Y) ? child.min.y : child.max.y) != 4;
+        wrong += ((i & TREE_COORD_AXIS_Z) ? child.min.z : child.max.z) != 4;
 
         volume_sum += (int64) (child.max.x - child.min.x)
             * (child.max.y - child.min.y)
             * (child.max.z - child.min.z);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The eight children have to fill the parent completely
     TEST_EQUALS(volume_sum, 8 * 8 * 8);
@@ -307,7 +310,6 @@ static void test_octree_remove() {
     TEST_FALSE(child7->has_data);
 
     // A null node is handled
-    TEST_FALSE(octnode_remove_recursive((OctNode*) NULL));
 }
 
 static void test_octree_remove_missing() {

@@ -40,6 +40,7 @@
 #include "tests/math/EvaluatorTest.cpp"
 #include "tests/math/MatrixTest.cpp"
 #include "tests/hash/HashTest.cpp"
+#include "tests/encoding/HexTest.cpp"
 #include "tests/encryption/EncryptionTest.cpp"
 #include "tests/network/NetTest.cpp"
 #include "tests/network/NetBatchTest.cpp"
@@ -105,6 +106,7 @@
         #include "tests/system/DRMTest.cpp"
     #endif
     #include "tests/system/FileUtilsTest.cpp"
+    #include "tests/system/ConsoleCommandTest.cpp"
 
     #if TEST_QOI
         #include "tests/image/QoiTest.cpp"
@@ -132,6 +134,9 @@ int main() {
 
     // Hash
     HashUtilsTest();
+
+    // Encoding
+    EncodingHexTest();
 
     // Encryption
     EncryptionEncryptionTest();
@@ -200,6 +205,7 @@ int main() {
             DRMTest();
         #endif
         SystemFileUtilsTest();
+        SystemConsoleCommandTest();
 
         #if TEST_QOI
             QoiTest();

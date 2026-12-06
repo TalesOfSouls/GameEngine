@@ -265,6 +265,21 @@ NO_SANITIZE_ADDRESS size_t __internal_strlen(const char* const str)
     }
 }
 
+/**
+ * Length of a string, at most max_length (the string doesn't need a null terminator within max_length)
+ * Byte wise: a word wise read could read past max_length (e.g. the end of a fixed size field)
+ */
+inline CONSTEXPR
+size_t __internal_strnlen(const char* const str, size_t max_length)
+{
+    size_t length = 0;
+    while (length < max_length && str[length] != '\0') {
+        ++length;
+    }
+
+    return length;
+}
+
 inline CONSTEXPR
 NO_SANITIZE_ADDRESS size_t __internal_wcslen(const wchar_t* const str)
 {

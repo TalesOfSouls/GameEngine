@@ -28,19 +28,21 @@ typedef ThrdHashMapT<ThrdHashEntryT<int32, int32>> ThrdIntMap;
 static void test_thrd_hashmap_bucket_count() {
     const int32 capacities[] = {1, 2, 8, 16, 100, 1000, 65535};
 
+    int32 wrong = 0;
     for (int32 i = 0; i < (int32) ARRAY_COUNT(capacities); ++i) {
         const int32 bucket_count = hashmap_bucket_count(capacities[i]);
 
         // Power of 2
-        TEST_EQUALS(bucket_count & (bucket_count - 1), 0);
-        TEST_GREATER_THAN(bucket_count, 0);
+        wrong += bucket_count <= 0 || (bucket_count & (bucket_count - 1)) != 0;
 
         // At least 4 buckets per 5 elements (max load factor 0.8)
-        TEST_TRUE(bucket_count * 4 >= capacities[i] * 5);
+        wrong += bucket_count * 4 < capacities[i] * 5;
 
         // Not absurdly large
-        TEST_TRUE(bucket_count <= capacities[i] * 8 + 16);
+        wrong += bucket_count > capacities[i] * 8 + 16;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Small capacities still get the minimum bucket count
     TEST_EQUALS(hashmap_bucket_count(1), 16);
@@ -62,9 +64,12 @@ static void test_thrd_hashmap_alloc() {
     TEST_EQUALS(hashmap_size(&hm), hm.buf.capacity * (int64) sizeof(ThrdHashEntryStrT<int32>) + hm.bucket_count * (int64) sizeof(uint16));
 
     // All buckets are empty
+    int32 wrong = 0;
     for (int32 i = 0; i < hm.bucket_count; ++i) {
-        TEST_EQUALS(hm.buckets[i].load(memory_order_relaxed), 0);
+        wrong += hm.buckets[i].load(memory_order_relaxed) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     hashmap_free(&hm);
     TEST_EQUALS(hm.buf.capacity, 0);
@@ -204,22 +209,27 @@ static void test_thrd_hashmap_full() {
     hashmap_alloc(&hm, 4, 4);
 
     char key[32];
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         sprintf_fast(key, sizeof(key), "key_%d", i);
-        TEST_NOT_EQUALS(hashmap_insert(&hm, key, i), NULL);
+        wrong += !hashmap_insert(&hm, key, i);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // The map is full
     TEST_EQUALS(hashmap_insert(&hm, "overflow", 99), NULL);
     TEST_EQUALS(hashmap_entry_get(&hm, "overflow"), NULL);
 
     // All four entries are still reachable
+    wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         sprintf_fast(key, sizeof(key), "key_%d", i);
-        ThrdHashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->value, i);
+        const ThrdHashEntryStrT<int32>* entry = hashmap_entry_get(&hm, key);
+        wrong += !entry || entry->value != i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Freeing one element allows exactly one new element
     hashmap_remove(&hm, "key_0");
@@ -234,18 +244,21 @@ static void test_thrd_hashmap_int_key() {
     ThrdIntMap hm = {};
     hashmap_alloc(&hm, 16, 16);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        ThrdHashEntryT<int32, int32>* entry = hashmap_insert(&hm, i * 7, i * 100);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->key, i * 7);
-        TEST_EQUALS(entry->value, i * 100);
+        const ThrdHashEntryT<int32, int32>* entry = hashmap_insert(&hm, i * 7, i * 100);
+        wrong += !entry || entry->key != i * 7 || entry->value != i * 100;
     }
 
+    TEST_EQUALS(wrong, 0);
+
+    wrong = 0;
     for (int32 i = 0; i < 16; ++i) {
-        ThrdHashEntryT<int32, int32>* entry = hashmap_entry_get(&hm, i * 7);
-        TEST_NOT_EQUALS(entry, NULL);
-        TEST_EQUALS(entry->value, i * 100);
+        const ThrdHashEntryT<int32, int32>* entry = hashmap_entry_get(&hm, i * 7);
+        wrong += !entry || entry->value != i * 100;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Missing keys
     TEST_EQUALS(hashmap_entry_get(&hm, 1), NULL);
@@ -365,26 +378,30 @@ static void test_thrd_hashmap_multithreaded() {
     coms_pthread_t threads[THREAD_COUNT] = {};
     bool created[THREAD_COUNT] = {};
 
+    int32 wrong = 0;
     for (int32 i = 0; i < THREAD_COUNT; ++i) {
         params[i].map = &hm;
         params[i].thread_id = i;
         params[i].key_count = KEYS_PER_THREAD;
 
         created[i] = coms_pthread_create(&threads[i], NULL, thrd_hashmap_insert_job, &params[i]) != -1;
-        TEST_TRUE(created[i]);
+        wrong += !created[i];
     }
 
     for (int32 i = 0; i < THREAD_COUNT; ++i) {
         if (created[i]) {
-            TEST_EQUALS(coms_pthread_join(threads[i], NULL), 0);
+            wrong += coms_pthread_join(threads[i], NULL) != 0;
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 
     char key[32];
 
     // Every thread inserted all of its keys and every key is readable afterwards
+    wrong = 0;
     for (int32 thread_id = 0; thread_id < THREAD_COUNT; ++thread_id) {
-        TEST_EQUALS(params[thread_id].inserted, KEYS_PER_THREAD);
+        wrong += params[thread_id].inserted != KEYS_PER_THREAD;
 
         for (int32 i = 0; i < KEYS_PER_THREAD; ++i) {
             sprintf_fast(key, sizeof(key), "t%d_k%d", thread_id, i);
@@ -395,8 +412,10 @@ static void test_thrd_hashmap_multithreaded() {
             }
         }
 
-        TEST_EQUALS(params[thread_id].verified, KEYS_PER_THREAD);
+        wrong += params[thread_id].verified != KEYS_PER_THREAD;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     hashmap_free(&hm);
 }

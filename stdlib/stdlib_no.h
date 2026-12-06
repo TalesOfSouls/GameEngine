@@ -53,6 +53,7 @@
     #define memcmp __internal_memcmp
 
     #define strlen __internal_strlen
+    #define strnlen __internal_strnlen
     #define wcslen __internal_wcslen
 
     #define strcpy __internal_strcpy

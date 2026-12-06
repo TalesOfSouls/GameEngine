@@ -591,6 +591,13 @@ void ui_element_cache_element(
 // Max. elements a patch re-generates, more changes = the normal ui_cache()
 #define UI_CACHE_PATCH_MAX_ELEMENTS 64
 
+// Clipping panel of ui_cache_in_place() + did something change inside of it
+struct UICachePatchClip {
+    UICacheClip clip;
+    bool scroll;
+    bool changed;
+};
+
 /**
  * Fast path of ui_cache(): patches the output of the last ui_cache() in place
  *
@@ -636,12 +643,6 @@ bool ui_cache_in_place(
     const uint32 frame = layout->cache_frame;
 
     // Clipping panels of the current subtree (same as ui_cache) + did something change inside of them
-    struct UICachePatchClip {
-        UICacheClip clip;
-        bool scroll;
-        bool changed;
-    };
-
     UICachePatchClip clips[UI_CLIP_STACK_SIZE];
     int32 clip_count = 0;
 

@@ -28,6 +28,54 @@
 
 static const CONSTEXPR byte qoi_padding[8] = {0,0,0,0,0,0,0,1};
 
+/**
+ * Position of a color in the index table: (r * 3 + g * 5 + b * 7 + a * 11) % 64
+ *
+ * One multiplication instead of four: the channels are spread 16 bits apart (r, b at 0, 16; g, a at 32, 48),
+ * the factors are placed so that all four products end up in the top byte. The other products stay below bit 53
+ * (max. (7 + 5 + 11) * 255 << 40) -> no carry into the top byte.
+ *
+ * @param uint32 px Color, r = lowest 8 bits (value, independent of the byte order in memory: SWAP_ENDIAN_LITTLE(v4_byte::val))
+ *
+ * @return int32 Index position (0 - 63)
+ */
+FORCE_INLINE
+int32 qoi_hash(uint32 px) NO_EXCEPT
+{
+    const uint64 spread = (px & 0x00FF00FFU) | ((uint64) (px & 0xFF00FF00U) << 24);
+
+    return (int32) ((spread * 0x0300070005000B00ULL) >> 56) & (64 - 1);
+}
+
+/**
+ * Byte wise addition (each byte wraps around on its own, no carry into the next byte)
+ *
+ * @param uint32 a Value
+ * @param uint32 b Value
+ *
+ * @return uint32 a + b per byte
+ */
+FORCE_INLINE
+uint32 qoi_add_bytes(uint32 a, uint32 b) NO_EXCEPT
+{
+    return ((a & 0x7F7F7F7FU) + (b & 0x7F7F7F7FU)) ^ ((a ^ b) & 0x80808080U);
+}
+
+/**
+ * Color delta (r, g, b bytes, little endian) of a QOI_OP_DIFF chunk
+ *
+ * @param byte b1 Chunk
+ *
+ * @return uint32 Delta for qoi_add_bytes()
+ */
+FORCE_INLINE
+uint32 qoi_diff_delta(byte b1) NO_EXCEPT
+{
+    return (uint32) (byte) (((b1 >> 4) & 0x03) - 2)
+        | ((uint32) (byte) (((b1 >> 2) & 0x03) - 2) << 8)
+        | ((uint32) (byte) ((b1 & 0x03) - 2) << 16);
+}
+
 int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
 {
     const byte* const start = data;
@@ -48,7 +96,8 @@ int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
     int32 run = 0;
 	for (int32 px_pos = 0; px_pos < px_len; px_pos += channels) {
 		if (channels == 4) LIKELY {
-			px.val = SWAP_ENDIAN_LITTLE(*((uint32 *) (image->pixels + px_pos)));
+			// Memory order: px.r = first byte (independent of the endianness)
+			px.val = *((uint32 *) (image->pixels + px_pos));
 		} else {
 			px.r = image->pixels[px_pos + 0];
 			px.g = image->pixels[px_pos + 1];
@@ -67,9 +116,9 @@ int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
 				run = 0;
 			}
 
-			byte index_pos = (px.r * 3 + px.g * 5 + px.b * 7 + px.a * 11) & (64 - 1);
+			const int32 index_pos = qoi_hash(SWAP_ENDIAN_LITTLE(px.val));
 			if (index[index_pos].val == px.val) {
-				*data++ = QOI_OP_INDEX | index_pos;
+				*data++ = (byte) (QOI_OP_INDEX | index_pos);
 			} else {
 				index[index_pos] = px;
 
@@ -119,65 +168,129 @@ int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
 	return (int32) (data - start);
 }
 
+/**
+ * Decodes a QOI stream (qoi_encode()) into image->pixels
+ *
+ * The image settings (channels) + size have to be set, the pixel memory has to be large enough (4 byte aligned).
+ * A damaged/truncated stream never reads past data + size or writes past the pixels,
+ * the pixels without data get the last color.
+ *
+ * The current color stays in a register as uint32 (r = lowest 8 bits, built from the single bytes -> independent of
+ * the endianness), the channel changes are byte wise additions (qoi_add_bytes()).
+ * Only the 4 channel output converts it into the memory order (SWAP_ENDIAN_LITTLE(), no-op on little endian).
+ *
+ * @param const byte*   data    Encoded data (without image header)
+ * @param int32         size    Size of the encoded data incl. the padding
+ * @param Image*        image   Image (output: pixels)
+ *
+ * @return int32 Read bytes (without padding), -1 if the data ended before all pixels were decoded
+ */
 inline
-int32 qoi_decode(const byte* data, Image* const image) NO_EXCEPT
+int32 qoi_decode(const byte* const data, int32 size, Image* const image) NO_EXCEPT
 {
 	LOG_3("[INFO] QOI decode image");
-    const int32 channels = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
-	const uint32 px_len = image->width * image->height * channels;
-    v4_byte px = {0, 0, 0, 255};
-    int32 run = 0;
+	const int32 channels = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
+	ASSERT_TRUE(channels == 3 || channels == 4);
+	ASSERT_STRICT(((uintptr_t) image->pixels) % 4 == 0);
 
-	v4_byte index[64];
+	uint32 px = 0xFF000000U;
+
+	uint32 index[64];
 	memset(index, 0, sizeof(index));
 
-	const int32 chunks_len = px_len - (int) sizeof(qoi_padding);
+	// A chunk is at most 5 bytes, the padding is 8 bytes
+	// -> only the start of a chunk needs a bounds check, the rest of the chunk is still inside the data
+	const int32 chunks_len = size - (int32) sizeof(qoi_padding);
 	int32 p = 0;
 
-	for (uint32 px_pos = 0; px_pos < px_len; px_pos += channels) {
-		if (run > 0) {
-			--run;
-		} else if (p < chunks_len) {
-			const byte b1 = data[p++];
+	const int32 pixel_count = image->width * image->height;
+	uint32* const out4 = (uint32 *) image->pixels;
+	byte* const out3 = image->pixels;
+	int32 i = 0;
 
-			if (b1 == QOI_OP_RGB) {
-				px.r = data[p++];
-				px.g = data[p++];
-				px.b = data[p++];
-			} else if (b1 == QOI_OP_RGBA) {
-				px.r = data[p++];
-				px.g = data[p++];
-				px.b = data[p++];
-				px.a = data[p++];
-			} else if ((b1 & QOI_MASK_2) == QOI_OP_INDEX) {
+	while (i < pixel_count && p < chunks_len) {
+		const byte b1 = data[p++];
+
+		if (b1 < QOI_OP_RUN) LIKELY {
+			if (b1 < QOI_OP_DIFF) {
+				// The index already contains px at this position -> no index update
 				px = index[b1];
-			} else if ((b1 & QOI_MASK_2) == QOI_OP_DIFF) {
-				px.r += ((b1 >> 4) & 0x03) - 2;
-				px.g += ((b1 >> 2) & 0x03) - 2;
-				px.b += (b1 & 0x03) - 2;
-			} else if ((b1 & QOI_MASK_2) == QOI_OP_LUMA) {
-				byte b2 = data[p++];
-				byte vg = (b1 & 0x3f) - 32;
-				px.r += vg - 8 + ((b2 >> 4) & 0x0f);
-				px.g += vg;
-				px.b += vg - 8 + (b2 & 0x0f);
-			} else if ((b1 & QOI_MASK_2) == QOI_OP_RUN) {
-				run = (b1 & 0x3f);
+			} else {
+				if (b1 < QOI_OP_LUMA) {
+					px = qoi_add_bytes(px, qoi_diff_delta(b1));
+				} else {
+					const byte b2 = data[p++];
+					const byte vg = (byte) ((b1 & 0x3f) - 32);
+					const uint32 delta = (uint32) (byte) (vg - 8 + (b2 >> 4))
+						| ((uint32) vg << 8)
+						| ((uint32) (byte) (vg - 8 + (b2 & 0x0f)) << 16);
+
+					px = qoi_add_bytes(px, delta);
+				}
+
+				index[qoi_hash(px)] = px;
+			}
+		} else if (b1 == QOI_OP_RGB) {
+			px = (px & 0xFF000000U) | data[p] | ((uint32) data[p + 1] << 8) | ((uint32) data[p + 2] << 16);
+			p += 3;
+			index[qoi_hash(px)] = px;
+		} else if (b1 == QOI_OP_RGBA) {
+			px = data[p] | ((uint32) data[p + 1] << 8) | ((uint32) data[p + 2] << 16) | ((uint32) data[p + 3] << 24);
+			p += 4;
+			index[qoi_hash(px)] = px;
+		} else {
+			// Run (the remaining 2 run lengths are RGB + RGBA), a damaged stream must not write past the pixels
+			index[qoi_hash(px)] = px;
+
+			const int32 count = oms_min((b1 & 0x3f) + 1, pixel_count - i);
+			if (channels == 4) LIKELY {
+				const uint32 px_memory = SWAP_ENDIAN_LITTLE(px);
+				for (int32 j = 0; j < count; ++j) {
+					out4[i + j] = px_memory;
+				}
+			} else {
+				for (int32 j = 0; j < count; ++j) {
+					byte* const out = out3 + (i + j) * 3;
+					out[0] = (byte) px;
+					out[1] = (byte) (px >> 8);
+					out[2] = (byte) (px >> 16);
+				}
 			}
 
-			index[(px.r * 3 + px.g * 5 + px.b * 7 + px.a * 11) & (64 - 1)] = px;
+			i += count;
+
+			continue;
 		}
 
-		image->pixels[px_pos + 0] = px.r;
-		image->pixels[px_pos + 1] = px.g;
-		image->pixels[px_pos + 2] = px.b;
+		if (channels == 4) LIKELY {
+			out4[i] = SWAP_ENDIAN_LITTLE(px);
+		} else {
+			byte* const out = out3 + i * 3;
+			out[0] = (byte) px;
+			out[1] = (byte) (px >> 8);
+			out[2] = (byte) (px >> 16);
+		}
 
+		++i;
+	}
+
+	if (i == pixel_count) LIKELY {
+		return p;
+	}
+
+	// Truncated data: the remaining pixels get the last color
+	for (; i < pixel_count; ++i) {
 		if (channels == 4) {
-			image->pixels[px_pos + 3] = px.a;
+			out4[i] = SWAP_ENDIAN_LITTLE(px);
+		} else {
+			byte* const out = out3 + i * 3;
+			out[0] = (byte) px;
+			out[1] = (byte) (px >> 8);
+			out[2] = (byte) (px >> 16);
 		}
 	}
 
-    return 0;
+	return -1;
 }
 
 #endif

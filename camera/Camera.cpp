@@ -510,36 +510,6 @@ void camera_orth_matrix_rh_opengl(
 }
 
 FORCE_INLINE HOT_CODE
-void camera_orth_matrix_rh_software(
-    CameraMatrices* const __restrict matrices,
-    const Camera* const __restrict camera
-) NO_EXCEPT
-{
-    mat4_ortho_sparse_rh_software(
-        matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
-        camera->znear,
-        camera->zfar
-    );
-}
-
-FORCE_INLINE HOT_CODE
-void camera_ui_matrix_rh_software(
-    CameraMatrices* const __restrict matrices,
-    const Camera* const __restrict camera
-) NO_EXCEPT
-{
-    mat4_ortho_sparse_rh_software(
-        matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
-        camera->znear,
-        camera->zfar
-    );
-}
-
-FORCE_INLINE HOT_CODE
 void camera_orth_matrix_rh_vulkan(
     CameraMatrices* const __restrict matrices,
     const Camera* const __restrict camera
@@ -646,9 +616,9 @@ void camera_translation_matrix_sparse_lh(
     f32* __restrict translation
 ) NO_EXCEPT
 {
-    translation[3] = camera->location.x;
-    translation[7] = camera->location.y;
-    translation[11] = camera->location.z;
+    translation[12] = camera->location.x;
+    translation[13] = camera->location.y;
+    translation[14] = camera->location.z;
 }
 
 void
@@ -897,19 +867,12 @@ bool aabb_intersects_frustum(
     #define camera_view_matrix(matrices, camera) camera_view_matrix_lh((matrices), (camera))
     #define camera_translation_matrix_sparse(camera, translation) camera_translation_matrix_sparse_lh((camera), (translation))
 #elif defined(SOFTWARE) && SOFTWARE
-    #if _WIN32
-        #define camera_projection_matrix(matrices, camera) camera_projection_matrix_rh_opengl((matrices), (camera))
-        #define camera_orth_matrix(matrices, camera) camera_orth_matrix_rh_software((matrices), (camera))
-        #define camera_ui_matrix(matrices, camera) camera_ui_matrix_rh_software((matrices), (camera))
-        #define camera_view_matrix(matrices, camera) camera_view_matrix_rh_opengl((matrices), (camera))
-        #define camera_translation_matrix_sparse(camera, translation) camera_translation_matrix_sparse_rh((camera), (translation))
-    #else
-        #define camera_projection_matrix(matrices, camera) camera_projection_matrix_rh_opengl((matrices), (camera))
-        #define camera_orth_matrix(matrices, camera) camera_orth_matrix_rh_software((matrices), (camera))
-        #define camera_ui_matrix(matrices, camera) camera_ui_matrix_rh_software((matrices), (camera))
-        #define camera_view_matrix(matrices, camera) camera_view_matrix_rh_opengl((matrices), (camera))
-        #define camera_translation_matrix_sparse(camera, translation) camera_translation_matrix_sparse_rh((camera), (translation))
-    #endif
+    // The software rasterizer uses the clip space conventions of OpenGL
+    #define camera_projection_matrix(matrices, camera) camera_projection_matrix_rh_opengl((matrices), (camera))
+    #define camera_orth_matrix(matrices, camera) camera_orth_matrix_rh_opengl((matrices), (camera))
+    #define camera_ui_matrix(matrices, camera) camera_ui_matrix_rh_opengl((matrices), (camera))
+    #define camera_view_matrix(matrices, camera) camera_view_matrix_rh_opengl((matrices), (camera))
+    #define camera_translation_matrix_sparse(camera, translation) camera_translation_matrix_sparse_rh((camera), (translation))
 #endif
 
 #endif

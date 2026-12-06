@@ -97,13 +97,16 @@ static void test_mem_arena_add_deep() {
     MemoryArena* last = root;
 
     // Every add walks to the end of the chain and appends there
+    int32 wrong = 0;
     for (int32 i = 0; i < 8; ++i) {
         MemoryArena* added = mem_arena_add(root, 1024, 1024);
-        TEST_EQUALS(last->next, added);
-        TEST_EQUALS(added->next, NULL);
+        wrong += last->next != added;
+        wrong += added->next != NULL;
 
         last = added;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     int32 count = 0;
     for (MemoryArena* mem = root; mem; mem = mem->next) {
@@ -157,13 +160,16 @@ static void test_mem_arena_alignment() {
     const int32 alignments[] = {8, 16, 32, 64};
     MemoryArena* arenas[ARRAY_COUNT(alignments)] = {};
 
+    int32 wrong = 0;
     for (uint32 i = 0; i < ARRAY_COUNT(alignments); ++i) {
         arenas[i] = mem_arena_alloc(1024, 1024, alignments[i]);
-        TEST_NOT_EQUALS(arenas[i], NULL);
+        wrong += !arenas[i];
 
-        TEST_EQUALS((uintptr_t) arenas[i]->memory % alignments[i], 0);
-        TEST_EQUALS((uintptr_t) arenas[i]->header % sizeof(size_t), 0);
+        wrong += (uintptr_t) arenas[i]->memory % alignments[i] != 0;
+        wrong += (uintptr_t) arenas[i]->header % sizeof(size_t) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Two arenas never share their user memory
     TEST_NOT_EQUALS(arenas[0]->memory, arenas[1]->memory);

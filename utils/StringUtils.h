@@ -9,6 +9,7 @@
 
 #include <stdarg.h>
 #include "../stdlib/Stdlib.h"
+#include "../encoding/Hex.h"
 
 FORCE_INLINE
 size_t str_length(const char* str) NO_EXCEPT
@@ -20,6 +21,13 @@ FORCE_INLINE
 size_t str_length(const wchar_t* str) NO_EXCEPT
 {
     return wcslen(str);
+}
+
+// At most max_length characters (e.g. a fixed size field that is only null terminated if the string is shorter)
+FORCE_INLINE
+size_t str_length(const char* str, size_t max_length) NO_EXCEPT
+{
+    return strnlen(str, max_length);
 }
 
 FORCE_INLINE
@@ -931,172 +939,6 @@ int32 int_to_str(uint32 number, T str[12]) NO_EXCEPT
     str[++i] = T('\0');
 
     return i;
-}
-
-static CONSTEXPR const char HEX_TABLE[] = {
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
-    'A', 'B', 'C', 'D', 'E', 'F'
-};
-
-static CONSTEXPR const bool HEX_LOOKUP_TABLE[256] = {
-    false, false, false, false, false, false, false, false, // 0-7
-    false, false, false, false, false, false, false, false, // 8-15
-    false, false, false, false, false, false, false, false, // 16-23
-    false, false, false, false, false, false, false, false, // 24-31
-    false, false, false, false, false, false, false, false, // 32-39
-    false, false, false, false, false, false, false, false, // 40-47
-    true,  true,  true,  true,  true,  true,  true,  true,  // 48-55 ('0'-'7')
-    true,  true,  false, false, false, false, false, false, // 56-63 ('8'-'9', others)
-    false, true,  true,  true,  true,  true,  true,  false, // 64-71 ('A'-'G')
-    false, false, false, false, false, false, false, false, // 72-79 ('H'-'O')
-    false, false, false, false, false, false, false, false, // 80-87 ('P'-'W')
-    false, false, false, false, false, false, false, false, // 88-95 ('X'-'Z', others)
-    false, true,  true,  true,  true,  true,  true,  false, // 96-103 ('a'-'g')
-    false, false, false, false, false, false, false, false, // 104-111 ('h'-'o')
-    false, false, false, false, false, false, false, false, // 112-119 ('p'-'w')
-    false, false, false, false, false, false, false, false, // 120-127 ('x'-'z', others)
-    false, false, false, false, false, false, false, false, // 128-135
-    false, false, false, false, false, false, false, false, // 136-143
-    false, false, false, false, false, false, false, false, // 144-151
-    false, false, false, false, false, false, false, false, // 152-159
-    false, false, false, false, false, false, false, false, // 160-167
-    false, false, false, false, false, false, false, false, // 168-175
-    false, false, false, false, false, false, false, false, // 176-183
-    false, false, false, false, false, false, false, false, // 184-191
-    false, false, false, false, false, false, false, false, // 192-199
-    false, false, false, false, false, false, false, false, // 200-207
-    false, false, false, false, false, false, false, false, // 208-215
-    false, false, false, false, false, false, false, false, // 216-223
-    false, false, false, false, false, false, false, false, // 224-231
-    false, false, false, false, false, false, false, false, // 232-239
-    false, false, false, false, false, false, false, false, // 240-247
-    false, false, false, false, false, false, false, false  // 248-255
-};
-
-CONSTEXPR inline
-bool str_is_hex_color(const char* str) NO_EXCEPT
-{
-    if (str[0] != '#') {
-        return false;
-    }
-
-    ++str;
-
-    while (*str) {
-        if (!HEX_LOOKUP_TABLE[(byte) *str]) {
-            return false;
-        }
-
-        ++str;
-    }
-
-    return true;
-}
-
-
-template <typename T>
-inline void byte_to_hex(byte data, T* out)
-{
-    static const T hex[] = {
-        T('0'), T('1'), T('2'), T('3'),
-        T('4'), T('5'), T('6'), T('7'),
-        T('8'), T('9'), T('A'), T('B'),
-        T('C'), T('D'), T('E'), T('F')
-    };
-
-    out[0] = hex[(data >> 4) & 0xF];
-    out[1] = hex[data & 0xF];
-}
-
-template <typename T>
-inline void bytes_to_hex(const byte* __restrict data, size_t len, T* __restrict out)
-{
-    static const T hex[] = {
-        T('0'), T('1'), T('2'), T('3'),
-        T('4'), T('5'), T('6'), T('7'),
-        T('8'), T('9'), T('A'), T('B'),
-        T('C'), T('D'), T('E'), T('F')
-    };
-
-    for (size_t i = 0; i < len; ++i) {
-        out[i * 2]     = hex[(data[i] >> 4) & 0xF];
-        out[i * 2 + 1] = hex[data[i] & 0xF];
-    }
-}
-
-/**
- * @param char* str Output string needs to be 9 or 17 chars depending on integer bit size
- */
-template <typename T>
-inline CONSTEXPR
-int32 int_to_hex(T number, char* str) NO_EXCEPT
-{
-    int32 i = -1;
-    uint64 n = (uint64) number;
-
-    do {
-        const byte digit = (byte) (n & 0xF);
-        str[++i] = HEX_TABLE[digit];
-        n >>= 4;
-    } while (n > 0);
-
-    str[++i] = '\0';
-
-    for (int32 j = 0, k = i - 1; j < k; ++j, --k) {
-        const char temp = str[j];
-        str[j] = str[k];
-        str[k] = temp;
-    }
-
-    return i;
-}
-
-template <unsigned N, typename T>
-CONSTEVAL constexpr_str<N> int_to_hex(T number)
-{
-    constexpr_str<N> result{};
-    unsigned long long n = (unsigned long long)number;
-
-    int i = -1;
-
-    do {
-        unsigned char digit = n & 0xF;
-        result.data[++i] = HEX_TABLE[digit];
-        n >>= 4;
-    } while (n > 0);
-
-    result.data[++i] = '\0';
-
-    for (int j = 0, k = i - 1; j < k; ++j, --k) {
-        char tmp = result.data[j];
-        result.data[j] = result.data[k];
-        result.data[k] = tmp;
-    }
-
-    return result;
-}
-#define CONSTINIT_INT_TO_HEX(name, value, length)                       \
-    static CONSTEXPR auto name##_obj = int_to_hex<(length)>((value));   \
-    CONSTEXPR const char* name = name##_obj.data;
-
-inline CONSTEXPR
-int64 hex_to_int(const char* hex) NO_EXCEPT
-{
-    int64 result = 0;
-    while (HEX_LOOKUP_TABLE[(byte) *hex]) {
-        byte value = *hex++;
-        if (isdigit(value)) {
-            value = value - '0';
-        } else if (value >= 'A' && value <='F') {
-            value = value - 'A' + 10;
-        } else {
-            value = value - 'a' + 10;
-        }
-
-        result = (result << 4) | (value & 0xF);
-    }
-
-    return result;
 }
 
 // Non-overlapping occurrences, an empty substr is never counted
@@ -2113,20 +1955,6 @@ void str_move_to(const char** __restrict str, const char* __restrict delim) NO_E
     *str = s;
 }
 
-inline
-void hexstr_to_rgba(v4_f32* __restrict rgba, const char* __restrict hex) NO_EXCEPT
-{
-    if (*hex == '#') {
-        ++hex;
-    }
-
-    const uint32 value = (uint32) hex_to_int(hex);
-    rgba->r = (f32) ((value >> 24) & 0xFF) / 255.0f;
-    rgba->g = (f32) ((value >> 16) & 0xFF) / 255.0f;
-    rgba->b = (f32) ((value >> 8) & 0xFF) / 255.0f;
-    rgba->a = (f32) (value & 0xFF) / 255.0f;
-}
-
 inline CONSTEXPR
 void str_pad_right(const char* __restrict input, char* __restrict output, char pad, size_t len) NO_EXCEPT
 {
@@ -2350,6 +2178,50 @@ void format_time_hh_mm(T time_str[6], uint64 seconds) NO_EXCEPT
     format_time_hh_mm(time_str, hours, minutes);
 }
 
+/**
+ * Unix time as UTC date + time: "YYYY-MM-DD hh:mm:ss"
+ *
+ * Platform independent (no time zone, no C library): the days since 1970-01-01 are converted to the civil date
+ * of the proleptic Gregorian calendar (algorithm of Howard Hinnant, exact for every unix time)
+ *
+ * @param T      time_str     Output (20 characters incl. \0)
+ * @param uint64 unix_seconds Seconds since 1970-01-01 00:00:00 UTC (e.g. unix_epoch_s())
+ */
+template <typename T>
+CONSTEXPR inline
+void format_date_time(T time_str[20], uint64 unix_seconds) NO_EXCEPT
+{
+    const int64 days = (int64) (unix_seconds / 86400);
+    const int32 day_seconds = (int32) (unix_seconds % 86400);
+
+    // Days since 0000-03-01 split into 400 year eras (146097 days each)
+    const int64 z = days + 719468;
+    const int64 era = z / 146097;
+    const int64 day_of_era = z - era * 146097;
+    const int64 year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    const int64 day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+
+    // Month starting with march (0 = march), the year starts in march
+    const int64 month_index = (5 * day_of_year + 2) / 153;
+    const int32 day = (int32) (day_of_year - (153 * month_index + 2) / 5 + 1);
+    const int32 month = (int32) (month_index < 10 ? month_index + 3 : month_index - 9);
+    const int32 year = (int32) (year_of_era + era * 400 + (month <= 2 ? 1 : 0));
+
+    time_str[0] = T('0' + (year / 1000) % 10);
+    time_str[1] = T('0' + (year / 100) % 10);
+    time_str[2] = T('0' + (year / 10) % 10);
+    time_str[3] = T('0' + year % 10);
+    time_str[4] = T('-');
+    time_str[5] = T('0' + month / 10);
+    time_str[6] = T('0' + month % 10);
+    time_str[7] = T('-');
+    time_str[8] = T('0' + day / 10);
+    time_str[9] = T('0' + day % 10);
+    time_str[10] = T(' ');
+
+    format_time_hh_mm_ss(time_str + 11, day_seconds / 3600, (day_seconds / 60) % 60, day_seconds % 60);
+}
+
 template <typename T>
 int32 sprintf_fast(T* __restrict buffer, const T* __restrict format, ...) NO_EXCEPT
 {
@@ -2422,11 +2294,14 @@ int32 sprintf_fast(T* __restrict buffer, const T* __restrict format, ...) NO_EXC
                     }
 
                     if (length > 0) {
-                        bytes_to_hex(str, length, buffer);
-                        buffer += length;
+                        for (int32 i = 0; i < length; ++i) {
+                            hex_encode_byte_upper(str[i], buffer + i * 2);
+                        }
+
+                        buffer += length * 2;
                     } else {
                         while (*str) {
-                            byte_to_hex(*str++, buffer);
+                            hex_encode_byte_upper(*str++, buffer);
                             buffer += 2;
                         }
                     }
@@ -2448,6 +2323,11 @@ int32 sprintf_fast(T* __restrict buffer, const T* __restrict format, ...) NO_EXC
                 } break;
                 case T('l'): {
                     const int64 val = va_arg(args, int64);
+                    buffer += int_to_str(val, buffer);
+                } break;
+                case T('L'): {
+                    // uint64 (e.g. hashes/ids >= 2^63, %l would show them negative)
+                    const uint64 val = va_arg(args, uint64);
                     buffer += int_to_str(val, buffer);
                 } break;
                 case T('f'): {
@@ -2491,12 +2371,19 @@ int32 sprintf_fast(T* __restrict buffer, const T* __restrict format, ...) NO_EXC
     return (int32) (buffer - start);
 }
 
+/**
+ * Bounded sprintf_fast() with an argument list (e.g. for functions that forward their own arguments, printf_fast())
+ *
+ * @param T*       buffer        Output
+ * @param int32    buffer_length Size of the output incl. \0
+ * @param const T* format        Format (see sprintf_fast())
+ * @param va_list  args          Arguments (the caller calls va_start()/va_end())
+ *
+ * @return int32 Length of the output (without \0)
+ */
 template <typename T>
-int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restrict format, ...) NO_EXCEPT
+int32 vsprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restrict format, va_list args) NO_EXCEPT
 {
-    va_list args;
-    va_start(args, format);
-
     // We start at 1 since we need 1 T for '\0'
     int32 length = 1;
 
@@ -2509,6 +2396,11 @@ int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restric
             *buffer++ = *format;
         } else {
             ++format;
+
+            // Numbers are formatted into scratch and cut at the buffer end like strings
+            // (max. int64 with separators = 27 characters, float_to_str() < 24)
+            T scratch[32];
+            int32 scratch_length = -1;
 
             switch (*format) {
                 case T('s'): {
@@ -2570,16 +2462,16 @@ int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restric
                         break;
                     }
 
-                    if (data_length > 0) {
-                        bytes_to_hex(str, data_length, buffer);
-                        buffer += data_length;
-                        offset += data_length;
-                    } else {
-                        while (*str) {
-                            byte_to_hex(*str++, buffer);
-                            buffer += 2;
-                            offset += 2;
+                    // Only complete hex pairs that fit (length already contains the '\0')
+                    const int32 remaining = buffer_length - length;
+                    for (int32 i = 0; data_length > 0 ? i < data_length : str[i] != 0; ++i) {
+                        if (offset + 2 > remaining) {
+                            break;
                         }
+
+                        hex_encode_byte_upper(str[i], buffer);
+                        buffer += 2;
+                        offset += 2;
                     }
                 } break;
                 case T('c'): {
@@ -2587,19 +2479,24 @@ int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restric
                 } break;
                 case T('n'): {
                     const int64 val = va_arg(args, int64);
-                    buffer += offset = int_to_str(val, buffer, T(','));
+                    scratch_length = int_to_str(val, scratch, T(','));
                 } break;
                 case T('d'): {
                     const int32 val = va_arg(args, int32);
-                    buffer += offset = int_to_str(val, buffer);
+                    scratch_length = int_to_str(val, scratch);
                 } break;
                 case T('u'): {
                     const uint32 val = va_arg(args, uint32);
-                    buffer += offset = int_to_str(val, buffer);
+                    scratch_length = int_to_str(val, scratch);
                 } break;
                 case T('l'): {
                     const int64 val = va_arg(args, int64);
-                    buffer += offset = int_to_str(val, buffer);
+                    scratch_length = int_to_str(val, scratch);
+                } break;
+                case T('L'): {
+                    // uint64 (e.g. hashes/ids >= 2^63, %l would show them negative)
+                    const uint64 val = va_arg(args, uint64);
+                    scratch_length = int_to_str(val, scratch);
                 } break;
                 case T('f'): {
                     const f64 val = va_arg(args, f64);
@@ -2619,17 +2516,24 @@ int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restric
                         format = prec_ptr - 1;
                     }
 
-                    buffer += offset = float_to_str(val, buffer, precision);
+                    scratch_length = float_to_str(val, scratch, precision);
                 } break;
                 case T('T'): {
                     const int64 time = va_arg(args, int64);
-                    format_time_hh_mm_ss(buffer, time);
-                    buffer += offset = 8;
+                    format_time_hh_mm_ss(scratch, time);
+                    scratch_length = 8;
                 } break;
                 default: {
                     // Handle unknown format specifiers
                     *buffer++ = T('%');
                 } break;
+            }
+
+            if (scratch_length >= 0) {
+                const int32 remaining = buffer_length - length;
+                offset = scratch_length < remaining ? scratch_length : remaining;
+                memcpy(buffer, scratch, sizeof(T) * offset);
+                buffer += offset;
             }
         }
 
@@ -2638,9 +2542,21 @@ int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restric
     }
 
     *buffer = T('\0');
-    va_end(args);
 
     return length - 1;
+}
+
+template <typename T>
+int32 sprintf_fast(T* __restrict buffer, int32 buffer_length, const T* __restrict format, ...) NO_EXCEPT
+{
+    va_list args;
+    va_start(args, format);
+
+    const int32 length = vsprintf_fast(buffer, buffer_length, format, args);
+
+    va_end(args);
+
+    return length;
 }
 
 /**
@@ -2828,13 +2744,15 @@ char* format_arg_write(char* __restrict buffer, const char* end, const FormatArg
             const int32 remaining = (int32) (end - buffer) / 2;
             if (arg->length >= 0) {
                 length = arg->length < remaining ? arg->length : remaining;
-                bytes_to_hex(data, length, buffer);
+                for (int32 i = 0; i < length; ++i) {
+                    hex_encode_byte_upper(data[i], buffer + i * 2);
+                }
 
                 return buffer + length * 2;
             }
 
             for (int32 i = 0; data[i] && i < remaining; ++i) {
-                byte_to_hex(data[i], buffer);
+                hex_encode_byte_upper(data[i], buffer);
                 buffer += 2;
             }
 

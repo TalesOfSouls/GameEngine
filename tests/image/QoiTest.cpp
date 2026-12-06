@@ -66,7 +66,7 @@ static void test_qoi() {
         4, // .image_settings =
         rgba_decoded // .pixels =
     };
-    qoi_decode(rgba_encoded, &image2);
+    TEST_EQUALS(qoi_decode(rgba_encoded, encoded_size, &image2), encoded_size - 8);
 
     TEST_MEMORY_EQUALS(image2.pixels, rgba, sizeof(rgba));
 

@@ -28,9 +28,12 @@ static void test_mpsc_queue_alloc() {
     TEST_EQUALS(queue.head_cache, queue.memory);
 
     // No slot is published yet
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
-        TEST_EQUALS(queue.slot_ready[i].load(memory_order_relaxed), 0);
+        wrong += queue.slot_ready[i].load(memory_order_relaxed) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
     TEST_TRUE(queue_has_space(&queue));
@@ -113,10 +116,13 @@ static void test_mpsc_queue_full() {
     queue_alloc(&queue, 4, 4);
 
     // One slot stays empty -> 3 of 4 slots are usable
+    int32 wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
         const MPSCQueueElement element = {i, i * 10};
-        TEST_NOT_EQUALS(queue_enqueue(&queue, element), NULL);
+        wrong += !queue_enqueue(&queue, element);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_full(&queue));
     TEST_FALSE(queue_has_space(&queue));
@@ -141,15 +147,17 @@ static void test_mpsc_queue_wrap() {
     MPSCQueueT<MPSCQueueElement> queue = {};
     queue_alloc(&queue, 4, 4);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 10; ++i) {
         const MPSCQueueElement element = {i, i * 10};
-        TEST_NOT_EQUALS(queue_enqueue(&queue, element), NULL);
+        wrong += !queue_enqueue(&queue, element);
 
         MPSCQueueElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, &out));
-        TEST_EQUALS(out.id, i);
-        TEST_EQUALS(out.value, i * 10);
+        wrong += !queue_dequeue(&queue, &out);
+        wrong += out.id != i || out.value != i * 10;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
     TEST_TRUE(queue.head.load(memory_order_relaxed) >= queue.memory);
@@ -250,21 +258,23 @@ static void test_mpsc_queue_round_trip() {
 
     int32 produced = 0;
     int32 consumed = 0;
+    int32 wrong = 0;
 
     while (consumed < 50) {
         while (produced < 50 && queue_has_space(&queue)) {
             const MPSCQueueElement element = {produced, produced * 3};
-            TEST_NOT_EQUALS(queue_enqueue(&queue, element), NULL);
+            wrong += !queue_enqueue(&queue, element);
             ++produced;
         }
 
         MPSCQueueElement out = {};
         if (queue_dequeue(&queue, &out)) {
-            TEST_EQUALS(out.id, consumed);
-            TEST_EQUALS(out.value, consumed * 3);
+            wrong += out.id != consumed || out.value != consumed * 3;
             ++consumed;
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(produced, 50);
     TEST_EQUALS(consumed, 50);

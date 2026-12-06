@@ -95,6 +95,24 @@ int32 compiler_find_first_bit_l2r(uint32 mask) NO_EXCEPT
 
 #define compiler_div_pow2(a, b) a >> __builtin_ctz(b)
 
+/**
+ * Full 64 x 64 -> 128 bit multiplication (same as compiler/msvc/CompilerUtils.h)
+ *
+ * @param uint64  a    Factor
+ * @param uint64  b    Factor
+ * @param uint64* high Output: upper 64 bits of the product
+ *
+ * @return uint64 Lower 64 bits of the product
+ */
+FORCE_INLINE
+uint64 compiler_mul_128(uint64 a, uint64 b, uint64* const high) NO_EXCEPT
+{
+    const unsigned __int128 product = (unsigned __int128) a * b;
+    *high = (uint64) (product >> 64);
+
+    return (uint64) product;
+}
+
 /*
 #include <cpuid.h>
 inline

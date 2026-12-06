@@ -5,12 +5,13 @@
 #include "../../hash/Hkdf.h"
 #include "../../encryption/ChaCha20Poly1305.h"
 #include "../../encryption/X25519.h"
+#include "../../encryption/Ed25519.h"
 
 /**
  * Encryption tests
  *
  * ChaCha20, Poly1305 and the AEAD are verified against RFC 8439, X25519 against
- * RFC 7748 and HKDF against RFC 5869. The additional AEAD length cases (block
+ * RFC 7748, Ed25519 against RFC 8032 and HKDF against RFC 5869. The additional AEAD length cases (block
  * boundaries of ChaCha20 and Poly1305) were generated with a reference
  * implementation (python cryptography / OpenSSL).
  */
@@ -133,13 +134,16 @@ static void test_encryption_aead_rfc() {
     TEST_TRUE(aead_chacha20_poly1305_open(key, nonce, aad, sizeof(aad), cipher, length, tag, plain));
 }
 
+// Test case of test_encryption_aead_lengths()
+struct EncryptionAeadLengthCase {
+    int32 length;
+    int32 aad_length;
+    const char* tag;
+    const char* cipher_sha256;
+};
+
 static void test_encryption_aead_lengths() {
-    struct {
-        int32 length;
-        int32 aad_length;
-        const char* tag;
-        const char* cipher_sha256;
-    } cases[] = {
+    const EncryptionAeadLengthCase cases[] = {
         {0, 0, "a0784d7a4716f3feb4f64e7f4b39bf04", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
         {1, 0, "aeb2d772ded361e89a5fd667aeadecd2", "35af2d15ebde4d67b29569ec19749e813c76f02286afc5a2a9871c2bfbdaab32"},
         {15, 3, "42da23a71f6cee5dbec129e5741418d5", "4239432e8a5ddae245f364ee3485b00eb130ac444e4eb38b0241d630cc8576b4"},
@@ -160,6 +164,7 @@ static void test_encryption_aead_lengths() {
     byte nonce[12];
     encryption_hex_decode("070000004041424344454647", nonce);
 
+    int32 wrong = 0;
     for (int32 c = 0; c < (int32) ARRAY_COUNT(cases); ++c) {
         byte plain[1360];
         byte aad[24];
@@ -178,18 +183,20 @@ static void test_encryption_aead_lengths() {
 
         byte expected_tag[16];
         encryption_hex_decode(cases[c].tag, expected_tag);
-        TEST_MEMORY_EQUALS(tag, expected_tag, 16);
+        wrong += memcmp(tag, expected_tag, 16) != 0;
 
         byte digest[32];
         byte expected_digest[32];
         sha256_hash(cipher, cases[c].length, digest);
         encryption_hex_decode(cases[c].cipher_sha256, expected_digest);
-        TEST_MEMORY_EQUALS(digest, expected_digest, 32);
+        wrong += memcmp(digest, expected_digest, 32) != 0;
 
         byte decrypted[1360];
-        TEST_TRUE(aead_chacha20_poly1305_open(key, nonce, aad, cases[c].aad_length, cipher, cases[c].length, tag, decrypted));
-        TEST_MEMORY_EQUALS(decrypted, plain, cases[c].length);
+        wrong += !aead_chacha20_poly1305_open(key, nonce, aad, cases[c].aad_length, cipher, cases[c].length, tag, decrypted);
+        wrong += memcmp(decrypted, plain, cases[c].length) != 0;
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_encryption_x25519() {
@@ -251,6 +258,123 @@ static void test_encryption_x25519_iterated() {
     TEST_MEMORY_EQUALS(result, expected, 32);
 }
 
+struct EncryptionEd25519Vector {
+    const char* seed;
+    const char* public_key;
+    const char* message;
+    const char* signature;
+};
+
+static void test_encryption_ed25519() {
+    // RFC 8032 7.1 test 1-3, the 200 byte message was generated with the RFC 8032 reference code
+    static const EncryptionEd25519Vector vectors[] = {
+        {
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+            "",
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        },
+        {
+            "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+            "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+            "72",
+            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+        },
+        {
+            "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+            "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+            "af82",
+            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+        },
+        {
+            "b256e90eb5d069156fa6a6d9120293633430e3b8a8c77a5344395e943034dc23",
+            "e5cfd849907101ceddd43dd403ea3182f8904824d202de68e4e0cc7ceca5638a",
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7",
+            "79c923eaa544ea1a9ebedde03dcae131a48613335f8e8cc949068f4b0871df2db1f0ccccc82fa1893e68878cace47528ef587379f3357f9c262e876bf2a98709",
+        },
+    };
+
+    int32 wrong = 0;
+    for (int32 v = 0; v < ARRAY_COUNT(vectors); ++v) {
+        byte seed[ED25519_SEED_SIZE];
+        byte expected_public[ED25519_PUBLIC_KEY_SIZE];
+        byte expected_signature[ED25519_SIGNATURE_SIZE];
+        byte message[256];
+
+        encryption_hex_decode(vectors[v].seed, seed);
+        encryption_hex_decode(vectors[v].public_key, expected_public);
+        encryption_hex_decode(vectors[v].signature, expected_signature);
+        const int32 length = encryption_hex_decode(vectors[v].message, message);
+
+        byte public_key[ED25519_PUBLIC_KEY_SIZE];
+        ed25519_public_key(public_key, seed);
+        wrong += memcmp(public_key, expected_public, ED25519_PUBLIC_KEY_SIZE) != 0;
+
+        byte signature[ED25519_SIGNATURE_SIZE];
+        ed25519_sign(signature, message, (size_t) length, seed, public_key);
+        wrong += memcmp(signature, expected_signature, ED25519_SIGNATURE_SIZE) != 0;
+
+        wrong += !ed25519_verify(signature, message, (size_t) length, public_key);
+    }
+
+    TEST_EQUALS(wrong, 0);
+}
+
+static void test_encryption_ed25519_forgery() {
+    byte seed[ED25519_SEED_SIZE];
+    encryption_hex_decode("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", seed);
+
+    byte public_key[ED25519_PUBLIC_KEY_SIZE];
+    ed25519_public_key(public_key, seed);
+
+    byte message[40];
+    for (int32 i = 0; i < 40; ++i) {
+        message[i] = (byte) i;
+    }
+
+    byte signature[ED25519_SIGNATURE_SIZE];
+    ed25519_sign(signature, message, sizeof(message), seed, public_key);
+    TEST_TRUE(ed25519_verify(signature, message, sizeof(message), public_key));
+
+    // Every changed bit of the message, R or S breaks the signature
+    message[17] ^= 0x01;
+    TEST_FALSE(ed25519_verify(signature, message, sizeof(message), public_key));
+    message[17] ^= 0x01;
+
+    signature[3] ^= 0x80;
+    TEST_FALSE(ed25519_verify(signature, message, sizeof(message), public_key));
+    signature[3] ^= 0x80;
+
+    signature[40] ^= 0x02;
+    TEST_FALSE(ed25519_verify(signature, message, sizeof(message), public_key));
+    signature[40] ^= 0x02;
+
+    // Another key
+    byte other_seed[ED25519_SEED_SIZE] = {1};
+    byte other_public[ED25519_PUBLIC_KEY_SIZE];
+    ed25519_public_key(other_public, other_seed);
+    TEST_FALSE(ed25519_verify(signature, message, sizeof(message), other_public));
+
+    // S + L is the same point but not canonical (signature malleability)
+    byte malleable[ED25519_SIGNATURE_SIZE];
+    memcpy(malleable, signature, sizeof(malleable));
+
+    int32 carry = 0;
+    for (int32 i = 0; i < 32; ++i) {
+        const int32 sum = malleable[32 + i] + (int32) ED25519_L[i] + carry;
+        malleable[32 + i] = (byte) sum;
+        carry = sum >> 8;
+    }
+
+    TEST_FALSE(ed25519_verify(malleable, message, sizeof(message), public_key));
+
+    // A public key that isn't a point on the curve (y = 2 has no x)
+    byte invalid_public[ED25519_PUBLIC_KEY_SIZE] = {2};
+    TEST_FALSE(ed25519_verify(signature, message, sizeof(message), invalid_public));
+
+    TEST_TRUE(ed25519_verify(signature, message, sizeof(message), public_key));
+}
+
 static void test_encryption_hkdf() {
     // RFC 5869 A.1
     byte ikm[22];
@@ -295,6 +419,8 @@ int main() {
     TEST_RUN(test_encryption_aead_lengths);
     TEST_RUN(test_encryption_x25519);
     TEST_RUN(test_encryption_x25519_iterated);
+    TEST_RUN(test_encryption_ed25519);
+    TEST_RUN(test_encryption_ed25519_forgery);
     TEST_RUN(test_encryption_hkdf);
 
     TEST_FINALIZE();

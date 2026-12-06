@@ -20,6 +20,9 @@ struct DebugContainer {
     PerformanceProfiler** perf_current_scope;
     int32 perf_profile_history_count;
     PerformanceProfileThread* perf_profile_history;
+
+    // _time_ticks_per_us of the app (utils/TimeUtils.h)
+    f64 ticks_per_us;
 };
 
 #endif

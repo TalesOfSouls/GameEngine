@@ -1019,9 +1019,10 @@ void file_close_handle(FileHandle fp) NO_EXCEPT
 inline
 FileHandle file_append_handle(const char* path) NO_EXCEPT
 {
+    // Other processes may read the file while it is written (e.g. watching a log)
     FileHandle fp = CreateFileWrapper(path,
         FILE_APPEND_DATA,
-        0,
+        FILE_SHARE_READ,
         NULL,
         OPEN_ALWAYS,
         FILE_ATTRIBUTE_NORMAL,

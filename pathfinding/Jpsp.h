@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 #include "../stdlib/Stdlib.h"
+#include "../system/Console.h"
 
 struct JPSNode {
     int32 x, y;
@@ -126,7 +127,7 @@ bool jpsp_plus_search(int startX, int startY, int goalX, int goalY) {
         Node current = pop(&openSet);
 
         if (current.x == goalX && current.y == goalY) {
-            printf("Path found to goal (%d, %d)\n", goalX, goalY);
+            printf_fast("Path found to goal (%d, %d)\n", goalX, goalY);
             return true;
         }
 

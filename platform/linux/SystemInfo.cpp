@@ -11,6 +11,7 @@
 #include "../../system/SystemInfo.h"
 #include "../../architecture/CpuInfo.cpp"
 #include "../../system/FileUtils.cpp"
+#include "DisplayServer.cpp"
 
 #include <locale.h>
 #include <sys/resource.h>
@@ -314,58 +315,166 @@ uint32 gpu_info_get(GpuInfo* info) {
     return count;
 }
 
-uint32 display_info_get(DisplayInfo* info) {
-    FILE* fp = popen("xrandr --current 2>/dev/null", "r");
-    if (fp == NULL) {
+/**
+ * Monitors of the desktop (X11: RandR, Wayland: wl_output)
+ *
+ * @param DisplayInfo*  info    Monitors (output)
+ * @param int32         limit   Max. monitors
+ *
+ * @return int32 Number of monitors
+ */
+inline
+int32 display_info_get(DisplayInfo* const info, int32 limit = 4) NO_EXCEPT
+{
+    if (!display_server_connect()) {
         return 0;
     }
 
-    char line[256];
-    uint32 count = 0;
+    display_server_outputs_update();
 
-    while (fgets(line, sizeof(line), fp)) {
-        if (str_find(line, "connected")) {
-            // Example: "HDMI-1 connected 1920x1080+0+0 60.00*+"
-            char name[64];
-            uint32 width, height, hz;
-            if (sscanf(line, "%s connected %dx%d+%*d+%*d %d", name, &width, &height, &hz) == 4) {
-                str_copy(info[count].name, name);
-                info[count].width = width;
-                info[count].height = height;
-                info[count].hz = hz;
-                info[count].is_primary = str_find(line, "primary") != NULL;
-                ++count;
-            }
-        }
+    int32 count = 0;
+    const DisplayServerOutput* output;
+    while (count < limit && (output = display_server_output_get(count)) != NULL) {
+        display_server_name_copy(info[count].name, (int32) sizeof(info[count].name), output->name);
+        info[count].width = output->width;
+        info[count].height = output->height;
+        info[count].hz = output->hz;
+        info[count].is_primary = output->primary;
+        ++count;
     }
 
-    pclose(fp);
+    display_server_disconnect();
 
     return count;
 }
 
-// @todo Implement the monitor functions for linux (xrandr), used by the display modes of the main window
-inline
-bool display_monitor_get(int32, DisplayMonitor* const) NO_EXCEPT
+static inline
+void display_monitor_from_output(DisplayMonitor* const __restrict monitor, const DisplayServerOutput* const __restrict output) NO_EXCEPT
 {
-    return false;
+    display_server_name_copy(monitor->name, (int32) sizeof(monitor->name), output->name);
+    monitor->x = output->x;
+    monitor->y = output->y;
+    monitor->width = output->width;
+    monitor->height = output->height;
 }
 
+/**
+ * Name + desktop rectangle of a monitor
+ *
+ * @param int32             index   Index of the monitor (same order as display_info_get), -1 = primary monitor
+ * @param DisplayMonitor*   monitor Monitor (output)
+ *
+ * @return bool false if the monitor doesn't exist
+ */
 inline
-bool display_monitor_by_name(const char* const __restrict, DisplayMonitor* const __restrict) NO_EXCEPT
+bool display_monitor_get(int32 index, DisplayMonitor* const monitor) NO_EXCEPT
 {
-    return false;
+    if (!display_server_connect()) {
+        return false;
+    }
+
+    display_server_outputs_update();
+
+    const DisplayServerOutput* const output = display_server_output_get(index);
+    if (output) {
+        display_monitor_from_output(monitor, output);
+    }
+
+    display_server_disconnect();
+
+    return output != NULL;
 }
 
+/**
+ * Current desktop rectangle of a monitor by its name (e.g. after its resolution was changed)
+ *
+ * @param const char*       name    Monitor name (name)
+ * @param DisplayMonitor*   monitor Monitor (output)
+ *
+ * @return bool false if the monitor doesn't exist
+ */
 inline
-bool display_resolution_set(const char* const, int32, int32) NO_EXCEPT
+bool display_monitor_by_name(const char* const __restrict name, DisplayMonitor* const __restrict monitor) NO_EXCEPT
 {
-    return false;
+    if (!display_server_connect()) {
+        return false;
+    }
+
+    display_server_outputs_update();
+
+    const DisplayServerOutput* const output = display_server_output_by_name(name);
+    if (output) {
+        display_monitor_from_output(monitor, output);
+    }
+
+    display_server_disconnect();
+
+    return output != NULL;
 }
 
+/**
+ * Changes the resolution of a monitor until display_resolution_restore (fullscreen mode)
+ *
+ * Only X11 (RandR), Wayland doesn't allow mode changes by clients -> false (the display mode uses windowed fullscreen)
+ * WARNING: On X11 the resolution survives the application (unlike windows), it is restored on disconnect
+ *
+ * @param const char*   name    Monitor name (name)
+ * @param int32         width   Width in pixels
+ * @param int32         height  Height in pixels
+ *
+ * @return bool false if the monitor doesn't support the resolution
+ */
 inline
-void display_resolution_restore(const char* const) NO_EXCEPT
+bool display_resolution_set(const char* const name, int32 width, int32 height) NO_EXCEPT
 {
+    if (!display_server_connect()) {
+        return false;
+    }
+
+    const bool success = _display_server.type == DISPLAY_SERVER_TYPE_X11
+        && display_server_x11_resolution_set(name, width, height);
+
+    display_server_disconnect();
+
+    return success;
+}
+
+/**
+ * Restores the desktop resolution of a monitor
+ *
+ * @param const char* name Monitor name (name)
+ *
+ * @return void
+ */
+inline
+void display_resolution_restore(const char* const name) NO_EXCEPT
+{
+    if (!display_server_connect()) {
+        return;
+    }
+
+    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+        display_server_x11_resolution_restore(name);
+    }
+
+    display_server_disconnect();
+}
+
+/**
+ * Checks if the primary monitor supports a higher refresh rate than the current one at the current resolution
+ */
+inline
+bool monitor_supports_higher_hz() NO_EXCEPT
+{
+    if (!display_server_connect()) {
+        return false;
+    }
+
+    const bool higher = display_server_higher_hz_available();
+
+    display_server_disconnect();
+
+    return higher;
 }
 
 static inline char hardware_id_lower(char value) NO_EXCEPT

@@ -272,4 +272,100 @@ Utf8String utf8_string_view(Utf8StringInline* const str) NO_EXCEPT
     return Utf8String{ str->length, str->max_length, utf8_string_inline_str(str) };
 }
 
+/////////////////////////////////////////////////////////////
+// SimpleStringBuffer versions of the c string functions (same names as in StringUtils.h)
+/////////////////////////////////////////////////////////////
+
+/**
+ * Copies a text into a string buffer
+ *
+ * At most N - 1 characters are copied, the buffer stays \0 terminated (.str can still be used as c string)
+ *
+ * @param SimpleStringBuffer* dest   String buffer
+ * @param const C*            src    Text (doesn't need a \0)
+ * @param int32               length Length of the text
+ *
+ * @return int32 Amount of copied characters (< length = the text was truncated)
+ */
+template <typename C, size_t N>
+inline
+int32 str_copy(SimpleStringBuffer<C, N>* const __restrict dest, const C* const __restrict src, int32 length) NO_EXCEPT
+{
+    static_assert(N > 0, "The buffer needs space for the \0");
+    ASSERT_TRUE(length >= 0);
+
+    length = oms_min(length, (int32) N - 1);
+    memcpy(dest->str, src, (size_t) length * sizeof(C));
+    dest->str[length] = (C) 0;
+    dest->length = length;
+
+    return length;
+}
+
+// String literal, the length is known at compile time
+template <typename C, size_t N>
+FORCE_INLINE
+int32 str_copy(SimpleStringBuffer<C, N>* const __restrict dest, SimpleString<const C> src) NO_EXCEPT
+{
+    return str_copy(dest, src.str, src.length);
+}
+
+// Runtime string with \0 (only if the length isn't known)
+template <size_t N>
+FORCE_INLINE
+int32 str_copy(SimpleStringBuffer<char, N>* const __restrict dest, const char* const __restrict src) NO_EXCEPT
+{
+    return str_copy(dest, src, (int32) str_length(src));
+}
+
+/**
+ * Compares a string buffer with a text
+ *
+ * Same result as strcmp(): < 0, 0 or > 0 (character wise, a prefix is smaller than the longer string)
+ *
+ * @param const SimpleStringBuffer* str1   String buffer
+ * @param const C*                  str2   Text (doesn't need a \0)
+ * @param int32                     length Length of the text
+ *
+ * @return int32
+ */
+template <typename C, size_t N>
+inline
+int32 str_compare(const SimpleStringBuffer<C, N>* const __restrict str1, const C* const __restrict str2, int32 length) NO_EXCEPT
+{
+    const int32 common = oms_min(str1->length, length);
+
+    IF_CONSTEXPR(sizeof(C) == 1) {
+        // memcmp compares unsigned bytes like strcmp
+        const int32 result = memcmp(str1->str, str2, (size_t) common);
+        if (result != 0) {
+            return result;
+        }
+    } else {
+        for (int32 i = 0; i < common; ++i) {
+            if (str1->str[i] != str2[i]) {
+                return str1->str[i] < str2[i] ? -1 : 1;
+            }
+        }
+    }
+
+    return (str1->length > length) - (str1->length < length);
+}
+
+// String literal, the length is known at compile time
+template <typename C, size_t N>
+FORCE_INLINE
+int32 str_compare(const SimpleStringBuffer<C, N>* const __restrict str1, SimpleString<const C> str2) NO_EXCEPT
+{
+    return str_compare(str1, str2.str, str2.length);
+}
+
+// Runtime string with \0 (only if the length isn't known)
+template <size_t N>
+FORCE_INLINE
+int32 str_compare(const SimpleStringBuffer<char, N>* const __restrict str1, const char* const __restrict str2) NO_EXCEPT
+{
+    return str_compare(str1, str2, (int32) str_length(str2));
+}
+
 #endif

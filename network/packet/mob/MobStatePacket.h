@@ -13,7 +13,7 @@
 /**
  * Mob state (position, rotation, state flags), the most frequent game message
  *
- * The struct is the unpacked form used by the game, net_packet_serialize() packs/unpacks it
+ * The struct is the unpacked form used by the game, net_packet_write()/net_packet_read() pack/unpack it
  * (utils/BitUtils.h). Sent in a NetBatch (NetBatch.h) on the unreliable channel:
  * the next snapshot replaces a lost one.
  *
@@ -49,21 +49,30 @@ struct MobStateSnapshot {
     uint32 state_flag;
 };
 
-template <typename Stream>
 inline
-bool net_packet_serialize(Stream* stream, MobStateSnapshot* msg) NO_EXCEPT
+bool net_packet_write(BitWriter* const __restrict writer, const MobStateSnapshot* const __restrict msg) NO_EXCEPT
 {
-    if (!serialize_uint(stream, &msg->mob_id, 32)
-        || !serialize_uint(stream, &msg->mob_type, 8)
-        || !serialize_uint(stream, &msg->chunk, 32)
-        || !serialize_v3_range(stream, &msg->position, 0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS)
-        || !serialize_quaternion(stream, &msg->rotation, MOB_ROTATION_BITS)
-        || !serialize_uint(stream, &msg->state_flag, 32)
-    ) {
-        return false;
-    }
+    bit_write_uint(writer, msg->mob_id, 32);
+    bit_write_uint(writer, msg->mob_type, 8);
+    bit_write_uint(writer, msg->chunk, 32);
+    bit_write_v3_range(writer, &msg->position, 0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS);
+    bit_write_quaternion(writer, &msg->rotation, MOB_ROTATION_BITS);
+    bit_write_uint(writer, msg->state_flag, 32);
 
-    return true;
+    return !writer->overflow;
+}
+
+inline
+bool net_packet_read(BitReader* const __restrict reader, MobStateSnapshot* const __restrict msg) NO_EXCEPT
+{
+    msg->mob_id = bit_read(reader, 32);
+    msg->mob_type = (uint8) bit_read(reader, 8);
+    msg->chunk = bit_read(reader, 32);
+    bit_read_v3_range(reader, &msg->position, 0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS);
+    bit_read_quaternion(reader, &msg->rotation, MOB_ROTATION_BITS);
+    msg->state_flag = bit_read(reader, 32);
+
+    return !reader->overflow;
 }
 
 enum MobStateChanged : uint8 {
@@ -87,33 +96,54 @@ struct MobStateDelta {
     uint32 state_flag;
 };
 
-template <typename Stream>
 inline
-bool net_packet_serialize(Stream* stream, MobStateDelta* msg) NO_EXCEPT
+bool net_packet_write(BitWriter* const __restrict writer, const MobStateDelta* const __restrict msg) NO_EXCEPT
 {
-    if (!serialize_uint(stream, &msg->mob_id, 32)
-        || !serialize_uint(stream, &msg->changed, MOB_STATE_CHANGED_BITS)
-    ) {
-        return false;
+    bit_write_uint(writer, msg->mob_id, 32);
+    bit_write_uint(writer, msg->changed, MOB_STATE_CHANGED_BITS);
+
+    if (msg->changed & MOB_STATE_CHANGED_CHUNK) {
+        bit_write_uint(writer, msg->chunk, 32);
     }
 
-    if ((msg->changed & MOB_STATE_CHANGED_CHUNK) && !serialize_uint(stream, &msg->chunk, 32)) {
-        return false;
+    if (msg->changed & MOB_STATE_CHANGED_POSITION) {
+        bit_write_v3_range(writer, &msg->position, 0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS);
     }
 
-    if ((msg->changed & MOB_STATE_CHANGED_POSITION) && !serialize_v3_range(stream, &msg->position, 0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS)) {
-        return false;
+    if (msg->changed & MOB_STATE_CHANGED_ROTATION) {
+        bit_write_quaternion(writer, &msg->rotation, MOB_ROTATION_BITS);
     }
 
-    if ((msg->changed & MOB_STATE_CHANGED_ROTATION) && !serialize_quaternion(stream, &msg->rotation, MOB_ROTATION_BITS)) {
-        return false;
+    if (msg->changed & MOB_STATE_CHANGED_STATE) {
+        bit_write_uint(writer, msg->state_flag, 32);
     }
 
-    if ((msg->changed & MOB_STATE_CHANGED_STATE) && !serialize_uint(stream, &msg->state_flag, 32)) {
-        return false;
+    return !writer->overflow;
+}
+
+inline
+bool net_packet_read(BitReader* const __restrict reader, MobStateDelta* const __restrict msg) NO_EXCEPT
+{
+    msg->mob_id = bit_read(reader, 32);
+    msg->changed = (uint8) bit_read(reader, MOB_STATE_CHANGED_BITS);
+
+    if (msg->changed & MOB_STATE_CHANGED_CHUNK) {
+        msg->chunk = bit_read(reader, 32);
     }
 
-    return true;
+    if (msg->changed & MOB_STATE_CHANGED_POSITION) {
+        bit_read_v3_range(reader, &msg->position, 0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS);
+    }
+
+    if (msg->changed & MOB_STATE_CHANGED_ROTATION) {
+        bit_read_quaternion(reader, &msg->rotation, MOB_ROTATION_BITS);
+    }
+
+    if (msg->changed & MOB_STATE_CHANGED_STATE) {
+        msg->state_flag = bit_read(reader, 32);
+    }
+
+    return !reader->overflow;
 }
 
 /**

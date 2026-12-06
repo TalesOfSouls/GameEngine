@@ -261,9 +261,12 @@ static void test_thrd_chunk_completeness() {
     chunk_reserve(&mem, 3);
 
     // Nothing is complete right after reserving
+    int32 wrong = 0;
     for (int32 i = 0; i < 3; ++i) {
-        TEST_FALSE(chunk_is_complete(&mem, (uint32) i));
+        wrong += chunk_is_complete(&mem, (uint32) i);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     chunk_mark_complete(&mem, (uint32) 0);
     chunk_mark_complete(&mem, chunk_element_get(&mem, 2));

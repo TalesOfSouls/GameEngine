@@ -867,7 +867,8 @@ const char* settings_load_value(
         } break;
         case DATA_TYPE_CHAR_STR: {
             if (match[match_index].count > 1) {
-                str_copy_to_eol(pos, (char *) member, match[match_index].count);
+                // count = size of the char array, the null terminator needs one char
+                str_copy_to_eol(pos, (char *) member, match[match_index].count - 1);
             } else {
                 str_copy_to_eol(pos, (char *) member);
             }

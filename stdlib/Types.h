@@ -15,6 +15,9 @@
 
 #include <stddef.h>
 
+// CONSTEXPR etc. (the file is also included without Stdlib.h, e.g. by the test framework)
+#include "Defines.h"
+
 #ifdef __aarch64__
     #ifdef _MSC_VER
         // MSVC has no arm_acle.h/arm_sve.h: the ACLE intrinsics (__crc32*, __yield, __dmb, ...) are part of intrin.h

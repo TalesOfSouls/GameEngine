@@ -83,7 +83,7 @@ void display_exclusive_end(Window* const window) NO_EXCEPT
 /**
  * Applies a display mode to a window
  *
- * Must be called on the thread of the window (the window messages of SetWindowPos are sent synchronously)
+ * Must be called on the thread of the window (windows: the window messages of SetWindowPos are sent synchronously)
  *
  * @param Window*       window          Window (the fullscreen state is stored in Window::display)
  * @param DisplayMode   mode            Display mode
@@ -101,9 +101,7 @@ void display_apply(
     int32 width, int32 height
 ) NO_EXCEPT
 {
-    if (!window->platform_window || !((WindowPlatform *) window->platform_window)->hwnd) {
-        return;
-    }
+    ASSERT_TRUE(window_is_created(window));
 
     DisplayMonitor monitor;
     if (!display_monitor_get(monitor_index, &monitor)
@@ -160,7 +158,8 @@ void display_apply(
         } break;
     }
 
-    // SetWindowPos sends WM_SIZE (SIZE_RESTORED) synchronously, which would be interpreted as a fullscreen toggle
+    // Windows: SetWindowPos sends WM_SIZE (SIZE_RESTORED) synchronously, which would be interpreted as a fullscreen toggle
+    // Linux: changes we requested are not reported as state events (only size/pos events)
     window->state_changes &= ~WINDOW_STATE_CHANGE_FULLSCREEN;
     window->state_changes |= WINDOW_STATE_CHANGE_SIZE | WINDOW_STATE_CHANGE_POS;
 

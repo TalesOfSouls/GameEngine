@@ -285,7 +285,10 @@ void change_viewport(f32 width, f32 height, int32 offset_x = 0, int32 offset_y =
 FORCE_INLINE
 void vsync_set(int32 on) NO_EXCEPT
 {
-    wglSwapIntervalEXT((int32) on);
+    // WGL_EXT_swap_control is optional
+    if (wglSwapIntervalEXT) {
+        wglSwapIntervalEXT((int32) on);
+    }
 }
 
 FORCE_INLINE
@@ -459,156 +462,6 @@ FORCE_INLINE
 void gpuapi_texture_delete(Texture* const texture) NO_EXCEPT
 {
     glDeleteTextures(1, &texture->opengl_texture.texture_id);
-}
-
-inline
-void draw_triangles_3d(VertexRef* const vertices, GLuint buffer, int32 count) NO_EXCEPT
-{
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-
-    // position attribute
-    glVertexAttribPointer(vertices->data_id, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) 0);
-    glEnableVertexAttribArray(vertices->data_id);
-
-    // normal attribute
-    glVertexAttribPointer(vertices->normal_id, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) (sizeof(f32) * 3));
-    glEnableVertexAttribArray(vertices->normal_id);
-
-    // texture coord attribute
-    // vs glVertexAttribPointer
-    glVertexAttribIPointer(vertices->tex_coord_id, 2, GL_UNSIGNED_INT, sizeof(Vertex3D), (void *) (sizeof(f32) * 6));
-    glEnableVertexAttribArray(vertices->tex_coord_id);
-
-    // color attribute
-    glVertexAttribPointer(vertices->color_id, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) (sizeof(f32) * 8));
-    glEnableVertexAttribArray(vertices->color_id);
-
-    glDrawArrays(GL_TRIANGLES, 0, count);
-    STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_GPU_DRAW_CALLS);
-
-    glDisableVertexAttribArray(vertices->data_id);
-    glDisableVertexAttribArray(vertices->normal_id);
-    glDisableVertexAttribArray(vertices->tex_coord_id);
-    glDisableVertexAttribArray(vertices->color_id);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-inline
-void draw_triangles_3d_textureless(VertexRef* const vertices, GLuint buffer, int32 count) NO_EXCEPT
-{
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-
-    // position attribute
-    glVertexAttribPointer(vertices->data_id, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) 0);
-    glEnableVertexAttribArray(vertices->data_id);
-
-    // normal attribute
-    glVertexAttribPointer(vertices->normal_id, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) (sizeof(f32) * 3));
-    glEnableVertexAttribArray(vertices->normal_id);
-
-    glDrawArrays(GL_TRIANGLES, 0, count);
-    STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_GPU_DRAW_CALLS);
-
-    glDisableVertexAttribArray(vertices->data_id);
-    glDisableVertexAttribArray(vertices->normal_id);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-inline
-void draw_triangles_3d_colorless(VertexRef* const vertices, GLuint buffer, int32 count) NO_EXCEPT
-{
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-
-    // position attribute
-    glVertexAttribPointer(vertices->data_id, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) 0);
-    glEnableVertexAttribArray(vertices->data_id);
-
-    // normal attribute
-    glVertexAttribPointer(vertices->normal_id, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void *) (sizeof(f32) * 3));
-    glEnableVertexAttribArray(vertices->normal_id);
-
-    // texture coord attribute
-    glVertexAttribIPointer(vertices->tex_coord_id, 2, GL_UNSIGNED_INT, sizeof(Vertex3D), (void *) (sizeof(f32) * 6));
-    glEnableVertexAttribArray(vertices->tex_coord_id);
-
-    glDrawArrays(GL_TRIANGLES, 0, count);
-    STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_GPU_DRAW_CALLS);
-
-    glDisableVertexAttribArray(vertices->data_id);
-    glDisableVertexAttribArray(vertices->normal_id);
-    glDisableVertexAttribArray(vertices->tex_coord_id);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-inline
-void draw_triangles_2d(VertexRef* const vertices, GLuint buffer, int32 count) NO_EXCEPT
-{
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-
-    // position attribute
-    glVertexAttribPointer(vertices->position_id, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex2D), (void *) 0);
-    glEnableVertexAttribArray(vertices->position_id);
-
-    // texture coord attribute
-    // vs glVertexAttribPointer
-    glVertexAttribIPointer(vertices->tex_coord_id, 2, GL_UNSIGNED_INT, sizeof(Vertex2D), (void *) (sizeof(f32) * 2));
-    glEnableVertexAttribArray(vertices->tex_coord_id);
-
-    glDrawArrays(GL_TRIANGLES, 0, count);
-    STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_GPU_DRAW_CALLS);
-
-    glDisableVertexAttribArray(vertices->position_id);
-    glDisableVertexAttribArray(vertices->tex_coord_id);
-    glDisableVertexAttribArray(vertices->color_id);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-inline
-void draw_triangles_2d_textureless(VertexRef* const vertices, GLuint buffer, int32 count) NO_EXCEPT
-{
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-
-    // position attribute
-    glVertexAttribPointer(vertices->data_id, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex2D), (void *) 0);
-    glEnableVertexAttribArray(vertices->data_id);
-
-    // color attribute
-    glVertexAttribPointer(vertices->color_id, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex2D), (void *) (sizeof(f32) * 4));
-    glEnableVertexAttribArray(vertices->color_id);
-
-    glDrawArrays(GL_TRIANGLES, 0, count);
-    STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_GPU_DRAW_CALLS);
-
-    glDisableVertexAttribArray(vertices->data_id);
-    glDisableVertexAttribArray(vertices->color_id);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-inline
-void draw_triangles_2d_colorless(VertexRef* const vertices, GLuint buffer, int32 count) NO_EXCEPT
-{
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-
-    // position attribute
-    glVertexAttribPointer(vertices->data_id, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex2D), (void *) 0);
-    glEnableVertexAttribArray(vertices->data_id);
-
-    // texture coord attribute
-    glVertexAttribIPointer(vertices->tex_coord_id, 2, GL_UNSIGNED_INT, sizeof(Vertex2D), (void *) (sizeof(f32) * 2));
-    glEnableVertexAttribArray(vertices->tex_coord_id);
-
-    glDrawArrays(GL_TRIANGLES, 0, count);
-    STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_GPU_DRAW_CALLS);
-
-    glDisableVertexAttribArray(vertices->data_id);
-    glDisableVertexAttribArray(vertices->tex_coord_id);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 CONSTEXPR FORCE_INLINE

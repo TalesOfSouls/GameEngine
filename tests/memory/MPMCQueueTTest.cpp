@@ -29,9 +29,12 @@ static void test_mpmc_queue_alloc() {
     TEST_EQUALS(queue.tail.load(memory_order_relaxed), 0);
 
     // Every slot starts empty: sequence[i] == i
+    int32 wrong = 0;
     for (int32 i = 0; i < 8; ++i) {
-        TEST_EQUALS(queue.sequence[i].load(memory_order_relaxed), i);
+        wrong += queue.sequence[i].load(memory_order_relaxed) != (uint64) i;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
     TEST_FALSE(queue_is_full(&queue));
@@ -114,11 +117,13 @@ static void test_mpmc_queue_full() {
     queue_alloc(&queue, 4, 4);
 
     // The whole ring is usable, no slot is sacrificed
+    int32 wrong = 0;
     for (int32 i = 0; i < 4; ++i) {
         const MPMCQueueElement element = {i, i * 10};
-        TEST_TRUE(queue_enqueue(&queue, element));
+        wrong += !queue_enqueue(&queue, element);
     }
 
+    TEST_EQUALS(wrong, 0);
     TEST_TRUE(queue_is_full(&queue));
     TEST_FALSE(queue_is_empty(&queue));
 
@@ -142,15 +147,17 @@ static void test_mpmc_queue_wrap() {
     MPMCQueueT<MPMCQueueElement> queue = {};
     queue_alloc(&queue, 4, 4);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < 10; ++i) {
         const MPMCQueueElement element = {i, i * 10};
-        TEST_TRUE(queue_enqueue(&queue, element));
+        wrong += !queue_enqueue(&queue, element);
 
         MPMCQueueElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, &out));
-        TEST_EQUALS(out.id, i);
-        TEST_EQUALS(out.value, i * 10);
+        wrong += !queue_dequeue(&queue, &out);
+        wrong += out.id != i || out.value != i * 10;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_TRUE(queue_is_empty(&queue));
 
@@ -214,21 +221,24 @@ static void test_mpmc_queue_reuse_slot() {
     queue_alloc(&queue, 2, 2);
 
     // Fill, drain and fill again: the same slots are reused with a higher sequence
+    int32 wrong = 0;
     for (int32 lap = 0; lap < 3; ++lap) {
         const MPMCQueueElement a = {lap * 2, lap * 20};
         const MPMCQueueElement b = {lap * 2 + 1, lap * 20 + 10};
 
-        TEST_TRUE(queue_enqueue(&queue, a));
-        TEST_TRUE(queue_enqueue(&queue, b));
-        TEST_TRUE(queue_is_full(&queue));
+        wrong += !queue_enqueue(&queue, a);
+        wrong += !queue_enqueue(&queue, b);
+        wrong += !queue_is_full(&queue);
 
         MPMCQueueElement out = {};
-        TEST_TRUE(queue_dequeue(&queue, &out));
-        TEST_EQUALS(out.id, lap * 2);
-        TEST_TRUE(queue_dequeue(&queue, &out));
-        TEST_EQUALS(out.id, lap * 2 + 1);
-        TEST_TRUE(queue_is_empty(&queue));
+        wrong += !queue_dequeue(&queue, &out);
+        wrong += out.id != lap * 2;
+        wrong += !queue_dequeue(&queue, &out);
+        wrong += out.id != lap * 2 + 1;
+        wrong += !queue_is_empty(&queue);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(queue.head.load(memory_order_relaxed), 6);
     TEST_EQUALS(queue.tail.load(memory_order_relaxed), 6);
@@ -244,21 +254,23 @@ static void test_mpmc_queue_round_trip() {
 
     int32 produced = 0;
     int32 consumed = 0;
+    int32 wrong = 0;
 
     while (consumed < 50) {
         while (produced < 50 && !queue_is_full(&queue)) {
             const MPMCQueueElement element = {produced, produced * 3};
-            TEST_TRUE(queue_enqueue(&queue, element));
+            wrong += !queue_enqueue(&queue, element);
             ++produced;
         }
 
         MPMCQueueElement out = {};
         if (queue_dequeue(&queue, &out)) {
-            TEST_EQUALS(out.id, consumed);
-            TEST_EQUALS(out.value, consumed * 3);
+            wrong += out.id != consumed || out.value != consumed * 3;
             ++consumed;
         }
     }
+
+    TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(produced, 50);
     TEST_EQUALS(consumed, 50);

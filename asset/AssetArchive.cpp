@@ -31,6 +31,13 @@
 #include "../system/FileUtils.cpp"
 #include "../gpuapi/GpuApiType.h"
 
+// Plain integer atomics (Audio::size is shared with the mixer during the chunked audio loading)
+#if _WIN32
+    #include "../platform/win32/threading/Atomic.h"
+#elif __linux__
+    #include "../platform/linux/threading/Atomic.h"
+#endif
+
 /**
  * We store the archive id in the asset id (1 byte)
  * This macro simplifies reading that archive id from the asset id
@@ -312,6 +319,7 @@ void asset_archive_load(
     file.content = memory_get(mem, file.size, sizeof(size_t));
     file_read(archive->fd, &file, 0, file.size);
     asset_archive_header_load(&archive->header, archive->data_size, file.content, steps);
+    archive->steps = steps;
 
     LOG_1(
         "[INFO] Loaded AssetArchive %s with %d assets",
@@ -338,6 +346,104 @@ struct AssetArchiveLoad {
     int32 temp_element;
     uint32 temp_count;
 };
+
+/**
+ * Decodes a whole audio asset (header + QOA) into audio->data
+ *
+ * Audio::size is always the size from the header afterwards: a damaged/truncated asset is filled with silence
+ * instead of shrinking the size -> Audio::size + AUDIO_HEADER_SIZE == Asset::data_size means "fully loaded"
+ * (same rule as the chunked loading, asset_archive_audio_load_begin())
+ *
+ * @param Audio*        audio       Audio (data must point to the reserved memory)
+ * @param const byte*   data        Asset payload (header + QOA)
+ * @param uint32        size        Payload size
+ * @param uint32        max_size    Reserved bytes for the decoded data
+ * @param int32         steps       Runtime SIMD step size
+ * @param int32         id          Asset id (log)
+ *
+ * @return void
+ */
+static
+void asset_archive_audio_decode(
+    Audio* const audio,
+    const byte* const data, uint32 size, uint32 max_size,
+    int32 steps, int32 id
+) NO_EXCEPT
+{
+    const uint32 header_size = audio_header_from_data(data, audio);
+    if (audio->size > max_size) {
+        LOG_1("[ERROR] Audio asset %d is larger than its reserved memory", {DATA_TYPE_INT32, &id});
+        ASSERT_TRUE(false);
+        audio->size = max_size;
+    }
+
+    const uint32 decoded = qoa_decode_frames(
+        data + header_size, size - header_size, audio->channels,
+        audio->data, audio->size, steps
+    );
+
+    // Never play uninitialized memory if the asset is shorter than its header claims
+    if (decoded < audio->size) {
+        LOG_1("[WARNING] Audio asset %d only decoded %n of %n B", {DATA_TYPE_INT32, &id}, {DATA_TYPE_UINT32, (void *) &decoded}, {DATA_TYPE_UINT32, &audio->size});
+        memset(audio->data + decoded, 0, audio->size - decoded);
+    }
+}
+
+/**
+ * Reserves the memory of an asset (AMS or, without AMS, temporary memory from mem)
+ * The reserved size is the uncompressed size, not the compressed one
+ *
+ * @param const AssetArchiveElement*    element Archive element of the asset
+ * @param int32                         id      Asset id
+ * @param const char*                   id_str  Asset id as hex string (AMS key)
+ * @param AssetManagementSystem*        ams     AMS (NULL = temporary memory)
+ * @param ThrdChunkMemory*              mem     Temporary memory
+ *
+ * @return Asset*
+ */
+static
+Asset* asset_archive_asset_reserve(
+    const AssetArchiveElement* const element,
+    int32 id,
+    const char* const id_str,
+    AssetManagementSystem* const ams,
+    ThrdChunkMemory* const mem
+) NO_EXCEPT
+{
+    const size_t asset_memory_requirement = element->uncompressed // This is the data that gets stored in our specialized asset struct (e.g. .pixels in Image)
+        + asset_type_size(element->type) // This is the specialized asset struct (e.g. Image, TextureAtlas, ...)
+        + asset_align_size(element->type) // This is how we need to align our asset struct
+        + asset_data_align_size(element->type); // This is how we need to align our data in the asset struct (e.g. .pixels in Image)
+
+    // The important part is to reserve the uncompressed file size, not the compressed one
+    // @bug Don't I have to mark_completed the underlying thread_chunk element? see code of function
+    Asset* asset;
+    if (ams) {
+        asset = ams_asset_reserve(
+            ams,
+            id_str,
+            (uint32) asset_memory_requirement
+        );
+        asset->official_id = id;
+    } else {
+        asset = (Asset *) memory_get(mem, sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
+        memset(asset, 0, sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
+        asset->data_size = (int32) asset_memory_requirement;
+        asset->ram_size = (int32) (sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
+        asset->self = (byte *) ALIGN_UP((uintptr_t) (asset + 1), ASSUMED_CACHE_LINE_SIZE);
+        asset->chunk_count = (uint16) chunk_element_count(
+            mem,
+            sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement
+        );
+    }
+
+    ASSERT_TRUE(asset_memory_requirement <= (size_t) asset->ram_size);
+
+    asset->data_size = element->uncompressed;
+    asset->state |= ASSET_MEMORY_STATE_IN_RAM;
+
+    return asset;
+}
 
 /**
  * Starts loading an asset: starts the overlapped read and reserves the asset memory while the read is in flight
@@ -406,40 +512,8 @@ bool asset_archive_load_begin(
     load->file.content = load->file_memory;
     file_read_async(archive->fd_async, &load->file, element->start, element->length);
 
-    const size_t asset_memory_requirement = element->uncompressed // This is the data that gets stored in our specialized asset struct (e.g. .pixels in Image)
-        + asset_type_size(element->type) // This is the specialized asset struct (e.g. Image, TextureAtlas, ...)
-        + asset_align_size(element->type) // This is how we need to align our asset struct
-        + asset_data_align_size(element->type); // This is how we need to align our data in the asset struct (e.g. .pixels in Image)
-
     // This happens while the file system loads the data
-    // The important part is to reserve the uncompressed file size, not the compressed one
-    // @bug Don't I have to mark_completed the underlying thread_chunk element? see code of function
-    Asset* asset;
-    if (ams) {
-        asset = ams_asset_reserve(
-            ams,
-            load->id_str,
-            (uint32) asset_memory_requirement
-        );
-        asset->official_id = id;
-    } else {
-        asset = (Asset *) memory_get(mem, sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
-        memset(asset, 0, sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
-        asset->data_size = (int32) asset_memory_requirement;
-        asset->ram_size = (int32) (sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
-        asset->self = (byte *) ALIGN_UP((uintptr_t) (asset + 1), ASSUMED_CACHE_LINE_SIZE);
-        asset->chunk_count = (uint16) chunk_element_count(
-            mem,
-            sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement
-        );
-    }
-
-    ASSERT_TRUE(asset_memory_requirement <= (size_t) asset->ram_size);
-
-    asset->data_size = element->uncompressed;
-    asset->state |= ASSET_MEMORY_STATE_IN_RAM;
-
-    load->asset = asset;
+    load->asset = asset_archive_asset_reserve(element, id, load->id_str, ams, mem);
 
     return true;
 }
@@ -490,8 +564,9 @@ void asset_archive_load_finish(
             Texture* texture = (Texture *) load->asset->self;
             texture->image.pixels = (byte *) ALIGN_UP((uintptr_t) (texture + 1), 64);
 
-            load->file.content += image_header_from_data(load->file.content, &texture->image);
-            qoi_decode(load->file.content, &texture->image);
+            const int32 header_size = (int32) image_header_from_data(load->file.content, &texture->image);
+            load->file.content += header_size;
+            qoi_decode(load->file.content, (int32) load->file.size - header_size, &texture->image);
 
             load->asset->vram_size = texture->image.pixel_count * image_pixel_size_from_type(texture->image.image_settings);
         } break;
@@ -499,15 +574,11 @@ void asset_archive_load_finish(
             Audio* const audio = (Audio *) load->asset->self;
             audio->data = (byte *) (audio + 1);
 
-            const uint32 header_size = audio_header_from_data(load->file.content, audio);
-            load->file.content += header_size;
-
-            const uint32 decoded = qoa_decode(load->file.content, audio, (uint32) (load->element->length - header_size));
-            // Never play uninitialized memory if the asset is shorter than its header claims
-            if (decoded < audio->size) {
-                LOG_1("[WARNING] Audio asset %d only decoded %n of %n B", {DATA_TYPE_INT32, &load->id}, {DATA_TYPE_UINT32, (void *) &decoded}, {DATA_TYPE_UINT32, &audio->size});
-                audio->size = decoded;
-            }
+            asset_archive_audio_decode(
+                audio, load->file.content, (uint32) load->file.size,
+                load->element->uncompressed - (uint32) AUDIO_HEADER_SIZE,
+                archive->steps, load->id
+            );
         } break;
         case ASSET_TYPE_OBJ: {
             Mesh* const mesh = (Mesh *) load->asset->self;
@@ -648,6 +719,449 @@ Asset* asset_archive_asset_load(
 }
 
 /**
+ * Buffer size required to load an asset into a caller provided buffer
+ * (asset_archive_asset_load() with buffer), includes the Asset struct + alignment
+ *
+ * @param const AssetArchive*   archive Archive
+ * @param int32                 id      Asset id
+ *
+ * @return size_t
+ */
+inline
+size_t asset_archive_asset_buffer_size(const AssetArchive* const archive, int32 id) NO_EXCEPT
+{
+    const AssetArchiveElement* const element = &archive->header.asset_element[ASSET_RAW_ID_FROM_ID(id)];
+
+    return alignof(Asset) + sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE
+        + element->uncompressed // This is the data that gets stored in our specialized asset struct (e.g. .pixels in Image)
+        + asset_type_size(element->type) // This is the specialized asset struct (e.g. Image, TextureAtlas, ...)
+        + asset_align_size(element->type) // This is how we need to align our asset struct
+        + asset_data_align_size(element->type); // This is how we need to align our data in the asset struct (e.g. .pixels in Image)
+}
+
+/**
+ * Loads an asset into a caller provided buffer instead of the AMS
+ *
+ * The buffer must be at least asset_archive_asset_buffer_size() bytes, the returned Asset lives inside the buffer
+ * (layout: Asset | cache line aligned Asset::self data, e.g. Texture/Font/...) and stays valid as long as the buffer does.
+ * The caller owns the buffer, nothing is registered in an AMS.
+ *
+ * Dependencies are NOT loaded, Asset::references/reference_count contain their ids
+ * so the caller can load them on its own (e.g. into other buffers).
+ *
+ * @param const AssetArchive*   archive     Archive
+ * @param int32                 id          Asset id
+ * @param byte*                 buffer      Destination buffer
+ * @param size_t                buffer_size Destination buffer size
+ * @param ThrdChunkMemory*      mem         Temporary memory for the compressed file data (released before returning)
+ *
+ * @return Asset* NULL on failure (e.g. buffer too small)
+ */
+Asset* asset_archive_asset_load(
+    const AssetArchive* const archive,
+    int32 id,
+    byte* const buffer,
+    size_t buffer_size,
+    ThrdChunkMemory* const mem
+) NO_EXCEPT
+{
+    AssetArchiveLoad load;
+    memset(&load, 0, sizeof(AssetArchiveLoad));
+    load.id = id;
+    load.temp_element = -1;
+    int_to_hex(id, load.id_str);
+
+    PROFILE_DEBUG(PROFILE_ASSET_ARCHIVE_ASSET_LOAD, load.id_str, PROFILE_FLAG_SHOULD_LOG);
+
+    const AssetArchiveElement* const element = &archive->header.asset_element[ASSET_RAW_ID_FROM_ID(id)];
+    load.element = element;
+
+    ASSERT_TRUE(element->type < ASSET_TYPE_SIZE);
+    ASSERT_TRUE(element->uncompressed > 0);
+
+    if (buffer_size < asset_archive_asset_buffer_size(archive, id)) {
+        LOG_1("[ERROR] Buffer for asset %d is too small", {DATA_TYPE_INT32, &id});
+        ASSERT_TRUE(false);
+
+        return NULL;
+    }
+
+    // We are reading into temp memory since we have to perform transformations/decompression on the data
+    // (released in asset_archive_load_finish())
+    load.temp_count = (uint32) chunk_element_count(mem, element->length + 1);
+    load.temp_element = chunk_reserve(mem, load.temp_count);
+    if (load.temp_element < 0) {
+        ASSERT_TRUE(false);
+
+        return NULL;
+    }
+
+    load.file_memory = chunk_element_get(mem, load.temp_element);
+    load.file.content = load.file_memory;
+    file_read_async(archive->fd_async, &load.file, element->start, element->length);
+
+    // This happens while the file system loads the data
+    Asset* const asset = (Asset *) ALIGN_UP((uintptr_t) buffer, alignof(Asset));
+    memset(asset, 0, sizeof(Asset));
+
+    asset->official_id = id;
+    asset->self = (byte *) ALIGN_UP((uintptr_t) (asset + 1), ASSUMED_CACHE_LINE_SIZE);
+    asset->ram_size = (int32) (buffer_size - (size_t) (asset->self - buffer));
+    asset->data_size = element->uncompressed;
+    asset->state |= ASSET_MEMORY_STATE_IN_RAM;
+
+    load.asset = asset;
+
+    // Decodes into asset->self and releases the temporary memory (no AMS -> nothing is registered)
+    asset_archive_load_finish(archive, NULL, mem, &load);
+
+    return asset;
+}
+
+#ifndef ASSET_ARCHIVE_AUDIO_CHUNK_SIZE
+    // Bytes per read of the chunked audio loading (~6.7 s of 48 kHz stereo QOA)
+    #define ASSET_ARCHIVE_AUDIO_CHUNK_SIZE (256 * 1024)
+#endif
+
+/**
+ * Chunked loading of an audio asset into the AMS
+ *
+ * The asset gets its full decoded size reserved, the QOA frames are read + decoded chunk by chunk.
+ * The asset can be played after the first chunk (asset_archive_audio_load_begin()), the mixer plays
+ * up to the decoded part (Audio::size) and outputs silence if it catches up with the loading.
+ * The asset is fully loaded when Audio::size + AUDIO_HEADER_SIZE == Asset::data_size (= element->uncompressed),
+ * afterwards it is a regular cached asset (no further disk access when it is played again).
+ *
+ * Every QOA frame stores its own LMS state and all frames except the last one have the same size
+ * -> the chunks are whole frames, every chunk is decoded on its own.
+ *
+ * While a chunk is decoded the read of the next chunk is already in flight (two read buffers).
+ *
+ * Usage (thread pool worker, never the thread that mixes the audio):
+ *      AssetArchiveAudioLoad load;
+ *      Asset* asset = asset_archive_audio_load_begin(archive, id, ams, mem, &load);
+ *      // asset can be played now
+ *      while (asset_archive_audio_load_continue(archive, mem, &load)) {}
+ */
+struct AssetArchiveAudioLoad {
+    const AssetArchiveElement* element;
+    Asset* asset;
+    Audio* audio;
+    int32 id;
+
+    // Decoded size of the whole sound (from the audio header)
+    uint32 total;
+
+    // Bytes decoded so far (published to Audio::size)
+    uint32 decoded;
+
+    // Next read position in the payload (relative to element->start)
+    uint32 read_offset;
+
+    // Bytes per read after the first one (whole QOA frames)
+    uint32 chunk_size;
+
+    // Two read buffers, current = the one that is decoded next
+    FileBodyAsync file[2];
+    uint32 read_length[2];
+    bool pending[2];
+    uint32 current;
+
+    int32 temp_element;
+    uint32 temp_count;
+
+    // Nothing (more) to do
+    bool done;
+};
+
+/**
+ * Starts the read of the next chunk into a read buffer (if the payload isn't read completely yet)
+ *
+ * @param const AssetArchive*       archive Archive
+ * @param AssetArchiveAudioLoad*    load    Load state
+ * @param uint32                    buffer  Read buffer (0 or 1)
+ *
+ * @return void
+ */
+static
+void asset_archive_audio_read_next(
+    const AssetArchive* const archive,
+    AssetArchiveAudioLoad* const load,
+    uint32 buffer
+) NO_EXCEPT
+{
+    ASSERT_TRUE(!load->pending[buffer]);
+
+    if (load->read_offset >= load->element->length) {
+        return;
+    }
+
+    const uint32 length = oms_min(load->chunk_size, load->element->length - load->read_offset);
+    if (!file_read_async(archive->fd_async, &load->file[buffer], load->element->start + load->read_offset, length)) {
+        LOG_1("[ERROR] Couldn't read audio asset %d", {DATA_TYPE_INT32, &load->id});
+
+        // The rest of the sound stays silent (asset_archive_audio_load_end())
+        load->read_offset = load->element->length;
+
+        return;
+    }
+
+    load->read_length[buffer] = length;
+    load->pending[buffer] = true;
+    load->read_offset += length;
+}
+
+/**
+ * Decodes the whole QOA frames of a chunk and publishes the new loaded size to the mixer
+ *
+ * @param const AssetArchive*       archive Archive
+ * @param AssetArchiveAudioLoad*    load    Load state
+ * @param const byte*               data    QOA frames
+ * @param uint32                    size    Size of data
+ *
+ * @return void
+ */
+static
+void asset_archive_audio_chunk_decode(
+    const AssetArchive* const archive,
+    AssetArchiveAudioLoad* const load,
+    const byte* const data, uint32 size
+) NO_EXCEPT
+{
+    const uint32 decoded = qoa_decode_frames(
+        data, size, load->audio->channels,
+        load->audio->data + load->decoded, load->total - load->decoded,
+        archive->steps
+    );
+
+    load->decoded += decoded;
+
+    // The samples are written before the size -> the mixer never reads samples that aren't decoded yet
+    atomic_set_release(&load->audio->size, load->decoded);
+}
+
+/**
+ * Ends the chunked loading: a damaged/truncated asset is filled with silence, the temporary memory is released
+ *
+ * @param AssetArchiveAudioLoad*    load    Load state
+ * @param ThrdChunkMemory*          mem     Temporary memory (same as in asset_archive_audio_load_begin())
+ *
+ * @return void
+ */
+static
+void asset_archive_audio_load_end(AssetArchiveAudioLoad* const load, ThrdChunkMemory* const mem) NO_EXCEPT
+{
+    if (load->decoded < load->total) {
+        LOG_1(
+            "[WARNING] Audio asset %d only decoded %n of %n B",
+            {DATA_TYPE_INT32, &load->id}, {DATA_TYPE_UINT32, &load->decoded}, {DATA_TYPE_UINT32, &load->total}
+        );
+
+        // Never play uninitialized memory if the asset is shorter than its header claims
+        memset(load->audio->data + load->decoded, 0, load->total - load->decoded);
+        load->decoded = load->total;
+        atomic_set_release(&load->audio->size, load->decoded);
+    }
+
+    if (load->temp_element >= 0) {
+        chunk_free_elements(mem, load->temp_element, load->temp_count);
+        load->temp_element = -1;
+    }
+
+    load->done = true;
+
+    LOG_2(
+        "[INFO] Loaded audio asset %d (chunked) with %n B uncompressed",
+        {DATA_TYPE_INT32, &load->id}, {DATA_TYPE_UINT32, &load->total}
+    );
+}
+
+/**
+ * Starts the chunked loading of an audio asset (see AssetArchiveAudioLoad)
+ *
+ * Reserves the asset in the AMS, reads + decodes the first chunk and marks the asset as loaded
+ * -> the asset can be played when this function returns. The rest is loaded by asset_archive_audio_load_continue().
+ *
+ * If the asset already exists in the AMS (loaded or still loading by somebody else) it is returned
+ * and there is nothing to continue (load->done = true).
+ *
+ * @param const AssetArchive*       archive Archive
+ * @param int32                     id      Asset id (ASSET_TYPE_AUDIO)
+ * @param AssetManagementSystem*    ams     AMS
+ * @param ThrdChunkMemory*          mem     Temporary memory for the two read buffers
+ * @param AssetArchiveAudioLoad*    load    Load state
+ *
+ * @return Asset* NULL on failure
+ */
+Asset* asset_archive_audio_load_begin(
+    const AssetArchive* const archive,
+    int32 id,
+    AssetManagementSystem* const ams,
+    ThrdChunkMemory* const mem,
+    AssetArchiveAudioLoad* const load
+) NO_EXCEPT
+{
+    ASSERT_TRUE(ams);
+
+    memset(load, 0, sizeof(AssetArchiveAudioLoad));
+    load->id = id;
+    load->temp_element = -1;
+    load->done = true;
+
+    char id_str[9];
+    int_to_hex(id, id_str);
+    PROFILE_DEBUG(PROFILE_ASSET_ARCHIVE_ASSET_LOAD, id_str, PROFILE_FLAG_SHOULD_LOG);
+
+    // Check if asset already exists
+    Asset* const existing = ams_asset_get_wait(ams, id_str);
+    if (existing) {
+        // Prevent garbage collection
+        existing->state &= ~ASSET_MEMORY_STATE_RAM_GC;
+
+        return existing;
+    }
+
+    const AssetArchiveElement* const element = &archive->header.asset_element[ASSET_RAW_ID_FROM_ID(id)];
+    load->element = element;
+
+    ASSERT_TRUE(element->type == ASSET_TYPE_AUDIO);
+    ASSERT_TRUE(element->uncompressed > AUDIO_HEADER_SIZE && element->length > AUDIO_HEADER_SIZE);
+
+    // Read buffers (+ 1 null termination of file_async_wait(), 64 byte aligned)
+    const uint32 buffer_size = (uint32) ALIGN_UP(ASSET_ARCHIVE_AUDIO_CHUNK_SIZE + 1, 64);
+    load->temp_count = (uint32) chunk_element_count(mem, 2 * buffer_size + 64);
+    load->temp_element = chunk_reserve(mem, load->temp_count);
+    if (load->temp_element < 0) {
+        ASSERT_TRUE(false);
+        return NULL;
+    }
+
+    byte* const buffers = (byte *) ALIGN_UP((uintptr_t) chunk_element_get(mem, load->temp_element), 64);
+    load->file[0].content = buffers;
+    load->file[1].content = buffers + buffer_size;
+
+    // First chunk: header + as many frames as fit (the frame size is only known after the header was read)
+    load->chunk_size = ASSET_ARCHIVE_AUDIO_CHUNK_SIZE;
+    asset_archive_audio_read_next(archive, load, 0);
+
+    // This happens while the file system loads the data
+    Asset* const asset = asset_archive_asset_reserve(element, id, id_str, ams, mem);
+    load->asset = asset;
+
+    Audio* const audio = (Audio *) asset->self;
+    audio->data = (byte *) (audio + 1);
+    load->audio = audio;
+
+    if (!load->pending[0]
+        || !file_async_wait(archive->fd_async, &load->file[0], true)
+        || load->file[0].size != load->read_length[0]
+    ) {
+        LOG_1("[ERROR] Couldn't read audio asset %d", {DATA_TYPE_INT32, &id});
+        ASSERT_TRUE(false);
+
+        // Empty sound that is fully loaded (size 0 + header == data_size) -> the mixer ends it immediately
+        memset(audio, 0, sizeof(Audio));
+        audio->data = (byte *) (audio + 1);
+        asset->data_size = (int32) AUDIO_HEADER_SIZE;
+        chunk_free_elements(mem, load->temp_element, load->temp_count);
+        load->temp_element = -1;
+        ams_set_loaded(ams, asset);
+
+        return asset;
+    }
+
+    load->pending[0] = false;
+
+    const byte* const first = load->file[0].content;
+    const uint32 first_size = load->read_length[0];
+
+    audio_header_from_data(first, audio);
+    load->total = oms_min(audio->size, element->uncompressed - (uint32) AUDIO_HEADER_SIZE);
+    ASSERT_TRUE(audio->size + AUDIO_HEADER_SIZE == element->uncompressed);
+    ASSERT_TRUE(audio->channels > 0 && audio->channels <= QOA_MAX_CHANNELS);
+
+    // Nothing is decoded yet, the asset isn't visible to other threads yet (no atomic needed)
+    audio->size = 0;
+
+    // The following reads are whole frames: frame k of the sound starts at AUDIO_HEADER_SIZE + k * frame_size
+    // (the last frame is shorter, the last read ends with the payload)
+    const uint32 frame_size = qoa_frame_size(audio->channels, QOA_FRAME_LEN);
+    load->chunk_size = oms_max(ASSET_ARCHIVE_AUDIO_CHUNK_SIZE / frame_size, 1U) * frame_size;
+    ASSERT_TRUE(load->chunk_size <= ASSET_ARCHIVE_AUDIO_CHUNK_SIZE);
+
+    // The first read may have ended within a frame -> the next read starts at the first frame that isn't complete
+    // (unless the first read already contains the whole payload)
+    uint32 first_frames_size = first_size - (uint32) AUDIO_HEADER_SIZE;
+    if (load->read_offset < element->length) {
+        first_frames_size = (first_frames_size / frame_size) * frame_size;
+        load->read_offset = (uint32) AUDIO_HEADER_SIZE + first_frames_size;
+    }
+
+    // The next read runs while the first chunk is decoded
+    load->current = 1;
+    asset_archive_audio_read_next(archive, load, 1);
+
+    asset_archive_audio_chunk_decode(archive, load, first + AUDIO_HEADER_SIZE, first_frames_size);
+
+    // Playable now (the mixer only plays up to Audio::size)
+    ams_set_loaded(ams, asset);
+
+    load->done = false;
+    if (!load->pending[1]) {
+        asset_archive_audio_load_end(load, mem);
+    }
+
+    return asset;
+}
+
+/**
+ * Loads the next chunk of an audio asset (see asset_archive_audio_load_begin())
+ *
+ * Waits for the read of the chunk, starts the read of the following chunk and decodes the chunk.
+ *
+ * @param const AssetArchive*       archive Archive
+ * @param ThrdChunkMemory*          mem     Temporary memory (same as in asset_archive_audio_load_begin())
+ * @param AssetArchiveAudioLoad*    load    Load state
+ *
+ * @return bool true = there is more to load
+ */
+bool asset_archive_audio_load_continue(
+    const AssetArchive* const archive,
+    ThrdChunkMemory* const mem,
+    AssetArchiveAudioLoad* const load
+) NO_EXCEPT
+{
+    if (load->done) {
+        return false;
+    }
+
+    const uint32 buffer = load->current;
+    ASSERT_TRUE(load->pending[buffer]);
+
+    const bool read = file_async_wait(archive->fd_async, &load->file[buffer], true)
+        && load->file[buffer].size == load->read_length[buffer];
+    load->pending[buffer] = false;
+
+    if (read) {
+        // The next read runs while this chunk is decoded
+        asset_archive_audio_read_next(archive, load, buffer ^ 1);
+        asset_archive_audio_chunk_decode(archive, load, load->file[buffer].content, load->read_length[buffer]);
+    } else {
+        LOG_1("[ERROR] Couldn't read audio asset %d", {DATA_TYPE_INT32, &load->id});
+        ASSERT_TRUE(false);
+    }
+
+    load->current = buffer ^ 1;
+    if (!read || !load->pending[load->current]) {
+        asset_archive_audio_load_end(load, mem);
+
+        return false;
+    }
+
+    return true;
+}
+
+/**
  * Hot reload of asset archives
  *
  * A rebuilt archive replaces the header of the loaded archive and the assets that are
@@ -718,6 +1232,7 @@ AssetArchiveReloadResult asset_archive_reload(
         FileHandle fd = file_read_handle_shared(archive->path);
         FileHandle fd_async = file_read_async_handle_shared(archive->path);
     #else
+        // @question Is linux always shared, not possible or simply not yet implemented?
         FileHandle fd = file_read_handle(archive->path);
         FileHandle fd_async = file_read_async_handle(archive->path);
     #endif
@@ -952,8 +1467,8 @@ AssetArchiveReloadResult asset_archive_asset_reload(
 
             // Images are decoded into a Texture (> Image) -> exact check of the pixel memory
             Image header = {};
-            const byte* data = file.content;
-            data += image_header_from_data(data, &header);
+            const int32 header_size = (int32) image_header_from_data(file.content, &header);
+            const byte* const data = file.content + header_size;
 
             byte* const pixels = (byte *) ALIGN_UP((uintptr_t) (texture + 1), 64);
             const uint64 pixel_size = (uint64) header.pixel_count * image_pixel_size_from_type(header.image_settings);
@@ -970,7 +1485,7 @@ AssetArchiveReloadResult asset_archive_asset_reload(
 
             header.pixels = pixels;
             texture->image = header;
-            qoi_decode(data, &texture->image);
+            qoi_decode(data, (int32) file.size - header_size, &texture->image);
 
             if ((texture->image.image_settings & IMAGE_SETTING_BOTTOM_TO_TOP) != orientation) {
                 image_flip_vertical(&texture->image);
@@ -982,15 +1497,23 @@ AssetArchiveReloadResult asset_archive_asset_reload(
         } break;
         case ASSET_TYPE_AUDIO: {
             Audio* const audio = (Audio *) asset->self;
-            audio->data = (byte *) (audio + 1);
 
-            const uint32 header_size = audio_header_from_data(file.content, audio);
-            const uint32 decoded = qoa_decode(file.content + header_size, audio, (uint32) (element->length - header_size));
+            // The chunked loading (asset_archive_audio_load_continue()) still writes into the asset
+            // -> the reload is tried again later
+            if (atomic_get_acquire(&audio->size) + (uint32) AUDIO_HEADER_SIZE < (uint32) asset->data_size) {
+                chunk_free_elements(mem, temp_element, temp_count);
 
-            // Never play uninitialized memory if the asset is shorter than its header claims
-            if (decoded < audio->size) {
-                audio->size = decoded;
+                return ASSET_ARCHIVE_RELOAD_FAILED;
             }
+
+            audio->data = (byte *) (audio + 1);
+            asset_archive_audio_decode(
+                audio, file.content, (uint32) file.size,
+                element->uncompressed - (uint32) AUDIO_HEADER_SIZE,
+                archive->steps, (int32) asset->official_id
+            );
+
+            // "Fully loaded" = Audio::size + AUDIO_HEADER_SIZE == Asset::data_size (set below for all asset types)
         } break;
         case ASSET_TYPE_OBJ: {
             Mesh* const mesh = (Mesh *) asset->self;

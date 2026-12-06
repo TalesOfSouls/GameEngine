@@ -299,7 +299,7 @@ int32 simd_sum_unaligned(const int32* data, int32 count, MAYBE_UNUSED int32 step
     return sum;
 }
 
-void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict result, int32 size, int32 steps = 16)
+void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict result, int32 count, int32 steps = 16)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -313,7 +313,7 @@ void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict
             __m512 b_16;
             __m512 result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_ps(a);
                 b_16 = _mm512_load_ps(b);
                 result_16 = _mm512_mul_ps(a_16, b_16);
@@ -335,7 +335,7 @@ void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict
             __m256 b_8;
             __m256 result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_ps(a);
                 b_8 = _mm256_load_ps(b);
                 result_8 = _mm256_mul_ps(a_8, b_8);
@@ -357,7 +357,7 @@ void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict
             __m128 b_4;
             __m128 result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_ps(a);
                 b_4 = _mm_load_ps(b);
                 result_4 = _mm_mul_ps(a_4, b_4);
@@ -370,7 +370,7 @@ void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict
         }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a * *b;
 
         ++a;
@@ -380,7 +380,7 @@ void simd_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict
 }
 
 inline
-void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 size, int32 steps = 16)
+void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 count, int32 steps = 16)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -393,7 +393,7 @@ void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 siz
             __m512 b_16 = _mm512_set1_ps(b);
             __m512 result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_ps(a);
                 result_16 = _mm512_mul_ps(a_16, b_16);
                 _mm512_store_ps(result, result_16);
@@ -411,7 +411,7 @@ void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 siz
         __m256 b_8 = _mm256_set1_ps(b);
         __m256 result_8;
 
-        for (; i <= size - steps; i += steps) {
+        for (; i <= count - steps; i += steps) {
             a_8 = _mm256_load_ps(a);
             result_8 = _mm256_mul_ps(a_8, b_8);
             _mm256_store_ps(result, result_8);
@@ -429,7 +429,7 @@ void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 siz
         __m128 b_4 = _mm_set1_ps(b);
         __m128 result_4;
 
-        for (; i <= size - steps; i += steps) {
+        for (; i <= count - steps; i += steps) {
             a_4 = _mm_load_ps(a);
             result_4 = _mm_mul_ps(a_4, b_4);
             _mm_store_ps(result, result_4);
@@ -440,7 +440,7 @@ void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 siz
     }
     #endif
 
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a * b;
 
         ++a;
@@ -449,7 +449,7 @@ void simd_mult(const f32* __restrict a, f32 b, f32* __restrict result, int32 siz
 }
 
 inline
-void simd_div(const f32* __restrict a, f32 b, f32* __restrict result, int32 size, int32 steps = 16)
+void simd_div(const f32* __restrict a, f32 b, f32* __restrict result, int32 count, int32 steps = 16)
 {
     int32 i = 0;
     steps = intrin_validate_steps((const byte*) a, steps);
@@ -462,7 +462,7 @@ void simd_div(const f32* __restrict a, f32 b, f32* __restrict result, int32 size
             __m512 b_16 = _mm512_set1_ps(b);
             __m512 result_16;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_16 = _mm512_load_ps(a);
                 result_16 = _mm512_div_ps(a_16, b_16);
                 _mm512_store_ps(result, result_16);
@@ -480,7 +480,7 @@ void simd_div(const f32* __restrict a, f32 b, f32* __restrict result, int32 size
             __m256 b_8 = _mm256_set1_ps(b);
             __m256 result_8;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_8 = _mm256_load_ps(a);
                 result_8 = _mm256_div_ps(a_8, b_8);
                 _mm256_store_ps(result, result_8);
@@ -498,7 +498,7 @@ void simd_div(const f32* __restrict a, f32 b, f32* __restrict result, int32 size
             __m128 b_4 = _mm_set1_ps(b);
             __m128 result_4;
 
-            for (; i <= size - steps; i += steps) {
+            for (; i <= count - steps; i += steps) {
                 a_4 = _mm_load_ps(a);
                 result_4 = _mm_div_ps(a_4, b_4);
                 _mm_store_ps(result, result_4);
@@ -510,7 +510,7 @@ void simd_div(const f32* __restrict a, f32 b, f32* __restrict result, int32 size
     #endif
 
     // Scalar fallback
-    for (; i < size; ++i) {
+    for (; i < count; ++i) {
         *result = *a / b;
 
         ++a;

@@ -43,7 +43,9 @@
  *          atlas: 04000002     <- ui texture atlas (.atlastxt asset) for the images of the layouts
  * The archive is part of the id (high byte) -> a theme can use its own assets or the assets of the application
  * Not defined = the font/atlas of another theme is used (e.g. a scene theme uses the general theme font)
- * The assets are loaded or re-used (if already loaded) by the theme loader
+ * The assets are loaded or re-used (if already loaded) by the theme loader (cmd_theme_assets_load_sync()),
+ * incl. the font/atlas textures (UITheme::font_texture, atlas_texture) that the render thread uploads.
+ * Nothing else loads the font/ui atlas.
  */
 
 #define UI_THEME_HASHMAP_ALIGNMENT ALIGN_UP((int32) sizeof(HashEntryStrT<int32>), 32)
@@ -328,7 +330,7 @@ bool ui_theme_language_load(
     char path[PATH_MAX_LENGTH];
     // build path and check if file exists, falls back to LANGUAGE_DEFAULT_CODE if the language doesn't exist
     // @performance this can be optimized heavily
-    for (;;) {
+    while (true) {
         // + "lang/" + "/" + ".langtxt" + \0
         if (str_length(theme_path) + str_length(language_code) + 15 > PATH_MAX_LENGTH) {
             return false;

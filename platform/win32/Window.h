@@ -11,8 +11,6 @@
 #include <windows.h>
 #include <WinUser.h>
 
-typedef HINSTANCE WindowInstance;
-
 struct WindowPlatform {
     HWND hwnd;
 

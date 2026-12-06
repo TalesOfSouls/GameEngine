@@ -4,8 +4,8 @@
  * @link      https://jingga.app
  */
 #pragma once
-#ifndef COMS_STDLIB_SIMD_I8_H
-#define COMS_STDLIB_SIMD_I8_H
+#ifndef COMS_STDLIB_SIMD_I8_SSE_H
+#define COMS_STDLIB_SIMD_I8_SSE_H
 
 #include <immintrin.h>
 #include <xmmintrin.h>
@@ -234,30 +234,22 @@ inline int8_16 clamp(int8_16 min_value, int8_16 a, int8_16 max_value)
 
 inline int32 which_true(int8_16 a)
 {
-    int32 which_true = _mm_movemask_epi8(a.s);
-
-    return which_true;
+    return _mm_movemask_epi8(a.s);
 }
 
 inline bool any_true(int8_16 a)
 {
-    bool is_any_true = _mm_movemask_epi8(a.s) > 0;
-
-    return is_any_true;
+    return _mm_movemask_epi8(a.s) > 0;
 }
 
 inline bool all_true(int8_16 a)
 {
-    bool is_true = _mm_movemask_epi8(a.s) == 15;
-
-    return is_true;
+    return _mm_movemask_epi8(a.s) == 15;
 }
 
 inline bool all_false(int8_16 a)
 {
-    bool is_false = _mm_movemask_epi8(a.s) == 0;
-
-    return is_false;
+    return _mm_movemask_epi8(a.s) == 0;
 }
 
 #endif

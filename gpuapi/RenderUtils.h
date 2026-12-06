@@ -172,6 +172,8 @@ void vertex_circle_create(
     uint32 rgba = 0, v2_f32 tex_center = {}, v2_f32 tex_edge = {}
 ) NO_EXCEPT
 {
+    ASSERT_TRUE(segments > 0 && segments % 4 == 0);
+
     if (align_anchor & (UI_ALIGN_H_RIGHT | UI_ALIGN_H_CENTER | UI_ALIGN_V_TOP | UI_ALIGN_V_CENTER)) {
         adjust_aligned_position(&dimension, align_anchor);
     }
@@ -188,10 +190,6 @@ void vertex_circle_create(
     const f32 cy = dimension.y + dimension.height * 0.5f;
     const f32 rx = dimension.width * 0.5f;
     const f32 ry = dimension.height * 0.5f;
-
-    if (segments < 1) {
-        return;
-    }
 
     // Triangle fan: center + one vertex per edge point
     // Neighboring triangles share their edge point (the last triangle wraps around to the first point)

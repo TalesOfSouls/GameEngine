@@ -317,7 +317,7 @@ static void test_bits_peek() {
     TEST_EQUALS(bits_consume_8(&stream, 8), 0xBC);
 }
 
-// Bounded bit streams + serialize (BitWriter/BitReader)
+// Bounded bit streams + typed values (BitWriter/BitReader)
 static void test_bit_stream_roundtrip() {
     byte buffer[64];
     BitWriter writer;
@@ -345,10 +345,12 @@ static void test_bit_stream_roundtrip() {
     BitReader reader;
     bit_reader_init(&reader, big, 66);
 
+    int32 wrong = 0;
     for (uint32 bits = 1; bits <= 32; ++bits) {
-        TEST_EQUALS(bit_read(&reader, bits), (bits_mask(bits) ^ 0x5) & bits_mask(bits));
+        wrong += bit_read(&reader, bits) != ((bits_mask(bits) ^ 0x5) & bits_mask(bits));
     }
 
+    TEST_EQUALS(wrong, 0);
     TEST_FALSE(reader.overflow);
 }
 
@@ -415,20 +417,15 @@ static void test_bit_stream_bytes_alignment() {
     TEST_TRUE(reader.overflow);
 }
 
-static void test_bit_stream_serialize_ranges() {
+static void test_bit_stream_typed_ranges() {
     byte buffer[32];
     BitWriter writer;
     bit_writer_init(&writer, buffer, sizeof(buffer));
 
-    uint8 level = 99;
-    int32 offset = -7;
-    bool flag = true;
-    uint64 big = 0x0123456789ABCDEFULL;
-
-    TEST_TRUE(serialize_uint(&writer, &level, 7));
-    TEST_TRUE(serialize_int_range(&writer, &offset, -10, 10));
-    TEST_TRUE(serialize_bool(&writer, &flag));
-    TEST_TRUE(serialize_u64(&writer, &big));
+    TEST_TRUE(bit_write_uint(&writer, 99, 7));
+    TEST_TRUE(bit_write_int_range(&writer, -7, -10, 10));
+    TEST_TRUE(bit_write(&writer, 1, 1));
+    TEST_TRUE(bit_write_u64(&writer, 0x0123456789ABCDEFULL));
 
     // 7 + 5 + 1 + 64 = 77 bits
     TEST_EQUALS(bit_writer_bits(&writer), 77);
@@ -438,15 +435,11 @@ static void test_bit_stream_serialize_ranges() {
     BitReader reader;
     bit_reader_init(&reader, buffer, size);
 
-    uint8 level_read = 0;
-    int32 offset_read = 0;
-    bool flag_read = false;
-    uint64 big_read = 0;
-
-    TEST_TRUE(serialize_uint(&reader, &level_read, 7));
-    TEST_TRUE(serialize_int_range(&reader, &offset_read, -10, 10));
-    TEST_TRUE(serialize_bool(&reader, &flag_read));
-    TEST_TRUE(serialize_u64(&reader, &big_read));
+    const uint8 level_read = (uint8) bit_read(&reader, 7);
+    const int32 offset_read = bit_read_int_range(&reader, -10, 10);
+    const bool flag_read = bit_read(&reader, 1) != 0;
+    const uint64 big_read = bit_read_u64(&reader);
+    TEST_FALSE(reader.overflow);
 
     TEST_EQUALS(level_read, 99);
     TEST_EQUALS(offset_read, -7);
@@ -455,17 +448,18 @@ static void test_bit_stream_serialize_ranges() {
 
     // Values that don't fit are rejected when writing
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    uint8 too_large = 200;
-    TEST_FALSE(serialize_uint(&writer, &too_large, 7));
+    TEST_FALSE(bit_write_uint(&writer, 200, 7));
+    TEST_TRUE(writer.overflow);
 
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    int32 outside = 11;
-    TEST_FALSE(serialize_int_range(&writer, &outside, -10, 10));
+    TEST_FALSE(bit_write_int_range(&writer, 11, -10, 10));
+    TEST_TRUE(writer.overflow);
 
     // A corrupted value outside of the range is rejected when reading (5 bits allow 31 > range 20)
     const byte corrupted[1] = {0xF8};
     bit_reader_init(&reader, corrupted, sizeof(corrupted));
-    TEST_FALSE(serialize_int_range(&reader, &offset_read, -10, 10));
+    TEST_EQUALS(bit_read_int_range(&reader, -10, 10), -10);
+    TEST_TRUE(reader.overflow);
 }
 
 static void test_bit_stream_quantization() {
@@ -473,12 +467,15 @@ static void test_bit_stream_quantization() {
     const f32 precision = quantize_precision(0.0f, 32.0f, 12);
     TEST_LESSER_THAN(precision, 0.004f);
 
+    int32 wrong = 0;
     for (int32 i = 0; i <= 1000; ++i) {
         const f32 value = (f32) i * 0.032f;
         const f32 restored = dequantize_float(quantize_float(value, 0.0f, 32.0f, 12), 0.0f, 32.0f, 12);
 
-        TEST_LESSER_THAN(fabsf(restored - value), precision + 0.00001f);
+        wrong += fabsf(restored - value) >= precision + 0.00001f;
     }
+
+    TEST_EQUALS(wrong, 0);
 
     // Bounds are exact, outside values are clamped
     TEST_EQUALS_WITH_DELTA(dequantize_float(quantize_float(-5.0f, -5.0f, 5.0f, 10), -5.0f, 5.0f, 10), -5.0, 0.00001);
@@ -496,14 +493,14 @@ static void test_bit_stream_quantization() {
     position.y = 31.9f;
     position.z = 17.0f;
 
-    TEST_TRUE(serialize_v3_range(&writer, &position, 0.0f, 32.0f, 12));
+    TEST_TRUE(bit_write_v3_range(&writer, &position, 0.0f, 32.0f, 12));
     TEST_EQUALS(bit_writer_bits(&writer), 36);
 
     BitReader reader;
     bit_reader_init(&reader, buffer, bit_writer_flush(&writer));
 
     v3_f32 restored = {};
-    TEST_TRUE(serialize_v3_range(&reader, &restored, 0.0f, 32.0f, 12));
+    TEST_TRUE(bit_read_v3_range(&reader, &restored, 0.0f, 32.0f, 12));
 
     TEST_EQUALS_WITH_DELTA(restored.x, 1.25, precision);
     TEST_EQUALS_WITH_DELTA(restored.y, 31.9, precision);
@@ -520,6 +517,7 @@ static void test_bit_stream_quaternion() {
         {0.0f, 0.0f, -1.0f, 0.0f},
     };
 
+    int32 wrong = 0;
     for (int32 r = 0; r < (int32) ARRAY_COUNT(rotations); ++r) {
         quaternion q = {};
         q.x = rotations[r][0];
@@ -537,22 +535,24 @@ static void test_bit_stream_quaternion() {
         BitWriter writer;
         bit_writer_init(&writer, buffer, sizeof(buffer));
 
-        TEST_TRUE(serialize_quaternion(&writer, &q, 9));
-        TEST_EQUALS(bit_writer_bits(&writer), 29);
+        wrong += !bit_write_quaternion(&writer, &q, 9);
+        wrong += bit_writer_bits(&writer) != 29;
 
         BitReader reader;
         bit_reader_init(&reader, buffer, bit_writer_flush(&writer));
 
         quaternion restored = {};
-        TEST_TRUE(serialize_quaternion(&reader, &restored, 9));
+        wrong += !bit_read_quaternion(&reader, &restored, 9);
 
         // Same rotation: |dot| ~ 1 (q and -q are equal)
         const f32 dot = q.x * restored.x + q.y * restored.y + q.z * restored.z + q.w * restored.w;
-        TEST_GREATER_THAN(fabsf(dot), 0.999f);
+        wrong += fabsf(dot) <= 0.999f;
 
         const f32 restored_length = restored.x * restored.x + restored.y * restored.y + restored.z * restored.z + restored.w * restored.w;
-        TEST_EQUALS_WITH_DELTA(restored_length, 1.0, 0.01);
+        wrong += fabsf(restored_length - 1.0f) > 0.01f;
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_bit_stream_string() {
@@ -560,8 +560,8 @@ static void test_bit_stream_string() {
     BitWriter writer;
     bit_writer_init(&writer, buffer, sizeof(buffer));
 
-    char name[32] = "Aldric";
-    TEST_TRUE(serialize_string(&writer, name, sizeof(name)));
+    const char name[32] = "Aldric";
+    TEST_TRUE(bit_write_string(&writer, name, sizeof(name)));
 
     // 5 bits length + padding + 6 bytes instead of 32 bytes
     const uint32 size = bit_writer_flush(&writer);
@@ -572,18 +572,19 @@ static void test_bit_stream_string() {
 
     char restored[32];
     memset(restored, 'X', sizeof(restored));
-    TEST_TRUE(serialize_string(&reader, restored, sizeof(restored)));
+    TEST_TRUE(bit_read_string(&reader, restored, sizeof(restored)));
     TEST_EQUALS(str_compare(restored, "Aldric"), 0);
     TEST_EQUALS(restored[31], 0);
 
     // A length longer than the data is rejected
     bit_reader_init(&reader, buffer, 3);
-    TEST_FALSE(serialize_string(&reader, restored, sizeof(restored)));
+    TEST_FALSE(bit_read_string(&reader, restored, sizeof(restored)));
+    TEST_EQUALS(restored[0], 0);
 
     // Not terminated
     char full[4] = {'a', 'b', 'c', 'd'};
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    TEST_FALSE(serialize_string(&writer, full, sizeof(full)));
+    TEST_FALSE(bit_write_string(&writer, full, sizeof(full)));
 }
 
 #ifdef UBER_TEST
@@ -630,7 +631,7 @@ int main() {
     TEST_RUN(test_bit_stream_roundtrip);
     TEST_RUN(test_bit_stream_overflow);
     TEST_RUN(test_bit_stream_bytes_alignment);
-    TEST_RUN(test_bit_stream_serialize_ranges);
+    TEST_RUN(test_bit_stream_typed_ranges);
     TEST_RUN(test_bit_stream_quantization);
     TEST_RUN(test_bit_stream_quaternion);
     TEST_RUN(test_bit_stream_string);

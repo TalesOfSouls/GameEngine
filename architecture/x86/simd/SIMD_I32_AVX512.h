@@ -4,8 +4,8 @@
  * @link      https://jingga.app
  */
 #pragma once
-#ifndef COMS_STDLIB_SIMD_I32_H
-#define COMS_STDLIB_SIMD_I32_H
+#ifndef COMS_STDLIB_SIMD_I32_AVX512_H
+#define COMS_STDLIB_SIMD_I32_AVX512_H
 
 #include <immintrin.h>
 #include <xmmintrin.h>
@@ -41,7 +41,7 @@ inline int32_16 load_int32_16(const int32* mem)
 inline int32_16 init_int32_16(const int32* mem)
 {
     int32_16 simd;
-    simd.s = _mm512_set_epi32(
+    simd.s = _mm512_setr_epi32(
         mem[0], mem[1], mem[2], mem[3], mem[4], mem[5], mem[6], mem[7],
         mem[8], mem[9], mem[10], mem[11], mem[12], mem[13], mem[14], mem[15]);
 
@@ -74,7 +74,7 @@ inline int32_16 init_values_int32_16(
 )
 {
     int32_16 simd;
-    simd.s = _mm512_set_epi32(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p);
+    simd.s = _mm512_setr_epi32(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p);
 
     return simd;
 }
@@ -277,31 +277,23 @@ inline int32_16 clamp(int32_16 min_value, int32_16 a, int32_16 max_value)
 
 inline int32 which_true(int32_16 a)
 {
-    int32 which_true = _mm512_movepi32_mask(a.s);
-
-    return which_true;
+    return _mm512_movepi32_mask(a.s);
 }
 
 inline bool any_true(int32_16 a)
 {
-    bool is_any_true = _mm512_movepi32_mask(a.s) > 0;
-
-    return is_any_true;
+    return _mm512_movepi32_mask(a.s) > 0;
 }
 
 inline bool all_true(int32_16 a)
 {
-    bool is_true = _mm512_movepi32_mask(a.s) == 65535;
-
-    return is_true;
+    return _mm512_movepi32_mask(a.s) == 65535;
 }
 
 inline bool all_false(int32_16 a)
 {
     // @todo This can be optimized (requires also changes in the comparison functions return)
-    bool is_false = _mm512_movepi32_mask(a.s) == 0;
-
-    return is_false;
+    return _mm512_movepi32_mask(a.s) == 0;
 }
 
 #endif

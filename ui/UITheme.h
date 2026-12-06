@@ -9,6 +9,7 @@
 #include "UIDocument.h"
 #include "../localization/Language.h"
 #include "../object/TextureAtlas.h"
+#include "../asset/Asset.h"
 
 // Version 2: text format
 #define UI_THEME_VERSION 7
@@ -178,6 +179,12 @@ struct UITheme {
     // Maybe we should have an array of fonts (e.g. allow up to 3 fonts per theme?)
     FontSystem* font;
     const TextureAtlas* atlas;
+
+    // Texture assets of the font + atlas (font->base.texture, atlas->texture), NULL = not loaded/defined
+    // The theme loader loads + pins them (no GC), the render thread uploads them (not ASSET_MEMORY_STATE_IN_VRAM)
+    // Only the render thread can upload: the gpu context belongs to it
+    Asset* font_texture;
+    Asset* atlas_texture;
 };
 
 // Offsets of the document data in UITheme::data (stored directly after the hash map)

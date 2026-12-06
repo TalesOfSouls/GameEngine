@@ -45,7 +45,7 @@ static void test_net_batch_mob_state() {
     BitWriter writer;
     bit_writer_init(&writer, buffer, sizeof(buffer));
 
-    TEST_TRUE(net_packet_serialize(&writer, &snapshot));
+    TEST_TRUE(net_packet_write(&writer, &snapshot));
     TEST_EQUALS(bit_writer_bits(&writer), 172);
 
     const uint32 size = bit_writer_flush(&writer);
@@ -56,7 +56,7 @@ static void test_net_batch_mob_state() {
     bit_reader_init(&reader, buffer, size);
 
     MobStateSnapshot read = {};
-    TEST_TRUE(net_packet_serialize(&reader, &read));
+    TEST_TRUE(net_packet_read(&reader, &read));
 
     const f32 precision = quantize_precision(0.0f, MOB_CHUNK_EXTENT, MOB_POSITION_BITS);
     TEST_EQUALS(read.mob_id, 7);
@@ -70,7 +70,7 @@ static void test_net_batch_mob_state() {
 
     // Truncated data fails, it never reads past the end
     bit_reader_init(&reader, buffer, size - 1);
-    TEST_FALSE(net_packet_serialize(&reader, &read));
+    TEST_FALSE(net_packet_read(&reader, &read));
 }
 
 static void test_net_batch_mob_delta() {
@@ -94,14 +94,14 @@ static void test_net_batch_mob_delta() {
     byte buffer[64];
     BitWriter writer;
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    TEST_TRUE(net_packet_serialize(&writer, &delta));
+    TEST_TRUE(net_packet_write(&writer, &delta));
     TEST_EQUALS(bit_writer_bits(&writer), 32 + MOB_STATE_CHANGED_BITS + 2 + 3 * MOB_ROTATION_BITS);
 
     BitReader reader;
     bit_reader_init(&reader, buffer, bit_writer_flush(&writer));
 
     MobStateDelta read = {};
-    TEST_TRUE(net_packet_serialize(&reader, &read));
+    TEST_TRUE(net_packet_read(&reader, &read));
     TEST_EQUALS(read.changed, MOB_STATE_CHANGED_ROTATION);
     TEST_EQUALS_WITH_DELTA(read.rotation.w, 1.0, 0.01);
 
@@ -129,25 +129,25 @@ static void test_net_batch_mob_info() {
     byte buffer[32];
     BitWriter writer;
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    TEST_TRUE(net_packet_serialize(&writer, &info));
+    TEST_TRUE(net_packet_write(&writer, &info));
     TEST_EQUALS(bit_writer_bits(&writer), 116);
 
     BitReader reader;
     bit_reader_init(&reader, buffer, bit_writer_flush(&writer));
 
     MobInfo read = {};
-    TEST_TRUE(net_packet_serialize(&reader, &read));
+    TEST_TRUE(net_packet_read(&reader, &read));
     TEST_MEMORY_EQUALS(&read, &info, sizeof(info));
 
     // Values that don't fit their bits are rejected instead of being truncated
     info.level = 128;
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    TEST_FALSE(net_packet_serialize(&writer, &info));
+    TEST_FALSE(net_packet_write(&writer, &info));
 
     info.level = 1;
     info.scale = 8;
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    TEST_FALSE(net_packet_serialize(&writer, &info));
+    TEST_FALSE(net_packet_write(&writer, &info));
 }
 
 static void test_net_batch_player_info() {
@@ -171,7 +171,7 @@ static void test_net_batch_player_info() {
     byte buffer[512];
     BitWriter writer;
     bit_writer_init(&writer, buffer, sizeof(buffer));
-    TEST_TRUE(net_packet_serialize(&writer, &info));
+    TEST_TRUE(net_packet_write(&writer, &info));
 
     const uint32 size = bit_writer_flush(&writer);
     TEST_LESSER_THAN(size, (uint32) sizeof(PlayerInfo) / 2);
@@ -181,7 +181,7 @@ static void test_net_batch_player_info() {
 
     static PlayerInfo read;
     memset(&read, 0xCD, sizeof(read));
-    TEST_TRUE(net_packet_serialize(&reader, &read));
+    TEST_TRUE(net_packet_read(&reader, &read));
 
     TEST_EQUALS(str_compare(read.name, "Aldric"), 0);
     TEST_EQUALS(read.title[0], 0);
@@ -190,11 +190,14 @@ static void test_net_batch_player_info() {
     TEST_EQUALS(read.hair_style, 63);
     TEST_EQUALS(read.tattoo, 40);
 
+    int32 wrong = 0;
     for (int32 i = 0; i < PLAYER_EQUIPMENT_SLOTS; ++i) {
-        TEST_EQUALS(read.transmog[i].primary_color, i + 1);
-        TEST_EQUALS(read.transmog[i].effect, 500 - i);
-        TEST_EQUALS(read.equipment[i], i % 2 ? 0 : 100000 + i);
+        wrong += read.transmog[i].primary_color != i + 1;
+        wrong += read.transmog[i].effect != 500 - i;
+        wrong += read.equipment[i] != (uint32) (i % 2 ? 0 : 100000 + i);
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_net_batch_roundtrip() {
@@ -325,6 +328,7 @@ static void test_net_batch_mixed_and_invalid() {
 
     // Random garbage never crashes and always terminates
     uint32 x = 12345;
+    int32 wrong = 0;
     for (int32 round = 0; round < 200; ++round) {
         byte garbage[64];
         for (int32 b = 0; b < (int32) sizeof(garbage); ++b) {
@@ -349,8 +353,10 @@ static void test_net_batch_mixed_and_invalid() {
             }
         }
 
-        TEST_LESSER_THAN(guard, 100);
+        wrong += guard >= 100;
     }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_net_batch_through_envelope() {
@@ -379,10 +385,13 @@ static void test_net_batch_through_envelope() {
     NetBatchWriter batch;
     net_batch_begin(&batch, payload, sizeof(payload), 99);
 
+    int32 wrong = 0;
     for (uint32 i = 0; i < 20; ++i) {
         MobStateSnapshot snapshot = net_batch_test_snapshot(i);
-        TEST_TRUE(net_batch_add(&batch, PACKET_TYPE_MOB_STATE_SNAPSHOT, &snapshot));
+        wrong += !net_batch_add(&batch, PACKET_TYPE_MOB_STATE_SNAPSHOT, &snapshot);
     }
+
+    TEST_EQUALS(wrong, 0);
 
     const int32 batch_size = net_batch_end(&batch);
 

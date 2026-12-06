@@ -16,34 +16,6 @@
 #include "../../encryption/ChaCha20Poly1305.h"
 #include "NetPacket.h"
 
-FORCE_INLINE
-void net_write_u16(byte* const out, uint16 value) NO_EXCEPT
-{
-    out[0] = (byte) value;
-    out[1] = (byte) (value >> 8);
-}
-
-FORCE_INLINE
-void net_write_u32(byte* const out, uint32 value) NO_EXCEPT
-{
-    out[0] = (byte) value;
-    out[1] = (byte) (value >> 8);
-    out[2] = (byte) (value >> 16);
-    out[3] = (byte) (value >> 24);
-}
-
-FORCE_INLINE
-uint16 net_read_u16(const byte* const in) NO_EXCEPT
-{
-    return (uint16) (in[0] | (in[1] << 8));
-}
-
-FORCE_INLINE
-uint32 net_read_u32(const byte* const in) NO_EXCEPT
-{
-    return (uint32) in[0] | ((uint32) in[1] << 8) | ((uint32) in[2] << 16) | ((uint32) in[3] << 24);
-}
-
 /**
  * Packs the header (layout see above)
  *
@@ -69,12 +41,12 @@ int32 net_header_write(byte* const __restrict out, const NetHeader* const __rest
     bit_write(&writer, header->flags & NET_WIRE_FLAGS, 5);
     bit_write(&writer, header->channel, 2);
     bit_write(&writer, header->payload_size, NET_PAYLOAD_SIZE_BITS);
-    bit_write(&writer, header->connection_id, 32);
+    bit_write(&writer, header->connection_id, 8 * sizeof(header->connection_id));
 
     // Low 16 bits, the receiver reconstructs the full 32 bit values
     bit_write(&writer, header->sequence & 0xFFFF, 16);
     bit_write(&writer, header->ack & 0xFFFF, 16);
-    bit_write(&writer, header->ack_bits, 32);
+    bit_write(&writer, header->ack_bits, 8 * sizeof(header->ack_bits));
 
     return (int32) bit_writer_flush(&writer);
 }
@@ -99,10 +71,10 @@ int32 net_header_read(const byte* const __restrict in, int32 size, NetHeader* co
     header->flags = (uint8) bit_read(&reader, 5);
     header->channel = (uint8) bit_read(&reader, 2);
     header->payload_size = (uint16) bit_read(&reader, NET_PAYLOAD_SIZE_BITS);
-    header->connection_id = bit_read(&reader, 32);
+    header->connection_id = bit_read(&reader, 8 * sizeof(header->connection_id));
     header->sequence = bit_read(&reader, 16);
     header->ack = bit_read(&reader, 16);
-    header->ack_bits = bit_read(&reader, 32);
+    header->ack_bits = bit_read(&reader, 8 * sizeof(header->ack_bits));
     bit_read_align(&reader);
 
     if (reader.overflow) {
@@ -123,7 +95,9 @@ int32 net_header_read(const byte* const __restrict in, int32 size, NetHeader* co
 FORCE_INLINE
 int32 net_packet_size(const NetHeader* const header) NO_EXCEPT
 {
-    return NET_HEADER_SIZE + header->payload_size + ((header->flags & NET_FLAG_ENCRYPTED) ? NET_TAG_SIZE : 0);
+    return NET_HEADER_SIZE 
+        + header->payload_size 
+        + ((header->flags & NET_FLAG_ENCRYPTED) ? NET_TAG_SIZE : 0);
 }
 
 /**
@@ -159,13 +133,9 @@ bool net_packet_peek(const byte* const __restrict in, int32 size, NetHeader* con
 {
     if (size < NET_HEADER_SIZE || size > NET_MAX_PACKET_SIZE) {
         return false;
-    }
-
-    if (!net_header_read(in, size, header)) {
+    } else if (!net_header_read(in, size, header)) {
         return false;
-    }
-
-    if (header->protocol_version != NET_PROTOCOL_VERSION
+    } else if (header->protocol_version != NET_PROTOCOL_VERSION
         || (header->flags & NET_FLAG_FRAGMENT)
         || header->payload_size > NET_MAX_PAYLOAD_SIZE
     ) {
@@ -183,9 +153,9 @@ bool net_packet_peek(const byte* const __restrict in, int32 size, NetHeader* con
 FORCE_INLINE
 void net_nonce(byte* const nonce, uint32 connection_id, uint32 sequence) NO_EXCEPT
 {
-    net_write_u32(nonce, 0);
-    net_write_u32(nonce + 4, connection_id);
-    net_write_u32(nonce + 8, sequence);
+    write_le(nonce, (uint32) 0);
+    write_le(nonce + 4, connection_id);
+    write_le(nonce + 8, sequence);
 }
 
 /**

@@ -404,7 +404,7 @@ GL_FUNC_DEFINE(void, glGenFramebuffers, (GLsizei n, GLuint* framebuffers));
 GL_FUNC_DEFINE(void, glFramebufferTexture, (GLenum target, GLenum attachment, GLuint texture, GLint level));
 GL_FUNC_DEFINE(void, glNamedFramebufferTexture, (GLuint framebuffer, GLenum attachment, GLuint texture, GLint level));
 GL_FUNC_DEFINE(void, glNamedFramebufferDrawBuffer, (GLuint framebuffer, GLenum mode));
-GL_FUNC_DEFINE(void, glClearNamedFramebufferfv, (GLuint framebuffer, GLenum buffer, GLint drawbuffer, GLfloat* value));
+GL_FUNC_DEFINE(void, glClearNamedFramebufferfv, (GLuint framebuffer, GLenum buffer, GLint drawbuffer, const GLfloat* value));
 GL_FUNC_DEFINE(void, glFramebufferTexture2D, (GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level));
 GL_FUNC_DEFINE(GLenum, glCheckFramebufferStatus, (GLenum target));
 GL_FUNC_DEFINE(GLenum, glCheckNamedFramebufferStatus, (GLuint framebuffer, GLenum target));
@@ -567,6 +567,12 @@ struct OpenglRenderer {
 static inline
 void set_pixel_format(HDC const hdc, int32 multisampling = 0) NO_EXCEPT
 {
+    // The pixel format of a window can only be set once
+    // The window already has one if the OpenGL context is created again (e.g. runtime switch of the gpu api)
+    if (GetPixelFormat(hdc)) {
+        return;
+    }
+
     int32 suggested_pixel_format_idx = 0;
     uint32 extended_pick = 0;
 
@@ -681,7 +687,9 @@ bool gl_extensions_load() NO_EXCEPT
         NULL, NULL, NULL, NULL, L"WGLLoader"
     };
 
-    if (!RegisterClassW(&wc)) {
+    // The class is unregistered at the end, but a runtime switch of the gpu api loads the opengl library again
+    // (e.g. after an early return) -> an existing class is fine
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] Failed to register the WGL loader class (error %d)",
@@ -792,6 +800,7 @@ bool gl_extensions_load() NO_EXCEPT
     wglDeleteContext(openGLRC);
     ReleaseDC(window, hdc);
     DestroyWindow(window);
+    UnregisterClassW(wc.lpszClassName, wc.hInstance);
 
     return ok;
 }

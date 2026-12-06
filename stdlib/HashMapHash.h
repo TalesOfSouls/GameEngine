@@ -28,26 +28,6 @@ uint32 hashmap_hash_mix(uint32 h) NO_EXCEPT
     return h;
 }
 
-// Unaligned loads (memcpy compiles to a single mov)
-// @check why? don't we have helpers for those already?
-FORCE_INLINE
-uint64 hashmap_read64(const char* p) NO_EXCEPT
-{
-    uint64 v;
-    memcpy(&v, p, sizeof(v));
-
-    return v;
-}
-
-FORCE_INLINE
-uint64 hashmap_read32(const char* p) NO_EXCEPT
-{
-    uint32 v;
-    memcpy(&v, p, sizeof(v));
-
-    return v;
-}
-
 CONSTEXPR FORCE_INLINE
 uint64 hashmap_word_mix(uint64 h, uint64 w) NO_EXCEPT
 {
@@ -81,7 +61,7 @@ int32 hashmap_str_length(const char* str) NO_EXCEPT
             return compiler_find_first_bit_r2l(mask);
         }
 
-        for (;;) {
+        while (true) {
             block += 16;
             mask = (uint32) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_load_si128((const __m128i *) block), zero));
 
@@ -126,7 +106,12 @@ uint32 hashmap_str_hash(const char* key, int32 length) NO_EXCEPT
     if (length <= 8) {
         uint64 w;
         if (length >= 4) {
-            w = hashmap_read32(key) | (hashmap_read32(key + length - 4) << 32);
+            uint32 low;
+            uint32 high;
+            read_data((const byte *) key, &low);
+            read_data((const byte *) key + length - 4, &high);
+
+            w = low | ((uint64) high << 32);
         } else if (length > 0) {
             w = ((uint64) (byte) key[0] << 16)
                 | ((uint64) (byte) key[length >> 1] << 8)
@@ -137,11 +122,14 @@ uint32 hashmap_str_hash(const char* key, int32 length) NO_EXCEPT
 
         h = hashmap_word_mix(h, w);
     } else {
+        uint64 w;
         for (int32 i = 0; i + 8 < length; i += 8) {
-            h = hashmap_word_mix(h, hashmap_read64(key + i));
+            read_data((const byte *) key + i, &w);
+            h = hashmap_word_mix(h, w);
         }
 
-        h = hashmap_word_mix(h, hashmap_read64(key + length - 8));
+        read_data((const byte *) key + length - 8, &w);
+        h = hashmap_word_mix(h, w);
     }
 
     // Murmur3 fmix64
@@ -186,8 +174,13 @@ bool hashmap_str_equals(const char* __restrict stored, const char* __restrict ke
 
     if (length <= 8) {
         if (length >= 4) {
-            return hashmap_read32(stored) == hashmap_read32(key)
-                && hashmap_read32(stored + length - 4) == hashmap_read32(key + length - 4);
+            uint32 a_low, b_low, a_high, b_high;
+            read_data((const byte *) stored, &a_low);
+            read_data((const byte *) key, &b_low);
+            read_data((const byte *) stored + length - 4, &a_high);
+            read_data((const byte *) key + length - 4, &b_high);
+
+            return a_low == b_low && a_high == b_high;
         }
 
         for (int32 i = 0; i < length; ++i) {
@@ -199,13 +192,20 @@ bool hashmap_str_equals(const char* __restrict stored, const char* __restrict ke
         return true;
     }
 
+    uint64 a, b;
     for (int32 i = 0; i + 8 < length; i += 8) {
-        if (hashmap_read64(stored + i) != hashmap_read64(key + i)) {
+        read_data((const byte *) stored + i, &a);
+        read_data((const byte *) key + i, &b);
+
+        if (a != b) {
             return false;
         }
     }
 
-    return hashmap_read64(stored + length - 8) == hashmap_read64(key + length - 8);
+    read_data((const byte *) stored + length - 8, &a);
+    read_data((const byte *) key + length - 8, &b);
+
+    return a == b;
 }
 
 // Hash for non-string keys (hashes the key bytes, NOT a null terminated string)

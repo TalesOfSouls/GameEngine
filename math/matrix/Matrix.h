@@ -10,6 +10,13 @@
 #include <math.h>
 #include "../../stdlib/Stdlib.h"
 
+// Matrix layout convention (engine wide): COLUMN MAJOR
+//      element (row r, column c) = matrix[c * 4 + r], the translation is in [12], [13], [14]
+//      same layout as OpenGL/GLSL, HLSL (default packing), Vulkan and glTF -> upload without transpose
+//      vectors are column vectors: result = M * v, mat4mat4_mult(a, b) = a * b (b is applied first)
+// The *_row_major functions are kept for row major data (element (r, c) = matrix[r * 4 + c])
+// Layout independent: identity, scale, transpose, inverse, load
+
 // Pass-by-value is faster in most cases
 // Why? Because the code most likely gets inlined and we then avoid the dereference.
 
@@ -805,7 +812,7 @@ void mat4_identity_sparse(f32 matrix[16]) NO_EXCEPT
 // x, y, z need to be normalized
 // https://en.wikipedia.org/wiki/Rodrigues%27_rotation_formula
 inline
-void mat4_rotation(f32 matrix[16], f32 x, f32 y, f32 z, f32 angle) NO_EXCEPT
+void mat4_rotation_row_major(f32 matrix[16], f32 x, f32 y, f32 z, f32 angle) NO_EXCEPT
 {
     ASSERT_TRUE(fabsf(x * x + y * y + z * z - 1.0f) < 0.0001f);
 
@@ -849,7 +856,7 @@ void mat4_rotation(f32 matrix[16], f32 x, f32 y, f32 z, f32 angle) NO_EXCEPT
 }
 
 inline
-void mat4_rotation(f32 matrix[16], f32 pitch, f32 yaw, f32 roll) NO_EXCEPT
+void mat4_rotation_row_major(f32 matrix[16], f32 pitch, f32 yaw, f32 roll) NO_EXCEPT
 {
     f32 cos_pitch;
     f32 sin_pitch;
@@ -887,7 +894,7 @@ void mat4_rotation(f32 matrix[16], f32 pitch, f32 yaw, f32 roll) NO_EXCEPT
 }
 
 CONSTEXPR FORCE_INLINE
-void mat3vec3_mult(const f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result) NO_EXCEPT
+void mat3vec3_mult_row_major(const f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result) NO_EXCEPT
 {
     result[0] = matrix[0] * vector[0] + matrix[1] * vector[1] + matrix[2] * vector[2];
     result[1] = matrix[3] * vector[0] + matrix[4] * vector[1] + matrix[5] * vector[2];
@@ -895,7 +902,7 @@ void mat3vec3_mult(const f32* __restrict matrix, const f32* __restrict vector, f
 }
 
 FORCE_INLINE
-void mat4vec4_mult(
+void mat4vec4_mult_row_major(
     const f32* __restrict matrix,
     const f32* __restrict vector,
     f32* __restrict result,
@@ -938,7 +945,7 @@ void mat4vec4_mult(
 }
 
 FORCE_INLINE
-void mat4vec4_mult(
+void mat4vec4_mult_row_major(
     const v16_f32* __restrict matrix,
     const f32* __restrict vector,
     f32* __restrict result,
@@ -974,7 +981,7 @@ void mat4vec4_mult(
 }
 
 FORCE_INLINE
-v4_f32 mat4vec4_mult(const f32* __restrict matrix, const f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+v4_f32 mat4vec4_mult_row_major(const f32* __restrict matrix, const f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     alignas(16) v4_f32 result;
 
@@ -1016,7 +1023,7 @@ v4_f32 mat4vec4_mult(const f32* __restrict matrix, const f32* __restrict vector,
 }
 
 FORCE_INLINE
-v4_f32 mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+v4_f32 mat4vec4_mult_row_major(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     alignas(16) v4_f32 result;
 
@@ -1047,7 +1054,7 @@ v4_f32 mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict 
 }
 
 FORCE_INLINE
-void mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+void mat4vec4_mult_row_major(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     #if defined(__SSE4_2__)
         if (steps >= 4) {
@@ -1076,7 +1083,7 @@ void mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict ve
 }
 
 FORCE_INLINE
-void mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+void mat4vec4_mult_row_major(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     #if defined(__SSE4_2__)
         if (steps >= 4) {
@@ -1105,7 +1112,7 @@ void mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict ve
 }
 
 FORCE_INLINE
-void mat4vec4_mult_scalar(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result) NO_EXCEPT
+void mat4vec4_mult_scalar_row_major(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result) NO_EXCEPT
 {
     result->x = matrix->vec[0] * vector->vec[0] + matrix->vec[1] * vector->vec[1] + matrix->vec[2] * vector->vec[2] + matrix->vec[3] * vector->vec[3];
     result->y = matrix->vec[4] * vector->vec[0] + matrix->vec[5] * vector->vec[1] + matrix->vec[6] * vector->vec[2] + matrix->vec[7] * vector->vec[3];
@@ -1114,7 +1121,7 @@ void mat4vec4_mult_scalar(const v16_f32* __restrict matrix, const v4_f32* __rest
 }
 
 FORCE_INLINE
-v4_f32 mat4vec4_mult_sse(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+v4_f32 mat4vec4_mult_sse_row_major(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     alignas(16) v4_f32 result;
 
@@ -1145,7 +1152,7 @@ v4_f32 mat4vec4_mult_sse(const v16_f32* __restrict matrix, const v4_f32* __restr
 }
 
 FORCE_INLINE
-void mat4vec4_mult_sse(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+void mat4vec4_mult_sse_row_major(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     #if defined(__SSE4_2__)
         if (steps >= 4) {
@@ -1175,7 +1182,7 @@ void mat4vec4_mult_sse(const v16_f32* __restrict matrix, const v4_f32* __restric
 #if defined(__SSE4_2__)
 // @question could simple mul add sse be faster?
 FORCE_INLINE
-void mat4vec4_mult_sse(const f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result) NO_EXCEPT
+void mat4vec4_mult_sse_row_major(const f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result) NO_EXCEPT
 {
     __m128 vec = _mm_load_ps(vector);
 
@@ -1198,7 +1205,7 @@ void mat4vec4_mult_sse(const f32* __restrict matrix, const f32* __restrict vecto
 
 // @question could simple mul add sse be faster?
 FORCE_INLINE
-void mat4vec4_mult_sse(const __m128* __restrict matrix, const __m128* __restrict vector, f32* __restrict result) NO_EXCEPT
+void mat4vec4_mult_sse_row_major(const __m128* __restrict matrix, const __m128* __restrict vector, f32* __restrict result) NO_EXCEPT
 {
     result[0] = _mm_cvtss_f32(_mm_dp_ps(matrix[0], *vector, 0xF1));
     result[1] = _mm_cvtss_f32(_mm_dp_ps(matrix[1], *vector, 0xF1));
@@ -1208,7 +1215,7 @@ void mat4vec4_mult_sse(const __m128* __restrict matrix, const __m128* __restrict
 
 // @question could simple mul add sse be faster?
 FORCE_INLINE
-void mat4vec4_mult_sse(const __m128* __restrict matrix, const __m128* __restrict vector, __m128* __restrict result) NO_EXCEPT
+void mat4vec4_mult_sse_row_major(const __m128* __restrict matrix, const __m128* __restrict vector, __m128* __restrict result) NO_EXCEPT
 {
     result[0] = _mm_dp_ps(matrix[0], *vector, 0xF1);
     result[1] = _mm_dp_ps(matrix[1], *vector, 0xF1);
@@ -1218,7 +1225,7 @@ void mat4vec4_mult_sse(const __m128* __restrict matrix, const __m128* __restrict
 #endif
 
 CONSTEXPR FORCE_INLINE
-void mat4mat4_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict result) NO_EXCEPT
+void mat4mat4_mult_row_major(const f32* __restrict a, const f32* __restrict b, f32* __restrict result) NO_EXCEPT
 {
     result[0] = a[0] * b[0] + a[1] * b[4] + a[2] * b[8] + a[3] * b[12];
     result[1] = a[0] * b[1] + a[1] * b[5] + a[2] * b[9] + a[3] * b[13];
@@ -1248,10 +1255,10 @@ void mat4mat4_mult(const f32* __restrict a, const f32* __restrict b, f32* __rest
     #define MATRIX_FMA_AVAILABLE 1
 #endif
 
-// Same result as mat4mat4_mult (result row i = sum a[i][k] * b row k)
+// Same result as mat4mat4_mult_row_major (result row i = sum a[i][k] * b row k)
 // Uses unaligned loads/stores -> no alignment requirements
 inline
-void mat4mat4_mult_simd(const f32* __restrict a, const f32* __restrict b, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+void mat4mat4_mult_simd_row_major(const f32* __restrict a, const f32* __restrict b, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     #if defined(__ARM_NEON)
         if (steps >= 4) {
@@ -1299,13 +1306,13 @@ void mat4mat4_mult_simd(const f32* __restrict a, const f32* __restrict b, f32* _
         }
     #endif
 
-    mat4mat4_mult(a, b, result);
+    mat4mat4_mult_row_major(a, b, result);
 }
 
 /**
- * 4x4 f64 matrix multiplication, same layout/result as mat4mat4_mult (result row i = sum a[i][k] * b row k)
+ * 4x4 f64 matrix multiplication, same layout/result as mat4mat4_mult_row_major (result row i = sum a[i][k] * b row k)
  *
- * For column major matrices (OpenGL) this calculates b * a
+ * For column major matrices this calculates b * a (@see mat4mat4_mult_f64)
  * f64 is required if the matrices contain large world positions (e.g. inverse of a view projection)
  *
  * @param const f64*    a       Matrix
@@ -1316,7 +1323,7 @@ void mat4mat4_mult_simd(const f32* __restrict a, const f32* __restrict b, f32* _
  * @return void
  */
 inline
-void mat4mat4_mult_f64(const f64* __restrict a, const f64* __restrict b, f64* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+void mat4mat4_mult_f64_row_major(const f64* __restrict a, const f64* __restrict b, f64* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
 {
     #if defined(__ARM_NEON)
         // 128 bit = 2 f64 -> one row = 2 registers
@@ -1553,7 +1560,7 @@ void mat4_perspective_sparse_rh(
 }
 
 CONSTEXPR FORCE_INLINE
-void mat4_ortho_sparse_lh(
+void mat4_ortho_sparse_lh_row_major(
     f32 matrix[16],
     f32 left, f32 right, f32 bottom, f32 top,
     f32 znear, f32 zfar
@@ -1617,38 +1624,6 @@ void mat4_ortho_sparse_rh_opengl(
 }
 
 CONSTEXPR FORCE_INLINE
-void mat4_ortho_sparse_rh_software(
-    f32 matrix[16],
-    f32 left, f32 right, f32 bottom, f32 top,
-    f32 znear, f32 zfar
-) NO_EXCEPT
-{
-    const f32 rl_delta = right - left;
-    const f32 tb_delta = top - bottom;
-    const f32 fn_delta = zfar - znear;
-
-    matrix[0] = 2.0f / rl_delta;
-    //matrix[1] = 0.0f;
-    //matrix[2] = 0.0f;
-    //matrix[3] = 0.0f;
-
-    //matrix[4] = 0.0f;
-    matrix[5] = 2.0f / tb_delta;
-    //matrix[6] = 0.0f;
-    //matrix[7] = 0.0f;
-
-    //matrix[8] = 0.0f;
-    //matrix[9] = 0.0f;
-    matrix[10] = -2.0f / fn_delta;
-    //matrix[11] = 0.0f;
-
-    matrix[12] = -(right + left) / rl_delta;
-    matrix[13] = -(top + bottom) / tb_delta;
-    matrix[14] = -(zfar + znear) / fn_delta;
-    matrix[15] = 1.0f;
-}
-
-CONSTEXPR FORCE_INLINE
 void mat4_ortho_sparse_rh_vulkan(
     f32 matrix[16],
     f32 left, f32 right, f32 bottom, f32 top,
@@ -1681,7 +1656,7 @@ void mat4_ortho_sparse_rh_vulkan(
 }
 
 CONSTEXPR FORCE_INLINE
-void mat4_translate(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
+void mat4_translate_row_major(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
 {
     matrix[3]  += matrix[0] * dx + matrix[1] * dy + matrix[2]  * dz;
     matrix[7]  += matrix[4] * dx + matrix[5] * dy + matrix[6]  * dz;
@@ -1690,7 +1665,7 @@ void mat4_translate(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
 }
 
 CONSTEXPR FORCE_INLINE
-void mat4_translation(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
+void mat4_translation_row_major(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
 {
     matrix[0]  = 1.0f;  matrix[1] = 0.0f; matrix[2]  = 0.0f;  matrix[3] = dx;
     matrix[4]  = 0.0f;  matrix[5] = 1.0f; matrix[6]  = 0.0f;  matrix[7] = dy;
@@ -1699,7 +1674,7 @@ void mat4_translation(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
 }
 
 CONSTEXPR FORCE_INLINE
-void mat4_translation_sparse(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
+void mat4_translation_sparse_row_major(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
 {
     matrix[3] = dx;
     matrix[7] = dy;
@@ -1812,6 +1787,406 @@ void mat2_transpose(f32 matrix[4]) NO_EXCEPT
     const f32 temp = matrix[1];
     matrix[1] = matrix[2];
     matrix[2] = temp;
+}
+
+/////////////////////////////////////////////////////////////
+// Column major (default convention, see top of the file)
+/////////////////////////////////////////////////////////////
+
+/**
+ * Converts an affine 4x3 matrix (4 columns with 3 rows, no projection row) into a 4x4 matrix
+ *
+ * @param const f32*    matrix  4x3 (12 values)
+ * @param f32*          result  4x4 (16 values)
+ *
+ * @return void
+ */
+CONSTEXPR FORCE_INLINE
+void mat4_from_affine(const f32* const __restrict matrix, f32* const __restrict result) NO_EXCEPT
+{
+    result[0] = matrix[0];  result[1] = matrix[1];   result[2] = matrix[2];   result[3] = 0.0f;
+    result[4] = matrix[3];  result[5] = matrix[4];   result[6] = matrix[5];   result[7] = 0.0f;
+    result[8] = matrix[6];  result[9] = matrix[7];   result[10] = matrix[8];  result[11] = 0.0f;
+    result[12] = matrix[9]; result[13] = matrix[10]; result[14] = matrix[11]; result[15] = 1.0f;
+}
+
+/**
+ * Transforms a point (w = 1) with an affine 4x4 matrix
+ *
+ * @param const f32*    matrix  Matrix
+ * @param const f32*    point   Point (3 values)
+ * @param f32*          result  Transformed point (3 values, must not alias point)
+ *
+ * @return void
+ */
+CONSTEXPR FORCE_INLINE
+void mat4_transform_point(
+    const f32* const __restrict matrix,
+    const f32* const __restrict point,
+    f32* const __restrict result
+) NO_EXCEPT
+{
+    for (int32 i = 0; i < 3; ++i) {
+        result[i] = matrix[i] * point[0] + matrix[4 + i] * point[1] + matrix[8 + i] * point[2] + matrix[12 + i];
+    }
+}
+
+/**
+ * Largest axis scale of a 4x4 matrix (length of the longest basis vector)
+ *
+ * E.g. to scale a bounding sphere radius with the model matrix
+ *
+ * @param const f32* matrix Matrix
+ *
+ * @return f32
+ */
+inline
+f32 mat4_scale_max(const f32* const matrix) NO_EXCEPT
+{
+    f32 scale = 0.0f;
+    for (int32 c = 0; c < 3; ++c) {
+        const f32* const axis = &matrix[c * 4];
+        scale = oms_max(scale, axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    }
+
+    return sqrtf(scale);
+}
+
+/**
+ * Rotation around an axis (Rodrigues)
+ *
+ * @param f32*  matrix  Result
+ * @param f32   x       Axis x (axis must be normalized)
+ * @param f32   y       Axis y
+ * @param f32   z       Axis z
+ * @param f32   angle   Angle in rad
+ *
+ * @return void
+ */
+inline
+void mat4_rotation(f32 matrix[16], f32 x, f32 y, f32 z, f32 angle) NO_EXCEPT
+{
+    // Column major = transposed row major
+    mat4_rotation_row_major(matrix, x, y, z, angle);
+    mat4_transpose(matrix);
+}
+
+/**
+ * Rotation from euler angles (rad)
+ *
+ * @param f32*  matrix  Result
+ * @param f32   pitch   Pitch
+ * @param f32   yaw     Yaw
+ * @param f32   roll    Roll
+ *
+ * @return void
+ */
+inline
+void mat4_rotation(f32 matrix[16], f32 pitch, f32 yaw, f32 roll) NO_EXCEPT
+{
+    mat4_rotation_row_major(matrix, pitch, yaw, roll);
+    mat4_transpose(matrix);
+}
+
+/**
+ * result = M * v (3x3)
+ *
+ * @param const f32*    matrix  Matrix
+ * @param const f32*    vector  Vector
+ * @param f32*          result  Result (must not alias vector)
+ *
+ * @return void
+ */
+CONSTEXPR FORCE_INLINE
+void mat3vec3_mult(const f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result) NO_EXCEPT
+{
+    result[0] = matrix[0] * vector[0] + matrix[3] * vector[1] + matrix[6] * vector[2];
+    result[1] = matrix[1] * vector[0] + matrix[4] * vector[1] + matrix[7] * vector[2];
+    result[2] = matrix[2] * vector[0] + matrix[5] * vector[1] + matrix[8] * vector[2];
+}
+
+/**
+ * result = M * v (4x4)
+ *
+ * Column major is the natural SIMD layout: result = column0 * v.x + column1 * v.y + column2 * v.z + column3 * v.w
+ * (no horizontal adds/dot products)
+ *
+ * @param const f32*    matrix  Matrix
+ * @param const f32*    vector  Vector
+ * @param f32*          result  Result (must not alias vector)
+ * @param int32         steps   SIMD step size
+ *
+ * @return void
+ */
+FORCE_INLINE
+void mat4vec4_mult(
+    const f32* __restrict matrix,
+    const f32* __restrict vector,
+    f32* __restrict result,
+    MAYBE_UNUSED int32 steps = 4
+) NO_EXCEPT
+{
+    #if defined(__ARM_NEON)
+        if (steps >= 4) {
+            float32x4_t r = vmulq_n_f32(vld1q_f32(&matrix[0]), vector[0]);
+            r = vfmaq_n_f32(r, vld1q_f32(&matrix[4]), vector[1]);
+            r = vfmaq_n_f32(r, vld1q_f32(&matrix[8]), vector[2]);
+            r = vfmaq_n_f32(r, vld1q_f32(&matrix[12]), vector[3]);
+            vst1q_f32(result, r);
+
+            return;
+        }
+    #elif defined(__SSE4_2__)
+        if (steps >= 4) {
+            __m128 r = _mm_mul_ps(_mm_loadu_ps(&matrix[0]), _mm_set1_ps(vector[0]));
+
+            #if defined(MATRIX_FMA_AVAILABLE)
+                r = _mm_fmadd_ps(_mm_loadu_ps(&matrix[4]), _mm_set1_ps(vector[1]), r);
+                r = _mm_fmadd_ps(_mm_loadu_ps(&matrix[8]), _mm_set1_ps(vector[2]), r);
+                r = _mm_fmadd_ps(_mm_loadu_ps(&matrix[12]), _mm_set1_ps(vector[3]), r);
+            #else
+                r = _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(&matrix[4]), _mm_set1_ps(vector[1])));
+                r = _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(&matrix[8]), _mm_set1_ps(vector[2])));
+                r = _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(&matrix[12]), _mm_set1_ps(vector[3])));
+            #endif
+
+            _mm_storeu_ps(result, r);
+
+            return;
+        }
+    #endif
+
+    for (int32 i = 0; i < 4; ++i) {
+        result[i] = matrix[i] * vector[0] + matrix[4 + i] * vector[1] + matrix[8 + i] * vector[2] + matrix[12 + i] * vector[3];
+    }
+}
+
+FORCE_INLINE
+void mat4vec4_mult(const v16_f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    mat4vec4_mult(matrix->vec, vector, result, steps);
+}
+
+FORCE_INLINE
+v4_f32 mat4vec4_mult(const f32* __restrict matrix, const f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    alignas(16) v4_f32 result;
+    mat4vec4_mult(matrix, vector, result.vec, steps);
+
+    return result;
+}
+
+FORCE_INLINE
+v4_f32 mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    alignas(16) v4_f32 result;
+    mat4vec4_mult(matrix->vec, vector->vec, result.vec, steps);
+
+    return result;
+}
+
+FORCE_INLINE
+void mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    mat4vec4_mult(matrix->vec, vector->vec, result->vec, steps);
+}
+
+FORCE_INLINE
+void mat4vec4_mult(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    mat4vec4_mult(matrix->vec, vector->vec, result, steps);
+}
+
+FORCE_INLINE
+void mat4vec4_mult_scalar(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result) NO_EXCEPT
+{
+    mat4vec4_mult(matrix->vec, vector->vec, result->vec, 1);
+}
+
+FORCE_INLINE
+v4_f32 mat4vec4_mult_sse(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    return mat4vec4_mult(matrix, vector, steps);
+}
+
+FORCE_INLINE
+void mat4vec4_mult_sse(const v16_f32* __restrict matrix, const v4_f32* __restrict vector, v4_f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    mat4vec4_mult(matrix->vec, vector->vec, result->vec, steps);
+}
+
+// x86 only (no runtime step size): only use them in code that is itself guarded by __SSE4_2__
+#if defined(__SSE4_2__)
+// matrix = 4 columns
+FORCE_INLINE
+__m128 mat4vec4_mult_sse(const __m128* __restrict matrix, __m128 vector) NO_EXCEPT
+{
+    __m128 r = _mm_mul_ps(matrix[0], _mm_shuffle_ps(vector, vector, _MM_SHUFFLE(0, 0, 0, 0)));
+    r = _mm_add_ps(r, _mm_mul_ps(matrix[1], _mm_shuffle_ps(vector, vector, _MM_SHUFFLE(1, 1, 1, 1))));
+    r = _mm_add_ps(r, _mm_mul_ps(matrix[2], _mm_shuffle_ps(vector, vector, _MM_SHUFFLE(2, 2, 2, 2))));
+    r = _mm_add_ps(r, _mm_mul_ps(matrix[3], _mm_shuffle_ps(vector, vector, _MM_SHUFFLE(3, 3, 3, 3))));
+
+    return r;
+}
+
+FORCE_INLINE
+void mat4vec4_mult_sse(const f32* __restrict matrix, const f32* __restrict vector, f32* __restrict result) NO_EXCEPT
+{
+    mat4vec4_mult(matrix, vector, result, 4);
+}
+
+FORCE_INLINE
+void mat4vec4_mult_sse(const __m128* __restrict matrix, const __m128* __restrict vector, f32* __restrict result) NO_EXCEPT
+{
+    _mm_storeu_ps(result, mat4vec4_mult_sse(matrix, *vector));
+}
+
+FORCE_INLINE
+void mat4vec4_mult_sse(const __m128* __restrict matrix, const __m128* __restrict vector, __m128* __restrict result) NO_EXCEPT
+{
+    *result = mat4vec4_mult_sse(matrix, *vector);
+}
+#endif
+
+/**
+ * result = a * b (b is applied first)
+ *
+ * Column major a * b has the memory layout of the row major b * a -> the row major implementations are reused
+ *
+ * @param const f32*    a       Matrix
+ * @param const f32*    b       Matrix
+ * @param f32*          result  Result (must not alias a or b)
+ *
+ * @return void
+ */
+CONSTEXPR FORCE_INLINE
+void mat4mat4_mult(const f32* __restrict a, const f32* __restrict b, f32* __restrict result) NO_EXCEPT
+{
+    mat4mat4_mult_row_major(b, a, result);
+}
+
+// SIMD version of mat4mat4_mult (result = a * b)
+FORCE_INLINE
+void mat4mat4_mult_simd(const f32* __restrict a, const f32* __restrict b, f32* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    mat4mat4_mult_simd_row_major(b, a, result, steps);
+}
+
+/**
+ * f64 version of mat4mat4_mult (result = a * b)
+ *
+ * f64 is required if the matrices contain large world positions (e.g. inverse of a view projection)
+ *
+ * @param const f64*    a       Matrix
+ * @param const f64*    b       Matrix
+ * @param f64*          result  Result (must not alias a or b)
+ * @param int32         steps   SIMD step size in f32 lanes (8 = 256 bit -> 4 f64 per register)
+ *
+ * @return void
+ */
+FORCE_INLINE
+void mat4mat4_mult_f64(const f64* __restrict a, const f64* __restrict b, f64* __restrict result, MAYBE_UNUSED int32 steps = 4) NO_EXCEPT
+{
+    mat4mat4_mult_f64_row_major(b, a, result, steps);
+}
+
+/**
+ * Orthographic projection (left handed, depth [-1, 1])
+ *
+ * @param f32*  matrix  Result (only the non-zero entries are written)
+ *
+ * @return void
+ */
+CONSTEXPR FORCE_INLINE
+void mat4_ortho_sparse_lh(
+    f32 matrix[16],
+    f32 left, f32 right, f32 bottom, f32 top,
+    f32 znear, f32 zfar
+) NO_EXCEPT
+{
+    const f32 rl_delta = right - left;
+    const f32 tb_delta = top - bottom;
+    const f32 fn_delta = zfar - znear;
+
+    matrix[0] = 2.0f / rl_delta;
+    matrix[5] = 2.0f / tb_delta;
+    matrix[10] = 2.0f / fn_delta;
+
+    matrix[12] = -(right + left) / rl_delta;
+    matrix[13] = -(top + bottom) / tb_delta;
+    matrix[14] = -(zfar + znear) / fn_delta;
+    matrix[15] = 1.0f;
+}
+
+/**
+ * matrix = matrix * translation
+ *
+ * @return void
+ */
+CONSTEXPR FORCE_INLINE
+void mat4_translate(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
+{
+    for (int32 r = 0; r < 4; ++r) {
+        matrix[12 + r] += matrix[r] * dx + matrix[4 + r] * dy + matrix[8 + r] * dz;
+    }
+}
+
+CONSTEXPR FORCE_INLINE
+void mat4_translation(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
+{
+    matrix[0] = 1.0f;  matrix[1] = 0.0f;  matrix[2] = 0.0f;  matrix[3] = 0.0f;
+    matrix[4] = 0.0f;  matrix[5] = 1.0f;  matrix[6] = 0.0f;  matrix[7] = 0.0f;
+    matrix[8] = 0.0f;  matrix[9] = 0.0f;  matrix[10] = 1.0f; matrix[11] = 0.0f;
+    matrix[12] = dx;   matrix[13] = dy;   matrix[14] = dz;   matrix[15] = 1.0f;
+}
+
+// Expects the identity matrix
+CONSTEXPR FORCE_INLINE
+void mat4_translation_sparse(f32 matrix[16], f32 dx, f32 dy, f32 dz) NO_EXCEPT
+{
+    matrix[12] = dx;
+    matrix[13] = dy;
+    matrix[14] = dz;
+}
+
+/**
+ * Inverse of an affine 4x4 matrix (rotation * scale + translation, last row = 0 0 0 1)
+ *
+ * Cheaper than a general inverse. A singular matrix (det = 0) results in a zero 3x3 part.
+ *
+ * @param const f32*    matrix  Matrix
+ * @param f32*          result  Inverse (must not alias matrix)
+ *
+ * @return void
+ */
+CONSTEXPR inline
+void mat4_inverse_affine(const f32* const __restrict matrix, f32* const __restrict result) NO_EXCEPT
+{
+    const f32 a = matrix[0], b = matrix[4], c = matrix[8];
+    const f32 d = matrix[1], e = matrix[5], f = matrix[9];
+    const f32 g = matrix[2], h = matrix[6], i = matrix[10];
+
+    const f32 det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    const f32 inv_det = det != 0.0f ? 1.0f / det : 0.0f;
+
+    result[0] = (e * i - f * h) * inv_det;
+    result[4] = (c * h - b * i) * inv_det;
+    result[8] = (b * f - c * e) * inv_det;
+    result[1] = (f * g - d * i) * inv_det;
+    result[5] = (a * i - c * g) * inv_det;
+    result[9] = (c * d - a * f) * inv_det;
+    result[2] = (d * h - e * g) * inv_det;
+    result[6] = (b * g - a * h) * inv_det;
+    result[10] = (a * e - b * d) * inv_det;
+
+    result[12] = -(result[0] * matrix[12] + result[4] * matrix[13] + result[8] * matrix[14]);
+    result[13] = -(result[1] * matrix[12] + result[5] * matrix[13] + result[9] * matrix[14]);
+    result[14] = -(result[2] * matrix[12] + result[6] * matrix[13] + result[10] * matrix[14]);
+
+    result[3] = 0.0f;
+    result[7] = 0.0f;
+    result[11] = 0.0f;
+    result[15] = 1.0f;
 }
 
 inline
@@ -1942,11 +2317,11 @@ v16_f32 mat4_load(const f32 a[16], MAYBE_UNUSED int32 steps = 4) {
     return result;
 }
 
-CONSTEVAL Array<f32, 16> mat4_scaled_transposed(f32 x, f32 y, f32 z) {
+// Compile time scale matrix (diagonal -> layout independent)
+CONSTEVAL Array<f32, 16> mat4_scaled(f32 x, f32 y, f32 z) {
     Array<f32, 16> m{0};
     mat4_identity_sparse(m.data);
     mat4_scale_sparse(m.data, x, y, z);
-    mat4_transpose(m.data);
 
     return m;
 }

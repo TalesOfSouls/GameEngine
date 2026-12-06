@@ -29,9 +29,6 @@
  * the session is created (e.g. login challenge, chat connect).
  */
 
-#define NET_MESSAGE_HEADER_SIZE 8
-#define NET_MAX_MESSAGE_SIZE (NET_MAX_PAYLOAD_SIZE - NET_MESSAGE_HEADER_SIZE)
-
 enum NetMessageType : uint8 {
     NET_MESSAGE_REQUEST = 1,
     NET_MESSAGE_RESPONSE = 2,
@@ -50,6 +47,14 @@ struct NetMessageHeader {
     // @question We may move this to the payload since it might not be usefull for every packet
     int16 status;
 };
+
+// Bytes of the header on the wire (the fields without the padding of the struct)
+#define NET_MESSAGE_HEADER_SIZE ( \
+    MEMBER_SIZEOF(NetMessageHeader, type) + MEMBER_SIZEOF(NetMessageHeader, operation) \
+    + MEMBER_SIZEOF(NetMessageHeader, request_id) + MEMBER_SIZEOF(NetMessageHeader, status) \
+)
+
+#define NET_MAX_MESSAGE_SIZE (NET_MAX_PAYLOAD_SIZE - NET_MESSAGE_HEADER_SIZE)
 
 /**
  * A complete request message and its request id

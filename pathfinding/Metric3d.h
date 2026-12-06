@@ -75,10 +75,10 @@ f32 angular_separation_3d(v3_f32 a, v3_f32 b) {
 }
 
 // Hamming distance for arrays
-CONSTEXPR int32 hamming(int32* __restrict a, int32* __restrict b, int32 size) {
+CONSTEXPR int32 hamming(int32* __restrict a, int32* __restrict b, int32 count) {
     int32 dist = 0;
 
-    for (int32 i = 0; i < size; ++i) {
+    for (int32 i = 0; i < count; ++i) {
         if (a[i] != b[i]) {
             ++dist;
         }
