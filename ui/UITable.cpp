@@ -462,12 +462,14 @@ bool ui_table_hover(UILayout* const layout, UITable* const table, int32 row) NO_
 }
 
 /**
+ * @param int32 row Row to select, -1 = no selection (e.g. empty table)
+ *
  * @return bool true if the selection changed
  */
 inline
 bool ui_table_select(UILayout* const layout, UITable* const table, int32 row) NO_EXCEPT
 {
-    ASSERT_TRUE(row >= 0 && row < table->row_count);
+    ASSERT_TRUE(row >= -1 && row < table->row_count);
 
     if (row == table->selected) {
         return false;

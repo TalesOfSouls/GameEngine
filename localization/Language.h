@@ -12,7 +12,7 @@
 /**
  * TEXT FORMAT: .langtxt, version LANGUAGE_VERSION
  *
- *      version 2
+ *      version 3
  *
  *      // Comment (only full line comments)
  *      menu_quit: Quit                     <- "key: value"
