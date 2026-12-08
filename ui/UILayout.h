@@ -203,6 +203,8 @@ enum UILayoutDirty : byte {
 enum UILayoutPointerForced : byte {
     UI_POINTER_FORCED_NONE = 0,
 
+    // @question Explain why we need two enum values (one for current frame, one for previous frame)
+
     // Every open window that needs the pointer sets this during the tick
     UI_POINTER_FORCED_REQUEST = 1 << 0,
 

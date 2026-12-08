@@ -3137,7 +3137,7 @@ byte ui_input(
 }
 
 /**
- * Text + focus actions of all inputs (keyboard, controller, ...)
+ * Handles text + focus actions of all inputs (keyboard, controller, ...)
  *
  * The text is only filled while a text element is edited (the keyboard keys don't trigger hotkeys then).
  * The focus actions are the navigation bits of the frames (UI_NAVIGATION_NEXT ... UI_NAVIGATION_CANCEL).

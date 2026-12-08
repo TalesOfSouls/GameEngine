@@ -195,18 +195,20 @@ GpuFence gpuapi_fence_create() NO_EXCEPT
 FORCE_INLINE
 void gpuapi_fence_lock(GpuFence* const fence) NO_EXCEPT
 {
-    if (fence) {
-        ASSERT_TRUE(false);
-        glDeleteSync(*fence);
-        *fence = 0;
+    if (!fence) {
+        return;
     }
+
+    ASSERT_TRUE(false);
+    glDeleteSync(*fence);
+    *fence = 0;
 }
 
 FORCE_INLINE
 void gpuapi_fence_unlock(GpuFence* const fence) NO_EXCEPT
 {
     // Fence already exists
-    if (*fence) {
+    if (!fence || *fence) {
         return;
     }
 
