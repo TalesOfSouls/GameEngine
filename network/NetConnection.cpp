@@ -745,7 +745,7 @@ int32 net_client_write_hello(const NetConnection* const __restrict conn, byte* c
         return 0;
     }
 
-    byte payload[NET_HELLO_PAYLOAD_SIZE] = {0};
+    byte payload[NET_HELLO_PAYLOAD_SIZE] = {};
     memcpy(payload, conn->handshake_public, X25519_KEY_SIZE);
     memcpy(payload + X25519_KEY_SIZE, conn->cookie, NET_COOKIE_SIZE);
 
@@ -777,7 +777,7 @@ int32 net_client_handshake_read(
             return NET_HANDSHAKE_INVALID;
         }
 
-        memcpy(conn->cookie, in + NET_HEADER_SIZE, NET_COOKIE_SIZE);
+        memcpy(conn->cookie, in + NET_HEADER_SIZE, sizeof(conn->cookie));
 
         return NET_HANDSHAKE_COOKIE_RECEIVED;
     }
@@ -842,9 +842,9 @@ int32 net_client_handshake_read(
         return NET_HANDSHAKE_INVALID;
     }
 
-    memcpy(conn->tx_key, client_to_server, NET_KEY_SIZE);
-    memcpy(conn->rx_key, server_to_client, NET_KEY_SIZE);
-    memcpy(conn->peer_public, server_public, X25519_KEY_SIZE);
+    memcpy(conn->tx_key, client_to_server, sizeof(conn->tx_key));
+    memcpy(conn->rx_key, server_to_client, sizeof(conn->rx_key));
+    memcpy(conn->peer_public, server_public, sizeof(conn->peer_public));
 
     ct_memzero(client_to_server, sizeof(client_to_server));
     ct_memzero(server_to_client, sizeof(server_to_client));

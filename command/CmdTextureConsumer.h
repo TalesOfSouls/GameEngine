@@ -57,7 +57,7 @@ Asset* cmd_texture_load_sync(
     int32 asset_id
 ) NO_EXCEPT
 {
-    LOG_1("[INFO] Load texture %d", {DATA_TYPE_INT32, &asset_id});
+    LOG_1("[INFO] Load texture %d", asset_id);
 
     // Check if asset already loaded
     char id_str[9];
@@ -134,7 +134,7 @@ Asset* cmd_texture_atlas_load(
     int32 asset_id
 ) NO_EXCEPT
 {
-    LOG_1("[INFO] Load texture %d", {DATA_TYPE_INT32, &asset_id});
+    LOG_1("[INFO] Load texture %d", asset_id);
 
     // Check if asset already loaded
     char id_str[9];

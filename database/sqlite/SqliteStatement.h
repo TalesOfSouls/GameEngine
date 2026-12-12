@@ -57,7 +57,7 @@ int32 db_stmt_prepare(
     );
 
     if (rc != SQLITE_OK) {
-        LOG_1("[ERROR] SQLite prepare failed: %s", {DATA_TYPE_CHAR_STR, sqlite3_errmsg((sqlite3 *) con->handle)});
+        LOG_1("[ERROR] SQLite prepare failed: %s", sqlite3_errmsg((sqlite3 *) con->handle));
         statement->stmt = NULL;
     }
 

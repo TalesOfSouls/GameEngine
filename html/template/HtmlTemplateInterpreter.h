@@ -143,7 +143,7 @@ void html_template_variable_set(const char* __restrict name, HtmlTemplateValue v
 
         ++symbol_table_size;
     } else {
-        print_fast(simple_string_literal<const char>("Error: Symbol table overflow\n"));
+        print_fast(C_STR_LEN("Error: Symbol table overflow\n"));
         exit(1);
     }
 }
@@ -206,12 +206,12 @@ HtmlTemplateValue html_template_expression_eval(HtmlTemplateASTNode* node, HtmlT
 
                 return result;
             } else {
-                print_fast(simple_string_literal<const char>("Error: Incompatible types for binary operation\n"));
+                print_fast(C_STR_LEN("Error: Incompatible types for binary operation\n"));
                 exit(1);
             }
         }
         default:
-            print_fast(simple_string_literal<const char>("Error: Unknown node type in expression\n"));
+            print_fast(C_STR_LEN("Error: Unknown node type in expression\n"));
             exit(1);
     }
 }
@@ -258,11 +258,11 @@ bool html_template_condition_eval(HtmlTemplateASTNode *node, HtmlTemplateContext
                 exit(1);
             }
         } else {
-            print_fast(simple_string_literal<const char>("Error: Incompatible types for comparison\n"));
+            print_fast(C_STR_LEN("Error: Incompatible types for comparison\n"));
             exit(1);
         }
     } else {
-        print_fast(simple_string_literal<const char>("Error: Expected a binary operation in condition\n"));
+        print_fast(C_STR_LEN("Error: Expected a binary operation in condition\n"));
         exit(1);
     }
 }

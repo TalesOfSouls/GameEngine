@@ -56,7 +56,7 @@ bool socket_server_udp_create(SocketConnection* con, const char* host = NULL) {
     if (host && host[0] && inet_pton(AF_INET6, host, &con->addr.sin6_addr) != 1) {
         in_addr ipv4;
         if (inet_pton(AF_INET, host, &ipv4) != 1) {
-            LOG_1("[ERROR] Invalid bind address %s", {DATA_TYPE_CHAR_STR, (void *) host});
+            LOG_1("[ERROR] Invalid bind address %s", host);
 
             closesocket(con->sd);
             con->sd = SOCKET_INVALID;

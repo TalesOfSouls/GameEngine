@@ -169,7 +169,7 @@ int32 self_file_path(const char** path) NO_EXCEPT
             return 0;
         }
 
-        spath_length = wchar_to_char(spath, wide, PATH_MAX_LENGTH - 1);
+        spath_length = wchar_to_char(spath, wide, (int32) sizeof(spath) - 1);
     }
 
     *path = spath;
@@ -930,7 +930,7 @@ inline bool directory_copy(
     }
 
     char search_path[PATH_MAX_LENGTH];
-    sprintf_fast(search_path, PATH_MAX_LENGTH, "%s\\*", src);
+    sprintf_fast(search_path, (int32) sizeof(search_path), "%s\\*", src);
 
     WIN32_FIND_DATAW ffd;
     HANDLE hFind = FindFirstFileWrapper(search_path, &ffd);
@@ -947,13 +947,13 @@ inline bool directory_copy(
         }
 
         char name[PATH_MAX_LENGTH];
-        wchar_to_char(name, ffd.cFileName, PATH_MAX_LENGTH - 1);
+        wchar_to_char(name, ffd.cFileName, (int32) sizeof(name) - 1);
 
         char src_item[PATH_MAX_LENGTH];
         char dst_item[PATH_MAX_LENGTH];
 
-        sprintf_fast(src_item, PATH_MAX_LENGTH, "%s/%s", src, name);
-        sprintf_fast(dst_item, PATH_MAX_LENGTH, "%s/%s", dst, name);
+        sprintf_fast(src_item, (int32) sizeof(src_item), "%s/%s", src, name);
+        sprintf_fast(dst_item, (int32) sizeof(dst_item), "%s/%s", dst, name);
 
         if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             if (!directory_copy(src_item, dst_item)) {
@@ -1509,7 +1509,7 @@ void iterate_directory(
 
     WIN32_FIND_DATAW find_file_data;
     char search_path[PATH_MAX_LENGTH];
-    sprintf_fast(search_path, PATH_MAX_LENGTH, "%s/*", base_path);
+    sprintf_fast(search_path, (int32) sizeof(search_path), "%s/*", base_path);
 
     HANDLE hFind = FindFirstFileWrapper(search_path, &find_file_data);
     if (hFind == INVALID_HANDLE_VALUE) {
@@ -1710,7 +1710,7 @@ inline
 int32 directory_list_subdirectories(const char* path, char* names, int32 name_size, int32 count) NO_EXCEPT
 {
     char search_path[PATH_MAX_LENGTH];
-    sprintf_fast(search_path, PATH_MAX_LENGTH, "%s/*", path);
+    sprintf_fast(search_path, (int32) sizeof(search_path), "%s/*", path);
 
     WIN32_FIND_DATAW find_data;
     HANDLE find = FindFirstFileWrapper(search_path, &find_data);
@@ -1725,7 +1725,7 @@ int32 directory_list_subdirectories(const char* path, char* names, int32 name_si
         }
 
         char name[PATH_MAX_LENGTH];
-        const int32 name_length = wchar_to_char(name, find_data.cFileName, PATH_MAX_LENGTH - 1);
+        const int32 name_length = wchar_to_char(name, find_data.cFileName, (int32) sizeof(name) - 1);
         if (name_length >= name_size) {
             continue;
         }

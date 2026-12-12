@@ -53,7 +53,7 @@ void hashmap_alloc(HashMapT<T>* const hm, int32 capacity, int32 max_capacity, in
     max_capacity = ALIGN_UP(max_capacity, 2);
     ASSERT_TRUE(capacity <= 0xFFFF);
 
-    LOG_1("[INFO] Allocate HashMapT for %n elements", {DATA_TYPE_INT32, &capacity});
+    LOG_1("[INFO] Allocate HashMapT for %n elements", capacity);
     chunk_alloc(&hm->buf, capacity, max_capacity, alignment);
     hashmap_clear_entries(hm);
 }
@@ -74,7 +74,7 @@ void hashmap_alloc(HashMapT<T>* const hm, MemoryArena* mem, int32 capacity, int3
     max_capacity = ALIGN_UP(max_capacity, 2);
     ASSERT_TRUE(capacity <= 0xFFFF);
 
-    LOG_1("[INFO] Allocate HashMapT for %n elements", {DATA_TYPE_INT32, &capacity});
+    LOG_1("[INFO] Allocate HashMapT for %n elements", capacity);
     chunk_alloc(&hm->buf, mem, capacity, max_capacity, alignment);
     hashmap_clear_entries(hm);
 }
@@ -84,7 +84,7 @@ inline
 void hashmap_init(HashMapT<T>* const hm, int32 count, byte* const buf, int32 alignment = sizeof(size_t)) NO_EXCEPT
 {
     ASSERT_TRUE(count <= 0xFFFF);
-    LOG_1("[INFO] Create HashMapT for %n elements", {DATA_TYPE_INT32, &count});
+    LOG_1("[INFO] Create HashMapT for %n elements", count);
     chunk_init(&hm->buf, buf, count, alignment);
 
     ASSERT_MEM_ZERO(
@@ -101,7 +101,7 @@ inline
 void hashmap_init(HashMapT<T>* const hm, int32 count, BufferMemory* const buf, int32 alignment = sizeof(size_t)) NO_EXCEPT
 {
     ASSERT_TRUE(count <= 0xFFFF);
-    LOG_1("[INFO] Create HashMapT for %n elements", {DATA_TYPE_INT32, &count});
+    LOG_1("[INFO] Create HashMapT for %n elements", count);
     chunk_init(&hm->buf, buf, count, alignment);
 
     ASSERT_MEM_ZERO(

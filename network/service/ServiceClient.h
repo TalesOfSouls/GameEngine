@@ -239,7 +239,7 @@ bool service_client_heartbeat_locked(
     uint8 state
 ) NO_EXCEPT
 {
-    ServiceHeartbeatRequest request = {0};
+    ServiceHeartbeatRequest request = {};
     request.active_players = active_players;
     request.state = state;
 

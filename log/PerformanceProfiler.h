@@ -337,11 +337,11 @@ void performance_log_to_file() NO_EXCEPT
     }
 
     MAYBE_UNUSED const int32 count = PROFILE_SIZE;
-    LOG_1("[BEGIN] Performance log (count %d)", {DATA_TYPE_INT32, &count});
+    LOG_1("[BEGIN] Performance log (count %d)", count);
     PSEUDO_USE(count);
 
     MAYBE_UNUSED const int32 size = sizeof(*_perf_stats);
-    LOG_1(simple_string_init((char *) _perf_stats, size), {DATA_TYPE_BYTE_ARRAY, (void *) &size});
+    LOG_1(simple_string_init((char *) _perf_stats, size), LogData(DATA_TYPE_BYTE_ARRAY));
     PSEUDO_USE(size);
 
     LOG_1("[END] Performance log");
@@ -363,7 +363,7 @@ void performance_log_to_file_formatted() NO_EXCEPT
     }
 
     MAYBE_UNUSED const int32 count = PROFILE_SIZE;
-    LOG_1("[BEGIN] Formatted performance log (count %d)", {DATA_TYPE_INT32, &count});
+    LOG_1("[BEGIN] Formatted performance log (count %d)", count);
     PSEUDO_USE(count);
 
     const int32 pos = _perf_stats->session_active.load()
@@ -380,7 +380,7 @@ void performance_log_to_file_formatted() NO_EXCEPT
                 perf->total_cycle
             );
 
-            LOG_1(simple_string_init((char *) line, length), {DATA_TYPE_BYTE_ARRAY, (void *) &length});
+            LOG_1(simple_string_init((char *) line, length), LogData(DATA_TYPE_BYTE_ARRAY));
             PSEUDO_USE(length);
         }
     }
@@ -526,23 +526,23 @@ struct PerformanceProfiler {
                 if (this->is_wchar) {
                     LOG_2(
                         "[PERF] %s (%w): %n cycles",
-                        {DATA_TYPE_CHAR_STR, (void *) perf->name},
-                        {DATA_TYPE_WCHAR_STR, (void *) this->info_msg},
-                        {DATA_TYPE_INT64, (void *) &perf->total_cycle},
+                        perf->name,
+                        (const wchar_t *) this->info_msg,
+                        perf->total_cycle,
                     );
                 } else {
                     LOG_2(
                         "[PERF] %s (%s): %n cycles",
-                        {DATA_TYPE_CHAR_STR, (void *) perf->name},
-                        {DATA_TYPE_CHAR_STR, (void *) this->info_msg},
-                        {DATA_TYPE_INT64, (void *) &perf->total_cycle},
+                        perf->name,
+                        this->info_msg,
+                        perf->total_cycle,
                     );
                 }
             } else {
                 LOG_2(
                     "[PERF] %s: %n cycles",
-                    {DATA_TYPE_CHAR_STR, (void *) perf->name},
-                    {DATA_TYPE_INT64, (void *) &perf->total_cycle},
+                    perf->name,
+                    perf->total_cycle,
                 );
             }
         }

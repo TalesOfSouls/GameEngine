@@ -33,7 +33,7 @@ void hkdf_sha256_extract(
     byte* const prk
 ) NO_EXCEPT
 {
-    static const byte zero_salt[HMAC_SHA256_DIGEST_SIZE] = {0};
+    static const byte zero_salt[HMAC_SHA256_DIGEST_SIZE] = {};
 
     if (!salt || !salt_size) {
         hmac_sha256(zero_salt, sizeof(zero_salt), ikm, ikm_size, prk);

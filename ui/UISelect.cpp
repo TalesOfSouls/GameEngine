@@ -69,7 +69,7 @@ UISelect* ui_select_create(
         search->owner = ui_element_offset(layout, select);
         // @question Best way to replace this with a localized string?
         //          Probably only possible by using global array for such cases that can be referenced internally
-        ui_input_set_placeholder(layout, search, simple_string_literal<const char>("Search..."));
+        ui_input_set_placeholder(layout, search, C_STR_LEN("Search..."));
 
         select->search = ui_element_offset(layout, search);
         list_y = UI_DEFAULT_ROW_HEIGHT;

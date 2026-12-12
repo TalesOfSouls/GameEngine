@@ -304,11 +304,11 @@ uint32 input_raw_device_change(
             preferred_types
         );
 
-        LOG_TRUE_1(index >= 0, "[INFO] Input device connected to input %d", {DATA_TYPE_INT32, &index});
+        LOG_TRUE_1(index >= 0, "[INFO] Input device connected to input %d", index);
     } else if (wparam == GIDC_REMOVAL) {
         index = rawinput_device_remove(states, count, device);
 
-        LOG_TRUE_1(index >= 0, "[INFO] Input device disconnected from input %d", {DATA_TYPE_INT32, &index});
+        LOG_TRUE_1(index >= 0, "[INFO] Input device disconnected from input %d", index);
     }
 
     return index >= 0 ? (1U << index) : 0;

@@ -72,7 +72,7 @@ void chunk_alloc(
     //memset((void *) buf->free, 0, sizeof(size_t) * ceil_div_pow2<(int32) (sizeof(size_t) * 8)>(capacity));
     ASSERT_MEM_ZERO(buf->memory, buf->size);
 
-    LOG_1("[INFO] Allocated ChunkMemory: %n B", {DATA_TYPE_UINT64, &buf->size});
+    LOG_1("[INFO] Allocated ChunkMemory: %n B", buf->size);
 }
 
 inline
@@ -113,7 +113,7 @@ void chunk_alloc(
     //memset((void *) buf->free, 0, sizeof(size_t) * ceil_div_pow2<(int32) (sizeof(size_t) * 8)>(capacity));
     ASSERT_MEM_ZERO(buf->memory, buf->size);
 
-    LOG_1("[INFO] Allocated ChunkMemory: %n B", {DATA_TYPE_UINT64, &buf->size});
+    LOG_1("[INFO] Allocated ChunkMemory: %n B", buf->size);
 }
 
 inline
@@ -607,7 +607,7 @@ int64 chunk_dump(const ChunkMemory* const buf, byte* data) NO_EXCEPT
 
     data += buf->size;
 
-    LOG_1("[INFO] Dumped ChunkMemory: %n B", {DATA_TYPE_UINT64, (void *) &buf->size});
+    LOG_1("[INFO] Dumped ChunkMemory: %n B", buf->size);
 
     return data - start;
 }
@@ -714,7 +714,7 @@ int64 chunk_load(ChunkMemory* const buf, const byte* data, size_t data_size = 0)
         }
     #endif
 
-    LOG_1("[INFO] Loaded ChunkMemory: %n B", {DATA_TYPE_UINT64, &buf->size});
+    LOG_1("[INFO] Loaded ChunkMemory: %n B", buf->size);
 
     return data - start;
 }

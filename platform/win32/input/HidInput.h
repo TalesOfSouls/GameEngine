@@ -149,7 +149,7 @@ int32 hid_controller_add(
         ASSERT_TRUE(caps.InputReportByteLength <= INPUT_CONTROLLER_REPORT_SIZE);
         LOG_1(
             "[WARNING] HID controller report too large: %d bytes",
-            {DATA_TYPE_UINT16, &caps.InputReportByteLength}
+            caps.InputReportByteLength
         );
 
         return -1;
@@ -225,7 +225,7 @@ int32 hid_controller_add(
 
     LOG_1(
         "[INFO] HID controller connected to input %d (type %d)",
-        {DATA_TYPE_INT32, &index}, {DATA_TYPE_INT32, &input->controller.controller_type}
+        index, (int32) input->controller.controller_type
     );
 
     return index;

@@ -25,6 +25,8 @@
 FORCE_INLINE
 bool secure_random_bytes(void* const data, size_t length) NO_EXCEPT
 {
+    ASSERT_TRUE(data && length);
+
     return BCryptGenRandom(
         NULL,
         (PUCHAR) data,

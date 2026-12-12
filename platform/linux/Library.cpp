@@ -104,7 +104,7 @@ bool library_load(Library* const lib) NO_EXCEPT
         ASSERT_THROW();
 
         const char* const error = dlerror();
-        LOG_1("[ERROR] Couldn't load library %s: %s", {DATA_TYPE_CHAR_STR, (void *) dst.str}, {DATA_TYPE_CHAR_STR, (void *) (error ? error : "unknown")});
+        LOG_1("[ERROR] Couldn't load library %s: %s", dst.str, (error ? error : "unknown"));
 
         return false;
     }
@@ -127,7 +127,7 @@ bool library_bind_functions(Library* const lib) NO_EXCEPT
             ASSERT_THROW();
             lib->is_valid = false;
 
-            LOG_1("[ERROR] Couldn't load library function %s", {DATA_TYPE_CHAR_STR, (void *) lib->function_names[c]});
+            LOG_1("[ERROR] Couldn't load library function %s", lib->function_names[c]);
         }
     }
 
@@ -228,7 +228,7 @@ void library_unload(Library* const lib) NO_EXCEPT
 
         const uint64 modified = file_last_modified(src.str);
         if (!file_copy(src.str, dst.str)) {
-            LOG_1("[ERROR] Couldn't copy library %s", {DATA_TYPE_CHAR_STR, (void *) src.str});
+            LOG_1("[ERROR] Couldn't copy library %s", src.str);
 
             return NULL;
         }
@@ -237,7 +237,7 @@ void library_unload(Library* const lib) NO_EXCEPT
         LibraryHandle const handle = dlopen(dst.str, RTLD_LAZY | RTLD_LOCAL);
         if (!handle) {
             const char* const error = dlerror();
-            LOG_1("[ERROR] Couldn't load library %s: %s", {DATA_TYPE_CHAR_STR, (void *) dst.str}, {DATA_TYPE_CHAR_STR, (void *) (error ? error : "unknown")});
+            LOG_1("[ERROR] Couldn't load library %s: %s", dst.str, (error ? error : "unknown"));
 
             return NULL;
         }
@@ -270,7 +270,7 @@ void library_unload(Library* const lib) NO_EXCEPT
         for (int32 c = 0; c < function_count; ++c) {
             functions[c] = dlsym(handle, function_names[c]);
             if (!functions[c]) {
-                LOG_1("[ERROR] Couldn't find library function %s", {DATA_TYPE_CHAR_STR, (void *) function_names[c]});
+                LOG_1("[ERROR] Couldn't find library function %s", function_names[c]);
 
                 return false;
             }

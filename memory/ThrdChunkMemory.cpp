@@ -574,7 +574,7 @@ int64 chunk_dump(const ThrdChunkMemory* const buf, byte* data) NO_EXCEPT
 
     data += size;
 
-    LOG_1("[INFO] Dumped ChunkMemoryT: %n B", {DATA_TYPE_UINT64, (void *) &size});
+    LOG_1("[INFO] Dumped ChunkMemoryT: %n B", size);
 
     return data - start;
 }
@@ -646,7 +646,7 @@ int64 chunk_load(ThrdChunkMemory* const buf, const byte* data) NO_EXCEPT
         8
     );
 
-    LOG_1("[INFO] Loaded ChunkMemoryT: %n B", {DATA_TYPE_UINT64, &size});
+    LOG_1("[INFO] Loaded ChunkMemoryT: %n B", size);
 
     return data - start;
 }

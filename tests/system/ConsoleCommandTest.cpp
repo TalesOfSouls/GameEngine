@@ -28,7 +28,7 @@ static int16 console_command_test_fail(void* const data, const char* const argum
 {
     (void) data;
     (void) arguments;
-    console_output_append(out, simple_string_literal<const char>("bad\n"));
+    console_output_append(out, C_STR_LEN("bad\n"));
 
     return CONSOLE_STATUS_INVALID_ARGUMENT;
 }
@@ -47,13 +47,13 @@ static void test_console_output_append()
     TEST_EQUALS(out.length, 0);
     TEST_EQUALS(text[0], '\0');
 
-    console_output_append(&out, simple_string_literal<const char>("abc"));
+    console_output_append(&out, C_STR_LEN("abc"));
     TEST_EQUALS(out.length, 3);
     TEST_FALSE(out.truncated);
     TEST_EQUALS(strcmp(text, "abc"), 0);
 
     // 7 characters + \0 fit, the rest is cut
-    console_output_append(&out, simple_string_literal<const char>("defghij"));
+    console_output_append(&out, C_STR_LEN("defghij"));
     TEST_EQUALS(out.length, 7);
     TEST_TRUE(out.truncated);
     TEST_EQUALS(strcmp(text, "abcdefg"), 0);

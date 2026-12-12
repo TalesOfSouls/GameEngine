@@ -134,7 +134,7 @@ static void test_perfect_hashmap_prepare_int32() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 16;
     test_perfect_map_fill_keys(keys, key_count, "asset");
 
@@ -203,7 +203,7 @@ static void test_perfect_hashmap_insert_types() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 8;
     test_perfect_map_fill_keys(keys, key_count, "type");
     const char** key_pointers = test_perfect_map_keys(keys, key_count);
@@ -320,7 +320,7 @@ static void test_perfect_hashmap_insert_types() {
         PerfectHashMap hm = {};
         TEST_NOT_EQUALS(test_perfect_map_prepare(&hm, 64, sizeof(PerfectHashEntryStr), key_pointers, key_count, &ring), NULL);
 
-        char values[key_count][32] = {{0}};
+        char values[key_count][32] = {};
         for (int32 i = 0; i < key_count; ++i) {
             sprintf_fast(values[i], 32, "value_%d", i);
             perfect_hashmap_insert(&hm, keys[i], (const char *) values[i]);
@@ -343,7 +343,7 @@ static void test_perfect_hashmap_delete() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 8;
     test_perfect_map_fill_keys(keys, key_count, "del");
 
@@ -392,7 +392,7 @@ static void test_perfect_hashmap_long_keys() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 4;
 
     // Short keys
@@ -444,7 +444,7 @@ static void test_perfect_hashmap_prepare_failure() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 8;
     test_perfect_map_fill_keys(keys, key_count, "fail");
 
@@ -464,7 +464,7 @@ static void test_perfect_hashmap_dump_load() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 12;
     test_perfect_map_fill_keys(keys, key_count, "dump");
 
@@ -520,7 +520,7 @@ static void test_perfect_hashmap_ref() {
     RingMemory ring;
     ring_alloc(&ring, 1024 * 1024, 1024 * 1024);
 
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 6;
     test_perfect_map_fill_keys(keys, key_count, "blob");
 
@@ -536,7 +536,7 @@ static void test_perfect_hashmap_ref() {
     ref.data_pos = 0;
     ref.data_size = (int32) sizeof(data_area);
 
-    byte values[key_count][8] = {{0}};
+    byte values[key_count][8] = {};
     for (int32 i = 0; i < key_count; ++i) {
         const char* text = "blob_value";
         memcpy(values[i], text, 8);
@@ -641,7 +641,7 @@ static void test_perfect_hashmap_hash_seed() {
 }
 
 static void test_perfect_hashmap_prepare_search() {
-    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {{0}};
+    char keys[TEST_PERFECT_MAP_MAX_KEYS][TEST_PERFECT_MAP_KEY_BUFFER] = {};
     const int32 key_count = 16;
     const int32 map_count = TEST_PERFECT_MAP_TABLE_SIZE;
     test_perfect_map_fill_keys(keys, key_count, "search");

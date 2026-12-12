@@ -357,7 +357,7 @@ extern "C" {
     WINGDIAPI void APIENTRY glViewport (GLint x, GLint y, GLsizei width, GLsizei height);
 }
 
-#if defined (DEBUG) && DEBUG
+#if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
     #define GL_FUNC_DEFINE(ret, name, params)          \
         typedef ret WINAPI type_##name params;  \
         static type_##name* name;               \
@@ -368,7 +368,7 @@ extern "C" {
         static type_##name* name
 #endif
 
-#if defined (DEBUG) && DEBUG
+#if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
     static const int _GL_FUNC_START = __COUNTER__;
 #endif
 
@@ -523,7 +523,7 @@ GL_FUNC_DEFINE(BOOL, wglChoosePixelFormatARB, (HDC hdc, const int *piAttribIList
 GL_FUNC_DEFINE(BOOL, wglSwapIntervalEXT, (int interval));
 GL_FUNC_DEFINE(const char*, wglGetExtensionsStringEXT, (void));
 
-#if defined (DEBUG) && DEBUG
+#if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
     static const int _GL_FUNC_COUNT = __COUNTER__ - _GL_FUNC_START - 1;
 #endif
 
@@ -600,7 +600,7 @@ void set_pixel_format(HDC const hdc, int32 multisampling = 0) NO_EXCEPT
             uint32 error = (uint32) GetLastError();
             LOG_1(
                 "[WARNING] wglChoosePixelFormatARB failed (error %d), using ChoosePixelFormat",
-                {DATA_TYPE_UINT32, &error}
+                error
             );
         }
     }
@@ -622,7 +622,7 @@ void set_pixel_format(HDC const hdc, int32 multisampling = 0) NO_EXCEPT
             uint32 error = (uint32) GetLastError();
             LOG_1(
                 "[ERROR] ChoosePixelFormat failed (error %d)",
-                {DATA_TYPE_UINT32, &error}
+                error
             );
 
             return;
@@ -638,8 +638,8 @@ void set_pixel_format(HDC const hdc, int32 multisampling = 0) NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] DescribePixelFormat failed for format %d (error %d)",
-            {DATA_TYPE_INT32, &suggested_pixel_format_idx},
-            {DATA_TYPE_UINT32, &error}
+            suggested_pixel_format_idx,
+            error
         );
 
         return;
@@ -649,8 +649,8 @@ void set_pixel_format(HDC const hdc, int32 multisampling = 0) NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] SetPixelFormat failed for format %d (error %d)",
-            {DATA_TYPE_INT32, &suggested_pixel_format_idx},
-            {DATA_TYPE_UINT32, &error}
+            suggested_pixel_format_idx,
+            error
         );
     }
 }
@@ -693,7 +693,7 @@ bool gl_extensions_load() NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] Failed to register the WGL loader class (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         return false;
@@ -709,7 +709,7 @@ bool gl_extensions_load() NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] Failed to create the WGL loader window (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         return false;
@@ -720,7 +720,7 @@ bool gl_extensions_load() NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] Failed to get the WGL loader DC (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         DestroyWindow(window);
@@ -735,7 +735,7 @@ bool gl_extensions_load() NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] wglCreateContext failed for the WGL loader (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         ReleaseDC(window, hdc);
@@ -748,7 +748,7 @@ bool gl_extensions_load() NO_EXCEPT
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] wglMakeCurrent failed for the WGL loader (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         wglDeleteContext(openGLRC);
@@ -1004,7 +1004,7 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] Failed to get the window DC (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         return;
@@ -1020,7 +1020,7 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
             uint32 error = (uint32) GetLastError();
             LOG_1(
                 "[WARNING] 4.6 core context creation failed (error %d), using a legacy context",
-                {DATA_TYPE_UINT32, &error}
+                error
             );
         }
     } else {
@@ -1034,7 +1034,7 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
             uint32 error = (uint32) GetLastError();
             LOG_1(
                 "[ERROR] wglCreateContext failed (error %d)",
-                {DATA_TYPE_UINT32, &error}
+                error
             );
 
             return;
@@ -1045,7 +1045,7 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
         uint32 error = (uint32) GetLastError();
         LOG_1(
             "[ERROR] wglMakeCurrent failed (error %d)",
-            {DATA_TYPE_UINT32, &error}
+            error
         );
 
         wglDeleteContext(context->openGLRC);
@@ -1062,11 +1062,11 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
     if (gl_version && gl_renderer) {
         LOG_1(
             "[INFO] Opengl context: %s (%s)",
-            {DATA_TYPE_CHAR_STR, gl_version},
-            {DATA_TYPE_CHAR_STR, gl_renderer}
+            gl_version,
+            gl_renderer
         );
     } else if (gl_version) {
-        LOG_1("[INFO] Opengl context: %s", {DATA_TYPE_CHAR_STR, gl_version});
+        LOG_1("[INFO] Opengl context: %s", gl_version);
     }
 
     opengl_init_gl();

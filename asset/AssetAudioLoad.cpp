@@ -58,7 +58,7 @@ void asset_audio_load_work(void* arg) NO_EXCEPT
     // The whole sound may not be loaded yet -> the size of the whole sound is Asset::data_size
     const Audio* const audio = asset ? (const Audio *) asset->self : NULL;
     if (!audio || !audio->data || asset->data_size <= (int32) AUDIO_HEADER_SIZE) {
-        LOG_1("[ERROR] Couldn't load audio asset %d", {DATA_TYPE_INT32, (void *) &asset_id});
+        LOG_1("[ERROR] Couldn't load audio asset %d", asset_id);
         atomic_set_release(&request->state, (uint32) ASSET_AUDIO_LOAD_FAILED);
 
         return;

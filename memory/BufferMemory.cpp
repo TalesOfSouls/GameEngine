@@ -55,7 +55,7 @@ void buffer_alloc(
 
     size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
     max_size = ALIGN_UP(max_size, ASSUMED_CACHE_LINE_SIZE);
-    LOG_1("[INFO] Allocating BufferMemory: %n B", {DATA_TYPE_UINT64, &size});
+    LOG_1("[INFO] Allocating BufferMemory: %n B", size);
 
     byte* buffer = (byte *) platform_alloc_aligned(size, max_size, start_alignment);
     buffer_init(buf, buffer, size, alignment, start_alignment);
@@ -93,7 +93,7 @@ void buffer_alloc(
 
     size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
     max_size = ALIGN_UP(max_size, ASSUMED_CACHE_LINE_SIZE);
-    LOG_1("[INFO] Allocating BufferMemory: %n B", {DATA_TYPE_UINT64, &size});
+    LOG_1("[INFO] Allocating BufferMemory: %n B", size);
 
     MemoryArena* arena = mem_arena_add(
         mem,

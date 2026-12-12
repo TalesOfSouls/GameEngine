@@ -28,10 +28,11 @@
 #endif
 
 #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
-    #define DEBUG_VAR_DEF(type, name) type name
+    // MAYBE_UNUSED: the variables are mostly only read by ASSERT_TRUE() which only exists in DEBUG
+    #define DEBUG_VAR_DEF(type, name) MAYBE_UNUSED type name
     #define DEBUG_VAR_ASSIGN(name) name =
-    #define DEBUG_VAR_DEF_ASSIGN(type, name) type name =
-    #define DEBUG_VAR_INIT(type, name, value) type name = (value)
+    #define DEBUG_VAR_DEF_ASSIGN(type, name) MAYBE_UNUSED type name =
+    #define DEBUG_VAR_INIT(type, name, value) MAYBE_UNUSED type name = (value)
 #else
     #define DEBUG_VAR_DEF(type, name)
     #define DEBUG_VAR_ASSIGN(name)
@@ -211,7 +212,6 @@ CONSTEXPR int32_t array_count_helper(const T (&)[N]) {
 
 // In theory we could use this in places where a string literal is available
 // and a function requires a string and it's length
-// However. I'm not sure I like that, which I currently prefere to use simple_String_literal(...)
 #define C_STR_LEN(str) str, (int32) sizeof(str) - 1
 
 // Rounds to next pow2 value

@@ -67,8 +67,8 @@ void template_cache_alloc(
     LOG_1(
         "Created template cache for %n templates with %n B in uncompressed file size",
         {
-            {DATA_TYPE_INT32, &path_count},
-            {DATA_TYPE_INT32, &total_file_size}
+            path_count,
+            total_file_size
         }
     );
 }

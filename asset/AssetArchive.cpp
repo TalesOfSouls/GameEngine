@@ -260,7 +260,7 @@ void asset_archive_load(
     LOG_1("[INFO] Load AssetArchive");
 
     // Hot reload
-    str_copy(archive->path, path, (int32) oms_min(str_length(path), (size_t) (PATH_MAX_LENGTH - 1)));
+    str_copy(archive->path, path, (int32) str_length(path, sizeof(archive->path) - 1));
     archive->last_modified = file_last_modified(path);
 
     #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
@@ -323,7 +323,7 @@ void asset_archive_load(
 
     LOG_1(
         "[INFO] Loaded AssetArchive %s with %d assets",
-        {DATA_TYPE_CHAR_STR, (void *) path}, {DATA_TYPE_UINT32, (void *) &archive->header.asset_count}
+        path, archive->header.asset_count
     );
 }
 
@@ -372,7 +372,7 @@ void asset_archive_audio_decode(
 {
     const uint32 header_size = audio_header_from_data(data, audio);
     if (audio->size > max_size) {
-        LOG_1("[ERROR] Audio asset %d is larger than its reserved memory", {DATA_TYPE_INT32, &id});
+        LOG_1("[ERROR] Audio asset %d is larger than its reserved memory", id);
         ASSERT_TRUE(false);
         audio->size = max_size;
     }
@@ -384,7 +384,7 @@ void asset_archive_audio_decode(
 
     // Never play uninitialized memory if the asset is shorter than its header claims
     if (decoded < audio->size) {
-        LOG_1("[WARNING] Audio asset %d only decoded %n of %n B", {DATA_TYPE_INT32, &id}, {DATA_TYPE_UINT32, (void *) &decoded}, {DATA_TYPE_UINT32, &audio->size});
+        LOG_1("[WARNING] Audio asset %d only decoded %n of %n B", id, decoded, audio->size);
         memset(audio->data + decoded, 0, audio->size - decoded);
     }
 }
@@ -493,10 +493,10 @@ bool asset_archive_load_begin(
 
     LOG_2(
         "[INFO] Load asset %d from archive %d with %n B compressed and %n B uncompressed",
-        {DATA_TYPE_INT32, &load->id},
-        {DATA_TYPE_UINT32, (void *) &element->type},
-        {DATA_TYPE_UINT32, (void *) &element->length},
-        {DATA_TYPE_UINT32, (void *) &element->uncompressed}
+        load->id,
+        element->type,
+        element->length,
+        element->uncompressed
     );
 
     // We are reading into temp memory since we have to perform transformations/decompression on the data
@@ -537,9 +537,9 @@ void asset_archive_load_finish(
     if (!file_async_wait(archive->fd_async, &load->file, true) || load->file.size != load->element->length) {
         LOG_1(
             "[ERROR] Couldn't read asset %d from archive (%n of %n B)",
-            {DATA_TYPE_INT32, &load->id},
-            {DATA_TYPE_UINT64, &load->file.size},
-            {DATA_TYPE_UINT32, (void *) &load->element->length}
+            load->id,
+            load->file.size,
+            load->element->length
         );
         ASSERT_TRUE(false);
     }
@@ -609,7 +609,7 @@ void asset_archive_load_finish(
             model->data = (byte *) ALIGN_UP((uintptr_t) (model + 1), 64);
 
             if (!model_from_data(load->file.content, load->file.size, model)) {
-                LOG_1("[ERROR] Model asset %d is invalid", {DATA_TYPE_INT32, &load->id});
+                LOG_1("[ERROR] Model asset %d is invalid", load->id);
                 ASSERT_TRUE(false);
             }
         } break;
@@ -632,10 +632,10 @@ void asset_archive_load_finish(
 
     LOG_2(
         "[INFO] Loaded asset %d from archive %d with %n B compressed and %n B uncompressed",
-        {DATA_TYPE_INT32, &load->id},
-        {DATA_TYPE_UINT32, (void *) &load->element->type},
-        {DATA_TYPE_UINT32, (void *) &load->element->length},
-        {DATA_TYPE_UINT32, (void *) &load->element->uncompressed}
+        load->id,
+        load->element->type,
+        load->element->length,
+        load->element->uncompressed
     );
 
     if (load->element->dependency_count) {
@@ -780,7 +780,7 @@ Asset* asset_archive_asset_load(
     ASSERT_TRUE(element->uncompressed > 0);
 
     if (buffer_size < asset_archive_asset_buffer_size(archive, id)) {
-        LOG_1("[ERROR] Buffer for asset %d is too small", {DATA_TYPE_INT32, &id});
+        LOG_1("[ERROR] Buffer for asset %d is too small", id);
         ASSERT_TRUE(false);
 
         return NULL;
@@ -898,7 +898,7 @@ void asset_archive_audio_read_next(
 
     const uint32 length = oms_min(load->chunk_size, load->element->length - load->read_offset);
     if (!file_read_async(archive->fd_async, &load->file[buffer], load->element->start + load->read_offset, length)) {
-        LOG_1("[ERROR] Couldn't read audio asset %d", {DATA_TYPE_INT32, &load->id});
+        LOG_1("[ERROR] Couldn't read audio asset %d", load->id);
 
         // The rest of the sound stays silent (asset_archive_audio_load_end())
         load->read_offset = load->element->length;
@@ -954,7 +954,7 @@ void asset_archive_audio_load_end(AssetArchiveAudioLoad* const load, ThrdChunkMe
     if (load->decoded < load->total) {
         LOG_1(
             "[WARNING] Audio asset %d only decoded %n of %n B",
-            {DATA_TYPE_INT32, &load->id}, {DATA_TYPE_UINT32, &load->decoded}, {DATA_TYPE_UINT32, &load->total}
+            load->id, load->decoded, load->total
         );
 
         // Never play uninitialized memory if the asset is shorter than its header claims
@@ -972,7 +972,7 @@ void asset_archive_audio_load_end(AssetArchiveAudioLoad* const load, ThrdChunkMe
 
     LOG_2(
         "[INFO] Loaded audio asset %d (chunked) with %n B uncompressed",
-        {DATA_TYPE_INT32, &load->id}, {DATA_TYPE_UINT32, &load->total}
+        load->id, load->total
     );
 }
 
@@ -1056,7 +1056,7 @@ Asset* asset_archive_audio_load_begin(
         || !file_async_wait(archive->fd_async, &load->file[0], true)
         || load->file[0].size != load->read_length[0]
     ) {
-        LOG_1("[ERROR] Couldn't read audio asset %d", {DATA_TYPE_INT32, &id});
+        LOG_1("[ERROR] Couldn't read audio asset %d", id);
         ASSERT_TRUE(false);
 
         // Empty sound that is fully loaded (size 0 + header == data_size) -> the mixer ends it immediately
@@ -1147,7 +1147,7 @@ bool asset_archive_audio_load_continue(
         asset_archive_audio_read_next(archive, load, buffer ^ 1);
         asset_archive_audio_chunk_decode(archive, load, load->file[buffer].content, load->read_length[buffer]);
     } else {
-        LOG_1("[ERROR] Couldn't read audio asset %d", {DATA_TYPE_INT32, &load->id});
+        LOG_1("[ERROR] Couldn't read audio asset %d", load->id);
         ASSERT_TRUE(false);
     }
 
@@ -1223,7 +1223,7 @@ AssetArchiveReloadResult asset_archive_reload(
     const uint64 last_modified = file_last_modified(archive->path);
     const size_t archive_size = file_size(archive->path);
     if (archive_size < HEADER_BASE_SIZE) {
-        LOG_1("[WARNING] Asset reload: couldn't read %s", {DATA_TYPE_CHAR_STR, (void *) archive->path});
+        LOG_1("[WARNING] Asset reload: couldn't read %s", archive->path);
 
         return ASSET_ARCHIVE_RELOAD_FAILED;
     }
@@ -1268,9 +1268,9 @@ AssetArchiveReloadResult asset_archive_reload(
         ) {
             LOG_1(
                 "[WARNING] Asset reload: the structure of %s changed from %d to %d assets (restart required)",
-                {DATA_TYPE_CHAR_STR, (void *) archive->path},
-                {DATA_TYPE_UINT32, (void *) &archive->header.asset_count},
-                {DATA_TYPE_UINT32, (void *) &asset_count}
+                archive->path,
+                archive->header.asset_count,
+                asset_count
             );
 
             result = ASSET_ARCHIVE_RELOAD_CHANGED;
@@ -1303,8 +1303,8 @@ AssetArchiveReloadResult asset_archive_reload(
             if (element->type != archive->header.asset_element[i].type) {
                 LOG_1(
                     "[WARNING] Asset reload: the type of asset %d in %s changed (restart required)",
-                    {DATA_TYPE_UINT32, (void *) &i},
-                    {DATA_TYPE_CHAR_STR, (void *) archive->path}
+                    i,
+                    archive->path
                 );
 
                 result = ASSET_ARCHIVE_RELOAD_CHANGED;
@@ -1355,12 +1355,12 @@ AssetArchiveReloadResult asset_archive_reload(
     LOG_TRUE_1(
         result == ASSET_ARCHIVE_RELOAD_OK,
         "[INFO] Asset reload: reloaded the header of %s",
-        {DATA_TYPE_CHAR_STR, (void *) archive->path}
+        archive->path
     );
     LOG_TRUE_1(
         result == ASSET_ARCHIVE_RELOAD_FAILED,
         "[WARNING] Asset reload: couldn't read %s",
-        {DATA_TYPE_CHAR_STR, (void *) archive->path}
+        archive->path
     );
 
     return result;
@@ -1409,9 +1409,9 @@ AssetArchiveReloadResult asset_archive_asset_reload(
     if (element->uncompressed == 0 || asset_memory_requirement > (size_t) asset->ram_size) {
         LOG_1(
             "[WARNING] Asset reload: asset %d grew to %n B, only %n B are reserved (restart required)",
-            {DATA_TYPE_UINT32, (void *) &asset->official_id},
-            {DATA_TYPE_UINT64, (void *) &asset_memory_requirement},
-            {DATA_TYPE_INT32, (void *) &asset->ram_size}
+            asset->official_id,
+            asset_memory_requirement,
+            asset->ram_size
         );
 
         return ASSET_ARCHIVE_RELOAD_CHANGED;
@@ -1476,8 +1476,8 @@ AssetArchiveReloadResult asset_archive_asset_reload(
                 chunk_free_elements(mem, temp_element, temp_count);
                 LOG_1(
                     "[WARNING] Asset reload: image %d grew to %n B (restart required)",
-                    {DATA_TYPE_UINT32, (void *) &asset->official_id},
-                    {DATA_TYPE_UINT64, (void *) &pixel_size}
+                    asset->official_id,
+                    pixel_size
                 );
 
                 return ASSET_ARCHIVE_RELOAD_CHANGED;
@@ -1593,7 +1593,7 @@ AssetArchiveReloadResult asset_archive_asset_reload(
         asset->state |= ASSET_MEMORY_STATE_VRAM_OUTDATED;
     }
 
-    LOG_2("[INFO] Asset reload: reloaded asset %d", {DATA_TYPE_UINT32, (void *) &asset->official_id});
+    LOG_2("[INFO] Asset reload: reloaded asset %d", asset->official_id);
 
     return ASSET_ARCHIVE_RELOAD_OK;
 }

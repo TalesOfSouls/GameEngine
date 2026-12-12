@@ -144,7 +144,7 @@ void display_apply(
             } else {
                 LOG_1(
                     "[WARNING] Display mode: the monitor doesn't support %d x %d, using windowed fullscreen",
-                    {DATA_TYPE_INT32, (void *) &width}, {DATA_TYPE_INT32, (void *) &height}
+                    width, height
                 );
             }
 

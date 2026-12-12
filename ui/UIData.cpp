@@ -78,7 +78,7 @@ UIData* ui_data_create(
     data->core.state |= UI_STATE_HIDDEN;
     data->core.flags = UI_ELEMENT_FLAG_IGNORE_HIT;
 
-    const int32 length = oms_min(name_length, UI_DATA_NAME_LENGTH - 1);
+    const int32 length = oms_min(name_length, (int32) sizeof(data->name) - 1);
     memcpy(data->name, name, length);
     data->name[length] = '\0';
 
@@ -125,9 +125,9 @@ UIData* ui_data_get(
     if (data->size != size || data->version != version) {
         LOG_1(
             "[WARNING] UI data %s: the layout defines size %d version %d, expected %d version %d",
-            {DATA_TYPE_CHAR_STR, (void *) data->name},
-            {DATA_TYPE_INT32, (void *) &data->size}, {DATA_TYPE_INT32, (void *) &data->version},
-            {DATA_TYPE_INT32, (void *) &size}, {DATA_TYPE_INT32, (void *) &version}
+            data->name,
+            data->size, data->version,
+            size, version
         );
 
         return NULL;

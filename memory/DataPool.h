@@ -73,7 +73,7 @@ void pool_alloc(DataPool* buf, uint32 capacity, int32 chunk_size, int32 alignmen
     // Only the two bitmaps have to be cleared, the data area comes zeroed from the OS
     memset(buf->free, 0, sizeof(size_t) * bitmap_words * 2);
 
-    LOG_1("[INFO] Allocated DataPool: %n B", {DATA_TYPE_UINT64, &buf->size});
+    LOG_1("[INFO] Allocated DataPool: %n B", buf->size);
 }
 
 inline

@@ -83,7 +83,7 @@ Asset* cmd_font_load_sync(
     int32 asset_id
 ) NO_EXCEPT
 {
-    LOG_1("[INFO] Load font %d", {DATA_TYPE_INT32, &asset_id});
+    LOG_1("[INFO] Load font %d", asset_id);
 
     // Check if asset already loaded
     char id_str[9];

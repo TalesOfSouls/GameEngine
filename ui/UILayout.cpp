@@ -164,7 +164,7 @@ int32 layout_from_data(
     in = read_le(in, &version);
 
     if (version != UI_LAYOUT_VERSION) {
-        LOG_1("[WARNING] Incompatible layout version %n", {DATA_TYPE_INT32, &version});
+        LOG_1("[WARNING] Incompatible layout version %n", version);
 
         return -1;
     }
@@ -577,7 +577,7 @@ char* ui_txt_value_resolve(
     if (!str.str) {
         LOG_1(
             "[WARNING] UI layout: string %s doesn't exist (line %d)",
-            {DATA_TYPE_CHAR_STR, (void *) buffer}, {DATA_TYPE_INT32, &line}
+            buffer, line
         );
 
         if (length) {
@@ -588,7 +588,7 @@ char* ui_txt_value_resolve(
     }
 
     if (str.length >= buffer_size) {
-        LOG_1("[WARNING] UI layout: string %s is too long (line %d)", {DATA_TYPE_CHAR_STR, (void *) buffer}, {DATA_TYPE_INT32, &line});
+        LOG_1("[WARNING] UI layout: string %s is too long (line %d)", buffer, line);
     }
 
     // The key is in the buffer -> copy after the lookup
@@ -728,7 +728,7 @@ uint16 ui_txt_flags(const char* value, uint16 flags) NO_EXCEPT
 
         const int32 flag = ui_txt_name_id(FLAG_NAMES, (int32) ARRAY_COUNT(FLAG_NAMES), name);
         if (flag < 0) {
-            LOG_1("[WARNING] UI layout: unknown flag %s", {DATA_TYPE_CHAR_STR, (void *) name});
+            LOG_1("[WARNING] UI layout: unknown flag %s", name);
             continue;
         }
 
@@ -971,7 +971,7 @@ bool ui_txt_field_set(
         case UI_TXT_FIELD_ACTION: {
             const int32 id = ui_txt_name_id(ctx->actions, ctx->action_count, value);
             if (id < 0) {
-                LOG_1("[WARNING] UI layout: unknown action %s", {DATA_TYPE_CHAR_STR, (void *) value});
+                LOG_1("[WARNING] UI layout: unknown action %s", value);
 
                 return false;
             }
@@ -983,7 +983,7 @@ bool ui_txt_field_set(
         case UI_TXT_FIELD_IMAGE: {
             const int32 id = ui_txt_name_id(ctx->images, ctx->image_count, value);
             if (id < 0 || !ctx->atlas) {
-                LOG_1("[WARNING] UI layout: unknown image %s", {DATA_TYPE_CHAR_STR, (void *) value});
+                LOG_1("[WARNING] UI layout: unknown image %s", value);
 
                 return false;
             }
@@ -1006,7 +1006,7 @@ bool ui_txt_field_set(
 
                 ids[i] = ui_txt_name_id(ctx->images, ctx->image_count, name);
                 if (ids[i] < 0 || !ctx->atlas) {
-                    LOG_1("[WARNING] UI layout: unknown image %s", {DATA_TYPE_CHAR_STR, (void *) name});
+                    LOG_1("[WARNING] UI layout: unknown image %s", name);
 
                     return false;
                 }
@@ -1149,7 +1149,7 @@ bool ui_txt_property_apply(
             : ui_txt_name_id(ctx->render_functions, ctx->render_function_count, value);
 
         if (id < 0) {
-            LOG_1("[WARNING] UI layout: unknown function %s", {DATA_TYPE_CHAR_STR, (void *) value});
+            LOG_1("[WARNING] UI layout: unknown function %s", value);
 
             return false;
         }
@@ -1412,7 +1412,7 @@ void ui_txt_style_apply(
 ) NO_EXCEPT
 {
     if (depth >= UI_TXT_STYLE_DEPTH) {
-        LOG_1("[WARNING] UI layout: styles nested too deep (%s)", {DATA_TYPE_CHAR_STR, (void *) name});
+        LOG_1("[WARNING] UI layout: styles nested too deep (%s)", name);
 
         return;
     }
@@ -1430,7 +1430,7 @@ void ui_txt_style_apply(
     }
 
     if (!found && name[0] != '@') {
-        LOG_1("[WARNING] UI layout: unknown style %s", {DATA_TYPE_CHAR_STR, (void *) name});
+        LOG_1("[WARNING] UI layout: unknown style %s", name);
     }
 }
 
@@ -1490,7 +1490,7 @@ void ui_txt_node_apply(
         }
 
         if (property->value.length >= UI_TXT_VALUE_LENGTH) {
-            LOG_1("[WARNING] UI layout: value too long in line %d", {DATA_TYPE_INT32, (int32 *) &property->line});
+            LOG_1("[WARNING] UI layout: value too long in line %d", (int32) property->line);
         }
 
         int32 value_length;
@@ -1499,7 +1499,7 @@ void ui_txt_node_apply(
         if (!ui_txt_property_apply(ctx, layout, element, key, value, value_length)) {
             LOG_1(
                 "[WARNING] UI layout: invalid property %s in line %d",
-                {DATA_TYPE_CHAR_STR, (void *) key}, {DATA_TYPE_INT32, (int32 *) &property->line}
+                key, (int32) property->line
             );
         }
     }
@@ -1522,7 +1522,7 @@ void ui_txt_node_apply(
         if (!part) {
             LOG_1(
                 "[WARNING] UI layout: unknown part %s in line %d",
-                {DATA_TYPE_CHAR_STR, (void *) part_name}, {DATA_TYPE_INT32, (int32 *) &child->line}
+                part_name, (int32) child->line
             );
 
             continue;
@@ -1600,7 +1600,7 @@ UICore* ui_txt_element_create(
     if (element_type_id < 0) {
         LOG_1(
             "[WARNING] UI layout: unknown element type %s in line %d",
-            {DATA_TYPE_CHAR_STR, (void *) type}, {DATA_TYPE_INT32, (int32 *) &node->line}
+            type, (int32) node->line
         );
 
         return NULL;
@@ -1776,7 +1776,7 @@ UICore* ui_txt_element_create(
                 : 0;
 
             if (!node->name.length) {
-                LOG_1("[WARNING] UI layout: data without name in line %d (can't be saved)", {DATA_TYPE_INT32, (int32 *) &node->line});
+                LOG_1("[WARNING] UI layout: data without name in line %d (can't be saved)", (int32) node->line);
             }
 
             element = &ui_data_create(
@@ -1790,7 +1790,7 @@ UICore* ui_txt_element_create(
 
     if (node->name.length) {
         if (node->name.length >= HASH_MAP_MAX_KEY_LENGTH) {
-            LOG_1("[WARNING] UI layout: element name too long in line %d", {DATA_TYPE_INT32, (int32 *) &node->line});
+            LOG_1("[WARNING] UI layout: element name too long in line %d", (int32) node->line);
         } else {
             ui_layout_name_element(layout, doc->text + node->name.offset, node->name.length, element);
         }
@@ -1836,7 +1836,7 @@ int32 ui_layout_from_document(
     }
 
     if (doc->version != UI_LAYOUT_TXT_VERSION) {
-        LOG_1("[WARNING] UI layout: file version %d is not supported", {DATA_TYPE_INT32, (void *) &doc->version});
+        LOG_1("[WARNING] UI layout: file version %d is not supported", doc->version);
     }
 
     int32 count = 0;
@@ -2285,7 +2285,7 @@ int32 ui_layout_bin_data_read(
         }
 
         char name[UI_LAYOUT_BIN_DATA_NAME_LENGTH];
-        memcpy(name, in, UI_LAYOUT_BIN_DATA_NAME_LENGTH);
+        memcpy(name, in, sizeof(name));
         name[UI_LAYOUT_BIN_DATA_NAME_LENGTH - 1] = '\0';
         in += UI_LAYOUT_BIN_DATA_NAME_LENGTH;
 

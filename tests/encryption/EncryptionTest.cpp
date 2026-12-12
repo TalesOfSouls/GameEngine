@@ -230,7 +230,7 @@ static void test_encryption_x25519() {
     TEST_MEMORY_EQUALS(shared_bob, expected_shared, 32);
 
     // Low order point (0) -> all zero result is rejected
-    byte zero_point[32] = {0};
+    byte zero_point[32] = {};
     byte shared[32];
     TEST_FALSE(x25519_shared(shared, alice_private, zero_point));
 }
@@ -399,7 +399,7 @@ static void test_encryption_hkdf() {
 
     // Too much output is rejected
     byte large[8];
-    byte prk[32] = {0};
+    byte prk[32] = {};
     TEST_FALSE(hkdf_sha256_expand(prk, NULL, 0, large, 255 * 32 + 1));
 }
 

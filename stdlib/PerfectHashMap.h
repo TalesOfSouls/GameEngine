@@ -192,7 +192,7 @@ PerfectHashMap* perfect_hashmap_prepare(PerfectHashMap* hm, const char* __restri
 inline
 void perfect_hashmap_alloc(PerfectHashMap* hm, int32 count, int32 element_size, int32 alignment = sizeof(size_t))
 {
-    LOG_1("[INFO] Allocating PerfectHashMap for %n elements with %n B per element", {DATA_TYPE_INT32, &count}, {DATA_TYPE_INT32, &element_size});
+    LOG_1("[INFO] Allocating PerfectHashMap for %n elements with %n B per element", count, element_size);
     hm->map_count = count;
     hm->entry_size = element_size;
     hm->hash_entries = (byte *) platform_alloc_aligned(
@@ -211,7 +211,7 @@ void perfect_hashmap_free(PerfectHashMap* hm) {
 // WARNING: element_size = element size + remaining HashEntry data size
 void perfect_hashmap_init(PerfectHashMap* __restrict hm, int32 count, int32 element_size, BufferMemory* const __restrict buf)
 {
-    LOG_1("[INFO] Create PerfectHashMap for %n elements with %n B per element", {DATA_TYPE_INT32, &count}, {DATA_TYPE_INT32, &element_size});
+    LOG_1("[INFO] Create PerfectHashMap for %n elements with %n B per element", count, element_size);
     hm->map_count = count;
     hm->entry_size = element_size;
     hm->hash_entries = memory_get(
@@ -225,7 +225,7 @@ void perfect_hashmap_init(PerfectHashMap* __restrict hm, int32 count, int32 elem
 inline
 void perfect_hashmap_init(PerfectHashMap* __restrict hm, int32 count, int32 element_size, byte* const __restrict buf)
 {
-    LOG_1("[INFO] Create PerfectHashMap for %n elements with %n B per element", {DATA_TYPE_INT32, &count}, {DATA_TYPE_INT32, &element_size});
+    LOG_1("[INFO] Create PerfectHashMap for %n elements with %n B per element", count, element_size);
     hm->map_count = count;
     hm->entry_size = element_size;
     hm->hash_entries = buf;
@@ -252,8 +252,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = value;
 }
@@ -266,8 +265,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = value;
 }
@@ -280,8 +278,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = value1;
     entry->value2 = value2;
@@ -305,8 +302,7 @@ void perfect_hashmap_insert(PerfectHashMapRef* hmr, const char* key, byte* data,
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = hmr->data_pos;
     entry->value2 = data_size;
@@ -321,8 +317,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = value;
 }
@@ -335,8 +330,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = value;
 }
@@ -349,8 +343,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     entry->value = value;
 }
@@ -363,10 +356,9 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
-    str_copy(entry->value, value, PERFECT_HASH_MAP_MAX_KEY_LENGTH);
+    str_copy(entry->value, value, (int32) str_length(value, sizeof(entry->value) - 1));
 }
 
 inline
@@ -377,8 +369,7 @@ void perfect_hashmap_insert(PerfectHashMap* __restrict hm, const char* __restric
 
     // Ensure key length
     key = perfect_hashmap_key_tail(key);
-    str_copy(entry->key, key, PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1);
-    entry->key[PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1] = '\0';
+    str_copy(entry->key, key, (int32) str_length(key, sizeof(entry->key) - 1));
 
     memcpy(entry->value, value, hm->entry_size - sizeof(PerfectHashEntry));
 }

@@ -182,7 +182,7 @@ bool socket_server_udp_create(SocketConnection* con, const char* host = NULL, bo
     if (host && host[0] && inet_pton(AF_INET6, host, &con->addr.sin6_addr) != 1) {
         in_addr ipv4;
         if (inet_pton(AF_INET, host, &ipv4) != 1) {
-            LOG_1("[ERROR] Invalid bind address %s", {DATA_TYPE_CHAR_STR, (void *) host});
+            LOG_1("[ERROR] Invalid bind address %s", host);
 
             close(con->sd);
             con->sd = SOCKET_INVALID;
@@ -233,8 +233,7 @@ bool socket_reuseport_steering_attach(socketid sd, const void* const instruction
     program.filter = (sock_filter *) instructions;
 
     if (setsockopt(sd, SOL_SOCKET, SO_ATTACH_REUSEPORT_CBPF, &program, sizeof(program)) < 0) {
-        MAYBE_UNUSED int32 error = errno;
-        LOG_1("[WARNING] SO_ATTACH_REUSEPORT_CBPF failed (%d), the kernel distributes by address", {DATA_TYPE_INT32, &error});
+        LOG_1("[WARNING] SO_ATTACH_REUSEPORT_CBPF failed (%d), the kernel distributes by address", errno);
 
         return false;
     }

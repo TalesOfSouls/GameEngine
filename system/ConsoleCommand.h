@@ -139,16 +139,6 @@ void console_output_append(ConsoleOutput* const __restrict out, const char* cons
 }
 
 /**
- * String literal: console_output_append(out, simple_string_literal<const char>("text\n")), the length is known at
- * compile time
- */
-FORCE_INLINE
-void console_output_append(ConsoleOutput* const __restrict out, SimpleString<const char> text) NO_EXCEPT
-{
-    console_output_append(out, text.str, text.length);
-}
-
-/**
  * Appends formatted text (format of sprintf_fast(), one call is cut at CONSOLE_OUTPUT_PRINTF_LENGTH characters)
  */
 inline
@@ -187,11 +177,11 @@ void console_output_list_add(ConsoleOutput* const __restrict out, const char* co
     const int32 current = out->length - line_start;
 
     if (current && current + 2 + length >= line_length) {
-        console_output_append(out, simple_string_literal<const char>("\n  "));
+        console_output_append(out, C_STR_LEN("\n  "));
     } else if (current) {
-        console_output_append(out, simple_string_literal<const char>(", "));
+        console_output_append(out, C_STR_LEN(", "));
     } else {
-        console_output_append(out, simple_string_literal<const char>("  "));
+        console_output_append(out, C_STR_LEN("  "));
     }
 
     console_output_append(out, text, length);
@@ -204,7 +194,7 @@ inline
 void console_output_list_end(ConsoleOutput* const out) NO_EXCEPT
 {
     if (out->length && out->text[out->length - 1] != '\n') {
-        console_output_append(out, simple_string_literal<const char>("\n"));
+        console_output_append(out, C_STR_LEN("\n"));
     }
 }
 

@@ -429,7 +429,7 @@ void aead_chacha20_poly1305_tag(
     poly1305_init(&ctx, block);
     ct_memzero(block, sizeof(block));
 
-    static const byte zeros[16] = {0};
+    static const byte zeros[16] = {};
 
     if (aad_length) {
         poly1305_update(&ctx, aad, aad_length);

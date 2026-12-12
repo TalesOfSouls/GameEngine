@@ -103,7 +103,7 @@ bool platform_alloc_aligned_grow(void* aligned_ptr, size_t new_user_size) NO_EXC
     STATS_INCREMENT_BY_DEBUG(DEBUG_COUNTER_MEM_ALLOC, new_committed - hdr->committed_size);
 
     hdr->committed_size = new_committed;
-    LOG_3("[INFO] Grown aligned allocation to %n B", {DATA_TYPE_UINT64, &hdr->committed_size});
+    LOG_3("[INFO] Grown aligned allocation to %n B", hdr->committed_size);
 
     return true;
 }
@@ -307,7 +307,7 @@ void* platform_shared_open(int32* __restrict fd, const char* __restrict name, si
 
     void* shm_ptr = mmap(NULL, size, PROT_READ, MAP_SHARED, *fd, 0);
     ASSERT_TRUE(shm_ptr);
-    LOG_3("[INFO] Shared opened %n B", {DATA_TYPE_UINT64, &size});
+    LOG_3("[INFO] Shared opened %n B", size);
 
     *((size_t *) shm_ptr) = size;
 

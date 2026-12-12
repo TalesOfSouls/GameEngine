@@ -10,18 +10,10 @@
 /**
  * Tests for SecureRandom.h
  *
- * The output is by definition not deterministic, so only success/failure,
- * buffer boundaries and non-constant/non-zero output are asserted.
+ * The output is by definition not deterministic, so only success, buffer
+ * boundaries and non-constant/non-zero output are asserted.
+ * NULL/zero length input is a programming error (ASSERT_TRUE) and not tested.
  */
-
-static void test_secure_random_bytes_invalid()
-{
-    byte buffer[16] = {};
-
-    TEST_FALSE(secure_random_bytes(NULL, sizeof(buffer)));
-    TEST_FALSE(secure_random_bytes(buffer, 0));
-    TEST_FALSE(secure_random_bytes(NULL, 0));
-}
 
 static void test_secure_random_bytes_success()
 {
@@ -88,7 +80,6 @@ static void test_secure_random_overwrites_buffer()
 int main() {
     TEST_INIT(64);
 
-    TEST_RUN(test_secure_random_bytes_invalid);
     TEST_RUN(test_secure_random_bytes_success);
     TEST_RUN(test_secure_random_non_constant);
     TEST_RUN(test_secure_random_overwrites_buffer);

@@ -296,7 +296,7 @@ int32 language_from_txt(
     const int32 needed = strings_offset + length + 2 * entry_count + (int32) sizeof(size_t);
     if (needed > capacity) {
         // No assert, the language files can be created by users (e.g. translations)
-        LOG_1("[ERROR] Language data too small: %d B needed", {DATA_TYPE_INT32, (int32 *) &needed});
+        LOG_1("[ERROR] Language data too small: %d B needed", (int32) needed);
 
         return -1;
     }
@@ -347,7 +347,7 @@ int32 language_from_txt(
             if (!count && line_end - line_start > 8 && str_compare(text + line_start, "version ", 8) == 0) {
                 version = (int32) str_to_int(text + line_start + 8);
             } else {
-                LOG_1("[WARNING] Language: invalid line %d", {DATA_TYPE_INT32, &line_number});
+                LOG_1("[WARNING] Language: invalid line %d", line_number);
             }
 
             continue;
@@ -360,7 +360,7 @@ int32 language_from_txt(
 
         const int32 key_length = key_end - line_start;
         if (key_length <= 0 || key_length >= LANGUAGE_KEY_MAX_LENGTH) {
-            LOG_1("[WARNING] Language: invalid key in line %d", {DATA_TYPE_INT32, &line_number});
+            LOG_1("[WARNING] Language: invalid key in line %d", line_number);
             ASSERT_TRUE(key_length > 0 && key_length < LANGUAGE_KEY_MAX_LENGTH);
 
             continue;
@@ -415,7 +415,7 @@ int32 language_from_txt(
             }
 
             if (slot->hash == hash && str_compare((const char *) (lang->data + slot->key), key) == 0) {
-                LOG_1("[WARNING] Language: duplicate key %s in line %d", {DATA_TYPE_CHAR_STR, (void *) key}, {DATA_TYPE_INT32, &line_number});
+                LOG_1("[WARNING] Language: duplicate key %s in line %d", key, line_number);
                 slot->value = (int32) ((byte *) value - lang->data);
                 slot->value_length = value_length;
 
@@ -425,7 +425,7 @@ int32 language_from_txt(
     }
 
     if (version != LANGUAGE_VERSION) {
-        LOG_1("[WARNING] Language file version %d is not supported", {DATA_TYPE_INT32, &version});
+        LOG_1("[WARNING] Language file version %d is not supported", version);
     }
 
     header->version = LANGUAGE_VERSION;
@@ -487,7 +487,7 @@ int32 language_from_data(
 
     const LanguageHeader* const header = (const LanguageHeader *) data;
     if (header->version != LANGUAGE_VERSION || header->size < (int32) sizeof(LanguageHeader)) {
-        LOG_1("[WARNING] Incompatible language version %d", {DATA_TYPE_INT32, (int32 *) &header->version});
+        LOG_1("[WARNING] Incompatible language version %d", (int32) header->version);
         return -1;
     }
 

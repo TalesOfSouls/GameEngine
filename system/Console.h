@@ -68,12 +68,6 @@ void print_fast(const char* __restrict text, int32 length) NO_EXCEPT
     console_write(text, length);
 }
 
-FORCE_INLINE
-void print_fast(SimpleString<const char> text) NO_EXCEPT
-{
-    console_write(text.str, text.length);
-}
-
 // Line reader of the standard input (replacement of fgets(), the memory is provided by the caller)
 struct ConsoleInput {
     // Text read by console_read() that isn't returned as line yet

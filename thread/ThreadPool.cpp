@@ -127,9 +127,9 @@ THREAD_RETURN thread_pool_worker(void* arg) NO_EXCEPT
             break;
         }
 
-        LOG_4("Worker %d: about to wait", {DATA_TYPE_INT32, &_thread_local_id});
+        LOG_4("Worker %d: about to wait", _thread_local_id);
         coms_sem_wait(&pool->work_sem);
-        LOG_4("Worker %d: woke up", {DATA_TYPE_INT32, &_thread_local_id});
+        LOG_4("Worker %d: woke up", _thread_local_id);
 
         --pool->sleeping_cnt;
     }
@@ -208,9 +208,9 @@ void thread_pool_setup(
 
     LOG_2(
         "[INFO] %d threads running",
-        {DATA_TYPE_INT64, (void *) &_stats_counter->stats[
+        _stats_counter->stats[
             _stats_counter->pos * DEBUG_COUNTER_SIZE + DEBUG_COUNTER_THREAD
-        ]}
+        ]
     );
 }
 
@@ -224,8 +224,8 @@ void thread_pool_alloc(
     PROFILE_DEBUG(PROFILE_THREAD_POOL_ALLOC);
     LOG_1(
         "[INFO] Allocating thread pool with %d threads and %d queue length",
-        {DATA_TYPE_INT32, &thread_count},
-        {DATA_TYPE_INT32, &worker_capacity}
+        thread_count,
+        worker_capacity
     );
 
     worker_capacity = round_to_pow2(worker_capacity);
@@ -250,8 +250,8 @@ void thread_pool_init(
     PROFILE_DEBUG(PROFILE_THREAD_POOL_ALLOC);
     LOG_1(
         "[INFO] Initializing thread pool with %d threads and %d queue length",
-        {DATA_TYPE_INT32, &thread_count},
-        {DATA_TYPE_INT32, &worker_capacity}
+        thread_count,
+        worker_capacity
     );
 
     worker_capacity = round_to_pow2(worker_capacity);

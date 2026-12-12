@@ -279,7 +279,7 @@ static void test_net_packet_roundtrip() {
 
     // Wrong size, wrong key, missing key
     TEST_EQUALS(net_packet_open(packet, size - 1, &read, key, 42, out), -1);
-    byte wrong[NET_KEY_SIZE] = {0};
+    byte wrong[NET_KEY_SIZE] = {};
     TEST_EQUALS(net_packet_open(packet, size, &read, wrong, 42, out), -1);
     TEST_EQUALS(net_packet_open(packet, size, &read, NULL, 42, out), -1);
 

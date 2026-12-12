@@ -25,7 +25,7 @@ struct HelperMemberTest {
 static void test_helper_array_and_member_count() {
     int32 ints[7] = {};
     const char chars[13] = {};
-    f64 matrix[3][4] = {{0}};
+    f64 matrix[3][4] = {};
 
     TEST_EQUALS(ARRAY_COUNT(ints), 7);
     TEST_EQUALS(ARRAY_COUNT(chars), 13);

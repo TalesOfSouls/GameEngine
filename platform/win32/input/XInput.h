@@ -158,7 +158,7 @@ uint32 xinput_controllers_scan(
 
         LOG_1(
             "[INFO] XInput controller %d connected to input %d",
-            {DATA_TYPE_UINT32, &user_index}, {DATA_TYPE_INT32, &index}
+            user_index, index
         );
 
         changed |= 1U << index;

@@ -231,7 +231,7 @@ int32 ui_document_parse(
         if (i < line_end && text[i] == ':') {
             // Property "key: value"
             if (!parent) {
-                LOG_1("[WARNING] UI document: property without block in line %d", {DATA_TYPE_INT32, &line_number});
+                LOG_1("[WARNING] UI document: property without block in line %d", line_number);
                 ++errors;
 
                 continue;
@@ -264,14 +264,14 @@ int32 ui_document_parse(
         // Block "type [name]" or part "$part [argument]"
         const bool is_part = text[word_start] == '$';
         if (is_part && !parent) {
-            LOG_1("[WARNING] UI document: part without block in line %d", {DATA_TYPE_INT32, &line_number});
+            LOG_1("[WARNING] UI document: part without block in line %d", line_number);
             ++errors;
 
             continue;
         }
 
         if (stack_count >= MAX_DEPTH) {
-            LOG_1("[WARNING] UI document: nesting too deep in line %d", {DATA_TYPE_INT32, &line_number});
+            LOG_1("[WARNING] UI document: nesting too deep in line %d", line_number);
             ++errors;
 
             continue;

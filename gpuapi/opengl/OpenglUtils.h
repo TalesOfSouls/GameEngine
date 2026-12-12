@@ -65,7 +65,7 @@ void opengl_debug_callback(GLenum, GLenum type, GLuint, GLenum severity, GLsizei
 
     if (marker_depth > 0) {
         const char* const marker = markers[oms_min(marker_depth, (int32) ARRAY_COUNT(markers)) - 1];
-        LOG_1("[ERROR] GPU debug group: %s", {DATA_TYPE_CHAR_STR, (void *) marker});
+        LOG_1("[ERROR] GPU debug group: %s", marker);
     }
 
     // Only real API errors are fatal, performance/portability hints are just logged
@@ -110,7 +110,7 @@ void opengl_debug_callback(GLenum, GLenum type, GLuint, GLenum severity, GLsizei
                     break;
                 }
                 default:
-                    LOG_1("[ERROR] Opengl %d", {DATA_TYPE_INT32, (int32 *) &err});
+                    LOG_1("[ERROR] Opengl %d", (int32) err);
             }
 
             ASSERT_TRUE(err == GL_NO_ERROR);

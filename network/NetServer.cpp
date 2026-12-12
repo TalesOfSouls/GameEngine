@@ -339,7 +339,7 @@ int32 net_server_handle_hello(
         int32 slot = shard->pending_buckets[net_server_pending_bucket(server, shard, client_public)];
         for (int32 probe = 0; slot >= 0 && probe < NET_SERVER_PENDING_PROBES; ++probe) {
             const NetConnection* const conn = &server->connections[slot];
-            if (memcmp(conn->peer_public, client_public, X25519_KEY_SIZE) == 0) {
+            if (memcmp(conn->peer_public, client_public, sizeof(conn->peer_public)) == 0) {
                 return net_handshake_write_welcome(reply, conn->connection_id, conn->handshake_public, conn->tx_key);
             }
 
@@ -387,8 +387,8 @@ int32 net_server_handle_hello(
         conn->connection_id = net_server_connection_id(slot, conn->generation);
         conn->state = NET_STATE_PENDING;
         memcpy(conn->addr, from, sizeof(*from));
-        memcpy(conn->peer_public, client_public, X25519_KEY_SIZE);
-        memcpy(conn->handshake_public, server_public, X25519_KEY_SIZE);
+        memcpy(conn->peer_public, client_public, sizeof(conn->peer_public));
+        memcpy(conn->handshake_public, server_public, sizeof(conn->handshake_public));
 
         net_derive_keys(
             dh_ephemeral,

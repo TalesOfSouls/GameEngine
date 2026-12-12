@@ -98,13 +98,6 @@ void ui_input_set_text(UILayout* const layout, UIInput* const input, const char*
     layout->dirty |= UI_LAYOUT_DIRTY;
 }
 
-// Same as above, e.g. ui_input_set_text(layout, input, simple_string_literal<const char>("text"))
-FORCE_INLINE
-void ui_input_set_text(UILayout* const layout, UIInput* const input, SimpleString<const char> text) NO_EXCEPT
-{
-    ui_input_set_text(layout, input, text.str, text.length);
-}
-
 /**
  * Sets the placeholder (shown while the input is empty), new memory is reserved
  *
@@ -121,13 +114,6 @@ void ui_input_set_placeholder(UILayout* const layout, UIInput* const input, cons
     ui_string_length_set(layout, input->placeholder, length);
 
     layout->dirty |= UI_LAYOUT_DIRTY;
-}
-
-// Same as above, e.g. ui_input_set_placeholder(layout, input, simple_string_literal<const char>("Search..."))
-FORCE_INLINE
-void ui_input_set_placeholder(UILayout* const layout, UIInput* const input, SimpleString<const char> text) NO_EXCEPT
-{
-    ui_input_set_placeholder(layout, input, text.str, text.length);
 }
 
 CONSTEXPR FORCE_INLINE

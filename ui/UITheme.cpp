@@ -122,12 +122,12 @@ void ui_theme_assets_parse(const UIDocument* const doc, UIThemeData* const heade
             } else if (ui_document_equals(doc, property->key, "atlas")) {
                 target = &header->atlas_asset_id;
             } else {
-                LOG_1("[WARNING] Theme: unknown asset in line %d", {DATA_TYPE_INT32, (int32 *) &property->line});
+                LOG_1("[WARNING] Theme: unknown asset in line %d", (int32) property->line);
                 continue;
             }
 
             if (id == UI_THEME_ASSET_NONE) {
-                LOG_1("[WARNING] Theme: invalid asset id in line %d", {DATA_TYPE_INT32, (int32 *) &property->line});
+                LOG_1("[WARNING] Theme: invalid asset id in line %d", (int32) property->line);
                 continue;
             }
 
@@ -207,7 +207,7 @@ bool ui_theme_from_txt(UITheme* const __restrict theme, const char* __restrict t
     const size_t total = node_offset + ui_document_memory_size(line_count);
 
     if ((int64) total > ui_theme_capacity(theme)) {
-        LOG_1("[ERROR] Theme data too small: %n B needed", {DATA_TYPE_INT64, &total});
+        LOG_1("[ERROR] Theme data too small: %n B needed", (int64) total);
         ASSERT_TRUE(false);
 
         return false;
@@ -246,7 +246,7 @@ bool ui_theme_from_txt(UITheme* const __restrict theme, const char* __restrict t
     theme->atlas = NULL;
 
     if (document.version != UI_THEME_VERSION) {
-        LOG_1("[WARNING] Theme file version %d is not supported", {DATA_TYPE_INT32, &document.version});
+        LOG_1("[WARNING] Theme file version %d is not supported", document.version);
     }
 
     // Style name -> node
@@ -254,7 +254,7 @@ bool ui_theme_from_txt(UITheme* const __restrict theme, const char* __restrict t
         const UIDocumentNode* const node = &theme->document.nodes[i];
 
         if (node->type.length >= HASH_MAP_MAX_KEY_LENGTH) {
-            LOG_1("[WARNING] Theme style name too long in line %d", {DATA_TYPE_INT32, (int32 *) &node->line});
+            LOG_1("[WARNING] Theme style name too long in line %d", (int32) node->line);
             continue;
         }
 
@@ -455,7 +455,7 @@ int32 theme_from_data(
     in = read_le(in, &version);
 
     if (version != UI_THEME_VERSION) {
-        LOG_1("[WARNING] Incompatible theme version %d", {DATA_TYPE_INT32, &version});
+        LOG_1("[WARNING] Incompatible theme version %d", version);
 
         return -1;
     }
@@ -475,7 +475,7 @@ int32 theme_from_data(
 
     UIThemeData* const header = ui_theme_data_header(theme);
     if ((byte *) header + document_size > theme->data + ui_theme_capacity(theme)) {
-        LOG_1("[ERROR] Theme data too small: %d B needed", {DATA_TYPE_INT32, &document_size});
+        LOG_1("[ERROR] Theme data too small: %d B needed", document_size);
         ASSERT_TRUE(false);
 
         return -1;

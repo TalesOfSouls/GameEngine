@@ -42,7 +42,8 @@ UICore* ui_element_get(const UILayout* const __restrict layout, const char* __re
 }
 
 /**
- * Preferred version, the length is known (e.g. simple_string_literal<const char>("name") calculates it at compile time)
+ * SimpleString version, the length is known
+ * A string literal uses the (name, length) version: ui_element_get(layout, C_STR_LEN("name"))
  * The const char* version has to calculate the length on every call
  */
 FORCE_INLINE

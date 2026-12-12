@@ -89,7 +89,7 @@ static void test_layout_from_txt() {
     TEST_EQUALS(ui_layout_from_txt(&layout, UI_LAYOUT_TEST_TXT, (int32) sizeof(UI_LAYOUT_TEST_TXT) - 1, &ctx, &mem), 2);
 
     // Window: style + own properties + part
-    const UIWindow* const window = (const UIWindow *) ui_element_get(&layout, "test_window");
+    const UIWindow* const window = (const UIWindow *) ui_element_get(&layout, C_STR_LEN("test_window"));
     TEST_NOT_EQUALS(window, NULL);
     TEST_EQUALS(window->core.type, UI_ELEMENT_TYPE_VIEW_WINDOW);
     TEST_EQUALS(window->background_color, 0x262626FFU);
@@ -99,14 +99,14 @@ static void test_layout_from_txt() {
     TEST_TRUE(ui_element_get(&layout, window->button_close)->state & UI_STATE_HIDDEN);
 
     // Children of a scroll panel are in its content panel
-    UIPanel* const scroll = (UIPanel *) ui_element_get(&layout, "test_scroll");
+    UIPanel* const scroll = (UIPanel *) ui_element_get(&layout, C_STR_LEN("test_scroll"));
     TEST_NOT_EQUALS(scroll, NULL);
     TEST_TRUE(scroll->panel_flags & UI_PANEL_FLAG_SCROLL_Y);
     TEST_TRUE(scroll->core.dimension.flag & UI_DIMENSION_DIM_X_RELATIVE);
     TEST_EQUALS_WITH_DELTA(scroll->core.dimension.dim_raw.y, -30.0f, 0.001f);
 
     // Style order: type default < style < own properties
-    const UIButton* const button = (const UIButton *) ui_element_get(&layout, "test_button");
+    const UIButton* const button = (const UIButton *) ui_element_get(&layout, C_STR_LEN("test_button"));
     TEST_NOT_EQUALS(button, NULL);
     TEST_EQUALS(button->core.parent_offset, ui_element_offset(&layout, ui_panel_content(&layout, scroll)));
     TEST_EQUALS(button->background_color, 0x444444FFU);
@@ -115,7 +115,7 @@ static void test_layout_from_txt() {
     TEST_TRUE(button->label != 0);
 
     // Escape sequences, anchor + align, flags, functions
-    const UILabel* const label = (const UILabel *) ui_element_get(&layout, "test_label");
+    const UILabel* const label = (const UILabel *) ui_element_get(&layout, C_STR_LEN("test_label"));
     TEST_NOT_EQUALS(label, NULL);
     TEST_EQUALS(strcmp((const char *) (layout.ui_element_buffer.memory + label->content), "Line 1\nLine 2"), 0);
     TEST_EQUALS(label->core.dimension.align_anchor, (byte) (UI_ANCHOR_H_RIGHT | UI_ANCHOR_V_TOP | UI_ALIGN_V_TOP));
@@ -123,7 +123,7 @@ static void test_layout_from_txt() {
     TEST_EQUALS(label->core.update_func, 1);
 
     // Table rows (missing cells are empty)
-    const UITable* const table = (const UITable *) ui_element_get(&layout, "test_table");
+    const UITable* const table = (const UITable *) ui_element_get(&layout, C_STR_LEN("test_table"));
     TEST_NOT_EQUALS(table, NULL);
     TEST_EQUALS(table->column_count, 2);
     TEST_EQUALS(table->row_count, 2);
@@ -215,16 +215,16 @@ static void test_layout_language() {
     TEST_EQUALS(ui_layout_from_txt(&layout, layout_txt, (int32) sizeof(layout_txt) - 1, &ctx, &mem), 1);
 
     const byte* const buffer = layout.ui_element_buffer.memory;
-    const UIWindow* const window = (const UIWindow *) ui_element_get(&layout, "lang_window_element");
+    const UIWindow* const window = (const UIWindow *) ui_element_get(&layout, C_STR_LEN("lang_window_element"));
     TEST_NOT_EQUALS(window, NULL);
 
-    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, "lang_local"))->content), "Hello world"), 0);
-    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, "lang_global"))->content), "Quit"), 0);
-    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, "lang_literal"))->content), "@hello"), 0);
-    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, "lang_missing"))->content), "@missing"), 0);
-    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, "lang_pattern"))->pattern), "FPS: %n"), 0);
+    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, C_STR_LEN("lang_local")))->content), "Hello world"), 0);
+    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, C_STR_LEN("lang_global")))->content), "Quit"), 0);
+    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, C_STR_LEN("lang_literal")))->content), "@hello"), 0);
+    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, C_STR_LEN("lang_missing")))->content), "@missing"), 0);
+    TEST_EQUALS(strcmp((const char *) (buffer + ((const UILabel *) ui_element_get(&layout, C_STR_LEN("lang_pattern")))->pattern), "FPS: %n"), 0);
 
-    const UISelect* const select = (const UISelect *) ui_element_get(&layout, "lang_select");
+    const UISelect* const select = (const UISelect *) ui_element_get(&layout, C_STR_LEN("lang_select"));
     TEST_NOT_EQUALS(select, NULL);
     TEST_EQUALS(select->option_count, 3);
     TEST_EQUALS(strcmp(ui_select_option_string(&layout, select, 1).str, "Banana"), 0);
@@ -269,9 +269,9 @@ static void test_layout_to_from_data() {
     const int64 used = layout_dump.ui_element_buffer.head - layout_dump.ui_element_buffer.memory;
     TEST_EQUALS(layout_load.ui_element_buffer.head - layout_load.ui_element_buffer.memory, used);
 
-    const UICore* const window = ui_element_get(&layout_load, "test_window");
+    const UICore* const window = ui_element_get(&layout_load, C_STR_LEN("test_window"));
     TEST_NOT_EQUALS(window, NULL);
-    TEST_EQUALS(ui_element_offset(&layout_load, window), ui_element_offset(&layout_dump, ui_element_get(&layout_dump, "test_window")));
+    TEST_EQUALS(ui_element_offset(&layout_load, window), ui_element_offset(&layout_dump, ui_element_get(&layout_dump, C_STR_LEN("test_window"))));
 
     platform_aligned_free((void **) &out);
     buffer_free(&mem);
@@ -339,7 +339,7 @@ static void test_layout_bin() {
     // Data element: child of the bar, hidden, zeroed, no user data
     UIData* slots = ui_data_get(&layout_txt, "test_slots", 12, 1);
     TEST_NOT_EQUALS(slots, NULL);
-    TEST_EQUALS(ui_element_parent(&layout_txt, &slots->core), ui_element_get(&layout_txt, "test_bar"));
+    TEST_EQUALS(ui_element_parent(&layout_txt, &slots->core), ui_element_get(&layout_txt, C_STR_LEN("test_bar")));
     TEST_TRUE(slots->core.state & UI_STATE_HIDDEN);
     TEST_FALSE(slots->data_flags & UI_DATA_FLAG_LOADED);
     TEST_EQUALS(((const uint16 *) ui_data_values(&layout_txt, slots))[3], 0);
@@ -350,7 +350,7 @@ static void test_layout_bin() {
     TEST_EQUALS(ui_data_get(&layout_txt, "test_slots", 12, 2), NULL);
 
     // The elements after the data elements are created normally
-    TEST_NOT_EQUALS(ui_element_get(&layout_txt, "test_bar_label"), NULL);
+    TEST_NOT_EQUALS(ui_element_get(&layout_txt, C_STR_LEN("test_bar_label")), NULL);
 
     // Without user data the data section is empty (the defaults are written by the application)
     const uint64 hash = ui_layout_bin_source_hash(text, text_length);
@@ -397,7 +397,7 @@ static void test_layout_bin() {
     const int64 used_txt = layout_txt.ui_element_buffer.head - layout_txt.ui_element_buffer.memory;
     TEST_EQUALS(layout_bin.ui_element_buffer.head - layout_bin.ui_element_buffer.memory, used_txt);
 
-    const UIWindow* const window = (const UIWindow *) ui_element_get(&layout_bin, "test_window");
+    const UIWindow* const window = (const UIWindow *) ui_element_get(&layout_bin, C_STR_LEN("test_window"));
     TEST_NOT_EQUALS(window, NULL);
     TEST_EQUALS(window->background_color, 0x262626FFU);
 

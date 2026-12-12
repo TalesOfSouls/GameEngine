@@ -89,7 +89,7 @@ void* platform_alloc_large_pages(size_t size, size_t* const allocated_size) NO_E
                 // E.g. not enough contiguous physical memory, a smaller allocation may still work
                 LOG_1(
                     "[WARNING] Large page allocation of %n B failed (error %d), using normal pages",
-                    {DATA_TYPE_UINT64, (void *) &large_size}, {DATA_TYPE_UINT32, (void *) &error}
+                    large_size, (uint32) error
                 );
             }
 
@@ -97,7 +97,7 @@ void* platform_alloc_large_pages(size_t size, size_t* const allocated_size) NO_E
         }
 
         *allocated_size = large_size;
-        LOG_1("[INFO] Allocated %n B with large pages", {DATA_TYPE_UINT64, (void *) &large_size});
+        LOG_1("[INFO] Allocated %n B with large pages", large_size);
 
         return base;
     #else
@@ -214,7 +214,7 @@ bool platform_alloc_aligned_grow(void* aligned_ptr, size_t new_user_size) NO_EXC
     STATS_INCREMENT_BY_DEBUG(DEBUG_COUNTER_MEM_ALLOC, new_committed - hdr->committed_size);
 
     hdr->committed_size = new_committed;
-    LOG_3("[INFO] Grown aligned allocation to %n B", {DATA_TYPE_UINT64, &hdr->committed_size});
+    LOG_3("[INFO] Grown aligned allocation to %n B", hdr->committed_size);
 
     return true;
 }
@@ -246,7 +246,7 @@ bool platform_alloc_aligned_shrink(void* aligned_ptr, size_t new_user_size) NO_E
     }
 
     STATS_DECREMENT_BY_DEBUG(DEBUG_COUNTER_MEM_ALLOC, delta);
-    LOG_3("[INFO] Shrunk aligned allocation by %n B", {DATA_TYPE_UINT64, &delta});
+    LOG_3("[INFO] Shrunk aligned allocation by %n B", delta);
 
     hdr->committed_size = new_committed;
 
@@ -363,7 +363,7 @@ bool platform_shared_alloc_grow(void* shm_ptr, size_t new_user_size) NO_EXCEPT
     STATS_INCREMENT_BY_DEBUG(DEBUG_COUNTER_MEM_ALLOC, new_committed - hdr->committed_size);
 
     hdr->committed_size = new_committed;
-    LOG_3("[INFO] Grown shared allocation to %n B", {DATA_TYPE_UINT64, &hdr->committed_size});
+    LOG_3("[INFO] Grown shared allocation to %n B", hdr->committed_size);
 
     return true;
 }
@@ -389,7 +389,7 @@ bool platform_shared_alloc_shrink(void* shm_ptr, size_t new_user_size) NO_EXCEPT
     }
 
     STATS_DECREMENT_BY_DEBUG(DEBUG_COUNTER_MEM_ALLOC, delta);
-    LOG_3("[INFO] Shrunk shared allocation by %n B", {DATA_TYPE_UINT64, &delta});
+    LOG_3("[INFO] Shrunk shared allocation by %n B", delta);
 
     hdr->committed_size = new_committed;
 
@@ -410,7 +410,7 @@ void* platform_shared_open(HANDLE* __restrict fd, const char* __restrict name, s
     // Skip header to return user pointer
     void* user_ptr = (void*)((uintptr_t)base + sizeof(platform_alloc_header));
 
-    LOG_3("[INFO] Shared opened %n B", {DATA_TYPE_UINT64, &reserve_size});
+    LOG_3("[INFO] Shared opened %n B", reserve_size);
     return user_ptr;
 }
 

@@ -19,7 +19,7 @@
 inline
 void ams_create(AssetManagementSystem* const ams, BufferMemory* const buf, int32 asset_component_count, int32 count) NO_EXCEPT
 {
-    LOG_1("[INFO] Create AMS for %n assets", {DATA_TYPE_INT32, &count});
+    LOG_1("[INFO] Create AMS for %n assets", count);
     hashmap_init(&ams->hash_map, count, buf);
     ams->asset_component_count = asset_component_count;
     ams->asset_components = (AssetComponent *) memory_get(
@@ -41,7 +41,7 @@ void ams_component_create(AssetComponent* ac, BufferMemory* const buf, int32 chu
     ASSERT_TRUE(chunk_size);
     LOG_1(
         "[INFO] Create AMS Component for %n assets and %n B",
-        {DATA_TYPE_INT32, &count}, {DATA_TYPE_UINT32, &chunk_size}
+        count, (uint32) chunk_size
     );
 
     chunk_init(&ac->asset_memory, buf, count, chunk_size, ASSUMED_CACHE_LINE_SIZE);
@@ -53,7 +53,7 @@ void ams_component_alloc(AssetComponent* ac, int32 chunk_size, int32 count, int3
     ASSERT_TRUE(chunk_size);
     LOG_1(
         "[INFO] Create AMS Component for %n assets and %n B",
-        {DATA_TYPE_INT32, &count}, {DATA_TYPE_UINT32, &chunk_size}
+        count, (uint32) chunk_size
     );
 
     chunk_alloc(&ac->asset_memory, count, max_count, chunk_size, ASSUMED_CACHE_LINE_SIZE);
@@ -65,7 +65,7 @@ void ams_component_alloc(AssetComponent* ac, MemoryArena* mem, int32 chunk_size,
     ASSERT_TRUE(chunk_size);
     LOG_1(
         "[INFO] Create AMS Component for %n assets and %n B",
-        {DATA_TYPE_INT32, &count}, {DATA_TYPE_UINT32, &chunk_size}
+        count, (uint32) chunk_size
     );
 
     chunk_alloc(&ac->asset_memory, mem, count, max_count, chunk_size, ASSUMED_CACHE_LINE_SIZE);
@@ -77,7 +77,7 @@ void ams_component_create(AssetComponent* ac, byte* buf, int32 chunk_size, int32
     ASSERT_TRUE(chunk_size);
     LOG_1(
         "[INFO] Create AMS Component for %n assets and %n B",
-        {DATA_TYPE_INT32, &count}, {DATA_TYPE_UINT32, &chunk_size}
+        count, (uint32) chunk_size
     );
 
     chunk_init(&ac->asset_memory, buf, count, chunk_size, sizeof(size_t));

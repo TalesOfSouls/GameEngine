@@ -153,7 +153,24 @@ struct LogMessage {
 
 struct LogData {
     DataType type;
-    const void* value;
+    union {
+        int64 i;
+        uint64 u;
+        f64 f;
+        const void* ptr;
+    };
+
+    LogData() NO_EXCEPT : type(DATA_TYPE_VOID), u(0) {}
+    explicit LogData(DataType data_type) NO_EXCEPT : type(data_type), u(0) {}
+
+    LogData(int32 value) NO_EXCEPT : type(DATA_TYPE_INT32), i(value) {}
+    LogData(uint32 value) NO_EXCEPT : type(DATA_TYPE_UINT32), u(value) {}
+    LogData(int64 value) NO_EXCEPT : type(DATA_TYPE_INT64), i(value) {}
+    LogData(uint64 value) NO_EXCEPT : type(DATA_TYPE_UINT64), u(value) {}
+    LogData(f32 value) NO_EXCEPT : type(DATA_TYPE_F32), f(value) {}
+    LogData(f64 value) NO_EXCEPT : type(DATA_TYPE_F64), f(value) {}
+    LogData(const char* value) NO_EXCEPT : type(DATA_TYPE_CHAR_STR), ptr(value) {}
+    LogData(const wchar_t* value) NO_EXCEPT : type(DATA_TYPE_WCHAR_STR), ptr(value) {}
 };
 
 #define LOG_DATA_ARRAY 5
@@ -336,7 +353,7 @@ void log(
     }
 
     char temp[MAX_LOG_LENGTH];
-    const int32 length = wchar_to_char(temp, str.str, MAX_LOG_LENGTH - 1);
+    const int32 length = wchar_to_char(temp, str.str, (int32) sizeof(temp) - 1);
 
     log(simple_string_init(temp, length), file, function, line);
 }
@@ -376,9 +393,7 @@ void log(
     // Raw output is not stored in memory and immediately logged to file
     if (data.data[0].type == DATA_TYPE_BYTE_ARRAY) {
         // If length is larger than buffer directly log to file
-        const int32 total_len = data.data[0].value
-            ? *((int32 *) data.data[0].value)
-            : (int32) format.length;
+        const int32 total_len = (int32) format.length;
 
         #if (defined(DEBUG) && DEBUG) || (defined(VERBOSE) && VERBOSE)
             // In debug mode we always output the log message to the debug console
@@ -420,44 +435,29 @@ void log(
         // msg->message is always < message_size <= sizeof(temp_format)
         str_copy(temp_format, msg->message);
 
-        switch (data.data[i].type) {
-            case DATA_TYPE_VOID: {
-            }   break;
-            case DATA_TYPE_UINT8: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, (int32) *((byte *) data.data[i].value));
-            } break;
-            case DATA_TYPE_INT16: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, (int32) *((int16 *) data.data[i].value));
-            } break;
-            case DATA_TYPE_UINT16: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, (uint32) *((uint16 *) data.data[i].value));
-            } break;
+        const LogData& value = data.data[i];
+        switch (value.type) {
             case DATA_TYPE_INT32: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((int32 *) data.data[i].value));
+                sprintf_fast_iter(msg->message, message_size, temp_format, (int32) value.i);
             } break;
             case DATA_TYPE_UINT32: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((uint32 *) data.data[i].value));
+                sprintf_fast_iter(msg->message, message_size, temp_format, (uint32) value.u);
             } break;
             case DATA_TYPE_INT64: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((int64 *) data.data[i].value));
+                sprintf_fast_iter(msg->message, message_size, temp_format, value.i);
             } break;
             case DATA_TYPE_UINT64: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((uint64 *) data.data[i].value));
-            } break;
-            case DATA_TYPE_CHAR: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((char *) data.data[i].value));
+                sprintf_fast_iter(msg->message, message_size, temp_format, value.u);
             } break;
             case DATA_TYPE_CHAR_STR: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, (const char *) data.data[i].value);
+                sprintf_fast_iter(msg->message, message_size, temp_format, (const char *) value.ptr);
             } break;
             case DATA_TYPE_WCHAR_STR: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, (const wchar_t *) data.data[i].value);
+                sprintf_fast_iter(msg->message, message_size, temp_format, (const wchar_t *) value.ptr);
             } break;
-            case DATA_TYPE_F32: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((f32 *) data.data[i].value));
-            } break;
+            case DATA_TYPE_F32:
             case DATA_TYPE_F64: {
-                sprintf_fast_iter(msg->message, message_size, temp_format, *((f64 *) data.data[i].value));
+                sprintf_fast_iter(msg->message, message_size, temp_format, value.f);
             } break;
             default: {
                 UNREACHABLE();
@@ -493,7 +493,7 @@ void log(
     }
 
     char temp[MAX_LOG_LENGTH];
-    const int32 length = wchar_to_char(temp, format.str, MAX_LOG_LENGTH - 1);
+    const int32 length = wchar_to_char(temp, format.str, (int32) sizeof(temp) - 1);
 
     log(simple_string_init(temp, length), data, file, function, line);
 }
@@ -555,7 +555,7 @@ LogDataArray log_data_array(std::initializer_list<LogData> list) NO_EXCEPT
     #define LOG_CYCLE_START(var_name) uint64 var_name##_start_time = intrin_timestamp_counter()
     #define LOG_CYCLE_END(var_name, format) \
         uint64 var_name##_duration = (uint64) (intrin_timestamp_counter() - var_name##_start_time); \
-        LOG_1((format), {DATA_TYPE_UINT64, &var_name##_duration})
+        LOG_1((format), var_name##_duration)
 
     // Only intended for manual debugging
     // Of course a developer could always use printf but by providing this option,
@@ -593,7 +593,7 @@ LogDataArray log_data_array(std::initializer_list<LogData> list) NO_EXCEPT
     #define LOG_CYCLE_START(var_name) uint64 var_name##_start_time = intrin_timestamp_counter()
     #define LOG_CYCLE_END(var_name, format) \
         uint64 var_name##_duration = (uint64) (intrin_timestamp_counter() - var_name##_start_time); \
-        LOG_1((format), {DATA_TYPE_UINT64, &var_name##_duration})
+        LOG_1((format), var_name##_duration)
 
     #define DEBUG_VERBOSE(str) compiler_debug_print((str))
     #define DEBUG_FORMAT_VERBOSE(format, ...) \
@@ -627,7 +627,7 @@ LogDataArray log_data_array(std::initializer_list<LogData> list) NO_EXCEPT
     #define LOG_CYCLE_START(var_name) uint64 var_name##_start_time = intrin_timestamp_counter()
     #define LOG_CYCLE_END(var_name, format) \
         uint64 var_name##_duration = (uint64) (intrin_timestamp_counter() - var_name##_start_time); \
-        LOG_1((format), {DATA_TYPE_UINT64, &var_name##_duration})
+        LOG_1((format), var_name##_duration)
 
     #define DEBUG_VERBOSE(str) ((void) 0)
     #define DEBUG_FORMAT_VERBOSE(str, ...) ((void) 0)

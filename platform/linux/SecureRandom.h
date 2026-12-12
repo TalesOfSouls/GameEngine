@@ -25,9 +25,7 @@
 inline
 bool secure_random_bytes(void* const data, size_t length) NO_EXCEPT
 {
-    if (!data || !length) {
-        return false;
-    }
+    ASSERT_TRUE(data && length);
 
     byte* position = (byte *) data;
     size_t remaining = length;

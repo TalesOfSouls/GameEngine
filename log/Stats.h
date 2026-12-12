@@ -450,14 +450,14 @@ void stats_log_to_file() NO_EXCEPT
     }
 
     MAYBE_UNUSED size_t count = DEBUG_COUNTER_SIZE;
-    LOG_1("[BEGIN] Stats log (count %d)", {DATA_TYPE_INT32, &count});
+    LOG_1("[BEGIN] Stats log (count %d)", (int32) count);
     PSEUDO_USE(count);
 
     MAYBE_UNUSED int32 size = sizeof(*_stats_counter);
     PSEUDO_USE(size);
 
     // Technically this isn't logging to a file, only if the end of the log buffer is reached
-    LOG_1(simple_string_init((char *) _stats_counter, size), {DATA_TYPE_BYTE_ARRAY, &size});
+    LOG_1(simple_string_init((char *) _stats_counter, size), LogData(DATA_TYPE_BYTE_ARRAY));
 
     LOG_1("[END] Stats log");
 }

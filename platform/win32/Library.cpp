@@ -109,7 +109,7 @@ bool library_load(Library* const lib) NO_EXCEPT
         lib->is_valid = false;
         ASSERT_THROW();
 
-        LOG_1("[ERROR] Couldn't load library %s", {DATA_TYPE_CHAR_STR, (void *) dst.str});
+        LOG_1("[ERROR] Couldn't load library %s", dst.str);
 
         return lib->is_valid;
     }
@@ -132,7 +132,7 @@ bool library_bind_functions(Library* const lib) NO_EXCEPT
             ASSERT_THROW();
             lib->is_valid = false;
 
-            LOG_1("[ERROR] Couldn't load library function %s", {DATA_TYPE_CHAR_STR, (void *) lib->function_names[c]});
+            LOG_1("[ERROR] Couldn't load library function %s", lib->function_names[c]);
         }
     }
 
@@ -212,7 +212,7 @@ void library_unload(Library* const lib) NO_EXCEPT
         // The linker keeps the file open while writing it
         HANDLE const fp = CreateFileWrapper(src.str, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
         if (fp == INVALID_HANDLE_VALUE) {
-            LOG_1("[WARNING] Library %s is in use or doesn't exist", {DATA_TYPE_CHAR_STR, (void *) src.str});
+            LOG_1("[WARNING] Library %s is in use or doesn't exist", src.str);
 
             return NULL;
         }
@@ -236,7 +236,7 @@ void library_unload(Library* const lib) NO_EXCEPT
 
         const uint64 modified = file_last_modified(src.str);
         if (!file_copy(src.str, dst.str)) {
-            LOG_1("[ERROR] Couldn't copy library %s", {DATA_TYPE_CHAR_STR, (void *) src.str});
+            LOG_1("[ERROR] Couldn't copy library %s", src.str);
 
             return NULL;
         }
@@ -244,7 +244,7 @@ void library_unload(Library* const lib) NO_EXCEPT
         wchar_t dst_wide[PATH_MAX_LENGTH];
         LibraryHandle const handle = LoadLibraryW(file_path_wide(dst_wide, dst.str));
         if (!handle) {
-            LOG_1("[ERROR] Couldn't load library %s", {DATA_TYPE_CHAR_STR, (void *) dst.str});
+            LOG_1("[ERROR] Couldn't load library %s", dst.str);
 
             return NULL;
         }
@@ -277,7 +277,7 @@ void library_unload(Library* const lib) NO_EXCEPT
         for (int32 c = 0; c < function_count; ++c) {
             functions[c] = (void *) GetProcAddress(handle, (LPCSTR) function_names[c]);
             if (!functions[c]) {
-                LOG_1("[ERROR] Couldn't find library function %s", {DATA_TYPE_CHAR_STR, (void *) function_names[c]});
+                LOG_1("[ERROR] Couldn't find library function %s", function_names[c]);
 
                 return false;
             }

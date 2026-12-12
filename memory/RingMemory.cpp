@@ -52,7 +52,7 @@ void ring_alloc(RingMemory* const ring, size_t size, size_t max_size, int32 alig
     PROFILE_DEBUG(PROFILE_RING_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
 
     size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
-    LOG_1("[INFO] Allocating RingMemory: %n B", {DATA_TYPE_UINT64, &size});
+    LOG_1("[INFO] Allocating RingMemory: %n B", size);
 
     byte* buffer = (byte *) platform_alloc_aligned(size, max_size, alignment);
     ring_init(ring, buffer, size, alignment);

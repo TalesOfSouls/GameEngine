@@ -321,10 +321,10 @@ void x25519(byte* const out, const byte* const scalar, const byte* const point) 
     x25519_fe x;
     x25519_unpack(x, point);
 
-    x25519_fe a = {0};
+    x25519_fe a = {};
     x25519_fe b;
-    x25519_fe c = {0};
-    x25519_fe d = {0};
+    x25519_fe c = {};
+    x25519_fe d = {};
     x25519_fe e;
     x25519_fe f;
 

@@ -118,7 +118,7 @@ int32 db_sqlite_exec(DatabaseConnection* const __restrict con, const char* const
     const int32 rc = sqlite3_exec((sqlite3 *) con->handle, sql, NULL, NULL, &error);
 
     if (error) {
-        LOG_1("[ERROR] SQLite: %s", {DATA_TYPE_CHAR_STR, error});
+        LOG_1("[ERROR] SQLite: %s", error);
         sqlite3_free(error);
     }
 
