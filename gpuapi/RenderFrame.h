@@ -27,6 +27,10 @@ struct RenderSettings {
     // Swap interval (0 = off, 1 = on, -1 = adaptive if supported)
     int8 vsync;
 
+    // Max. 1 frame ahead of the gpu: the render loop waits for the frame before the last one before it takes the next
+    // render frame -> short driver queue, the render frame (camera, input) is newer when it reaches the screen
+    byte low_latency;
+
     // SIMD step size of the cpu (runtime check)
     uint8 simd_step_size;
 
