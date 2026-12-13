@@ -730,7 +730,7 @@ void soft_setup_polygon(
     const int32 py0 = oms_max((int32) ceilf(min_y - 0.5f), 0);
     const int32 px1 = oms_min((int32) floorf(max_x - 0.5f), r->width - 1);
     const int32 py1 = oms_min((int32) floorf(max_y - 0.5f), r->height - 1);
-    if (px0 > px1 || py0 > py1) {
+    if ((px0 > px1) | (py0 > py1)) {
         return;
     }
 
@@ -741,7 +741,7 @@ void soft_setup_polygon(
         area += (f64) sx[i] * sy[j] - (f64) sx[j] * sy[i];
     }
 
-    if (area == 0.0 || (state->cull_back && area < 0.0)) {
+    if ((area == 0.0) | (state->cull_back & (area < 0.0))) {
         return;
     }
 
@@ -1269,7 +1269,7 @@ void soft_raster_tri(
     const int32 xe = oms_min((int32) tri->max_x, tile_x + SOFT_TILE_SIZE - 1);
     const int32 ys = oms_max((int32) tri->min_y, tile_y);
     const int32 ye = oms_min((int32) tri->max_y, tile_y + SOFT_TILE_SIZE - 1);
-    if (xs > xe || ys > ye) {
+    if ((xs > xe) | (ys > ye)) {
         return;
     }
 

@@ -180,7 +180,9 @@ bool hashmap_str_equals(const char* __restrict stored, const char* __restrict ke
             read_data((const byte *) stored + length - 4, &a_high);
             read_data((const byte *) key + length - 4, &b_high);
 
-            return a_low == b_low && a_high == b_high;
+            // Branchless version of: a_low == b_low && a_high == b_high
+            // Equal = all bits of both xors are 0
+            return ((a_low ^ b_low) | (a_high ^ b_high)) == 0;
         }
 
         for (int32 i = 0; i < length; ++i) {

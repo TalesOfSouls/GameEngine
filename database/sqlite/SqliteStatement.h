@@ -343,7 +343,7 @@ bool db_stmt_execute(SqliteStatement* const __restrict statement) NO_EXCEPT
     const int32 rc = db_stmt_step(statement);
     db_stmt_reset(statement);
 
-    return rc == SQLITE_DONE || rc == SQLITE_ROW;
+    return (rc == SQLITE_DONE) | (rc == SQLITE_ROW);
 }
 
 #endif

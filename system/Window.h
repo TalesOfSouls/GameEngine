@@ -10,6 +10,8 @@
 #include "../stdlib/Stdlib.h"
 #if _WIN32
     #include "../platform/win32/Window.h"
+#elif __ANDROID__
+    #include "../platform/android/Window.h"
 #elif __linux__
     #include "../platform/linux/Window.h"
 #endif

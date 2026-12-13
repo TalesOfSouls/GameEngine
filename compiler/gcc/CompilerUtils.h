@@ -17,7 +17,8 @@
 #define PACKED_STRUCT  __attribute__((__packed__))
 #define UNPACKED_STRUCT ((void) 0)
 
-#define EXPORT_LIB extern "C" __attribute__((visibility("default")))
+// used: exported inline functions are emitted even if the library doesn't call them (same as dllexport on msvc)
+#define EXPORT_LIB extern "C" __attribute__((visibility("default"), used))
 
 #if defined(DEBUG) && DEBUG
     #define UNREACHABLE() ASSERT_THROW(); __builtin_unreachable()

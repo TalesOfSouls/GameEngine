@@ -10,7 +10,7 @@
 #include "../stdlib/Stdlib.h"
 #include "../system/Allocator.h"
 #include "../thread/Thread.h"
-#include "../memory/ThrdChunkMemory.h"
+#include "../memory/ThrdChunkMemoryT.h"
 
 enum TaskScheduleFlag : uint8 {
     TASK_SCHEDULE_FLAG_NONE = 0,

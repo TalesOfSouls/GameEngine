@@ -123,7 +123,7 @@ int32 ui_document_memory_size(int32 line_count) NO_EXCEPT
 CONSTEXPR FORCE_INLINE
 bool ui_document_is_space(char c) NO_EXCEPT
 {
-    return c == ' ' || c == '\t' || c == '\r';
+    return (c == ' ') | (c == '\t') | (c == '\r');
 }
 
 /**

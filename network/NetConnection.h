@@ -82,9 +82,11 @@ enum NetConnectionState : uint8 {
 
 /**
  * Results of net_connection_read() (>= 0 = payload size)
+ *
+ * -4 is NET_CLIENT_DEAD (NetClient.h). The server uses its own status (NetReceiveStatus of net_server_receive()).
  */
 enum NetReadResult : int32 {
-    // Nothing to deliver (ack, duplicate)
+    // Nothing to deliver (ack, unreliable duplicate, packet outside of the replay window)
     NET_READ_NONE = -1,
 
     // Not authentic/invalid, the packet must be ignored
@@ -92,6 +94,10 @@ enum NetReadResult : int32 {
 
     // The other side closed the connection
     NET_READ_DISCONNECT = -3,
+
+    // Authentic reliable packet that was already received (the sender missed our ack), nothing to deliver.
+    // The next ack re-acknowledges it (duplicate_ack).
+    NET_READ_DUPLICATE = -5,
 };
 
 /**
@@ -191,8 +197,8 @@ struct NetConnection {
     NetResendSlot resend[32];
 
     // Statistics, packets_sent/packets_resent only count packets the socket accepted
-    // (data and acks of net_client_*()/net_server_*() and the re-sends; not the handshake, the disconnect and the
-    // reply of net_server_receive(), the caller sends those)
+    // (data and acks of net_client_*()/net_server_*() and the re-sends; not the handshake and the disconnect)
+    // packets_received only counts new authentic packets (no duplicates)
     uint32 packets_sent;
     uint32 packets_received;
     uint32 packets_resent;

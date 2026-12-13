@@ -24,8 +24,9 @@
  * @param const NetServerMemory* memory     Connection and resend buffers and the shards (owned by the caller)
  * @param const NetSecurity*    security    Own static private key and/or pre shared key
  *
- * @return bool False if no key material is configured, the memory doesn't fit the shards or no random numbers are
- *              available
+ * Invalid parameters (no key material, memory that doesn't fit the shards) are programming errors -> assert
+ *
+ * @return bool False if no random numbers are available
  */
 inline
 bool net_server_init(
@@ -45,9 +46,14 @@ bool net_server_init(
         && memory->shards && shard_count && shard_count <= NET_SERVER_MAX_SHARDS
         && memory->capacity >= shard_count
         && memory->resend_count >= shard_count
-        && secure_random_bytes(server->cookie_secret, sizeof(server->cookie_secret))
-        && secure_random_bytes(&server->pending_seed, sizeof(server->pending_seed))
     );
+
+    // Runtime failure, must not be part of the assert (removed in release builds -> cookie secret + seed would stay 0)
+    if (!secure_random_bytes(server->cookie_secret, sizeof(server->cookie_secret))
+        || !secure_random_bytes(&server->pending_seed, sizeof(server->pending_seed))
+    ) {
+        return false;
+    }
 
     server->connections = memory->connections;
     server->capacity = memory->capacity;
@@ -420,7 +426,64 @@ int32 net_server_handle_hello(
 }
 
 /**
+ * Same sender as the known address of a connection (address + port, not the flow info)
+ */
+static FORCE_INLINE
+bool net_server_address_equals(const byte* const __restrict addr, const sockaddr_in6* const __restrict from) NO_EXCEPT
+{
+    sockaddr_in6 known;
+    memcpy(&known, addr, sizeof(known));
+
+    return known.sin6_family == from->sin6_family
+        && known.sin6_port == from->sin6_port
+        && known.sin6_scope_id == from->sin6_scope_id
+        && memcmp(&known.sin6_addr, &from->sin6_addr, sizeof(known.sin6_addr)) == 0;
+}
+
+/**
+ * Creates the answer to a handshake packet (net_server_receive() returned NET_RECEIVE_HANDSHAKE)
+ *
+ *      HELLO without valid cookie  -> COOKIE (stateless, smaller than the HELLO)
+ *      HELLO with valid cookie     -> WELCOME (creates the pending connection, a repeated HELLO gets the same WELCOME)
+ *
+ * Use net_server_send_handshake(), this function is the socket free part (e.g. for tests).
+ *
+ * @param byte* reply Output: datagram for the sender (NET_MAX_PACKET_SIZE bytes)
+ *
+ * @return int32 Size of the reply, 0 = no reply (invalid handshake packet)
+ */
+inline
+int32 net_server_write_handshake(
+    NetServer* const __restrict server,
+    const byte* const __restrict in,
+    int32 size,
+    const sockaddr_in6* const __restrict from,
+    uint64 now_us,
+    byte* const __restrict reply
+) NO_EXCEPT
+{
+    NetHeader header;
+    if (!net_packet_peek(in, size, &header)
+        || !(header.flags & NET_FLAG_HANDSHAKE)
+        || header.channel != NET_HANDSHAKE_HELLO
+    ) {
+        return 0;
+    }
+
+    return net_server_handle_hello(server, in, &header, from, now_us, reply);
+}
+
+/**
  * Handles a received datagram
+ *
+ * Only reads the datagram, it never sends anything. Two results need an answer of the caller:
+ *      NET_RECEIVE_HANDSHAKE -> net_server_send_handshake()
+ *      NET_RECEIVE_DUPLICATE -> net_server_send_duplicate_ack()
+ *
+ * Address of a connection:
+ *      Only a new authentic packet moves a connection to a new sender address (NAT rebinding).
+ *      A duplicate may be a recorded packet that is replayed with a spoofed sender: it is only answered if it comes
+ *      from the known address, otherwise it is ignored (no reply to a spoofed address, the connection stays).
  *
  * @param NetServer*            server      Server
  * @param const byte*           in          Datagram
@@ -428,39 +491,30 @@ int32 net_server_handle_hello(
  * @param const sockaddr_in6*   from        Sender
  * @param uint64                now_us      Monotonic time in us
  * @param byte*                 payload     Output payload (NET_MAX_PAYLOAD_SIZE bytes)
- * @param NetReceiveInfo*       info        Output: connection + channel of the payload
- * @param byte*                 reply       Output: datagram for the sender (NET_MAX_PACKET_SIZE bytes)
- * @param int32*                reply_size  Output: reply size, 0 = no reply
+ * @param NetReceiveInfo*       info        Output: connection, size + channel of the payload
  *
- * @return int32 Payload size (>= 0) or NetReadResult
+ * @return NetReceiveStatus What the datagram was (the size of a message is info->payload_size)
  */
 inline
-int32 net_server_receive(
+NetReceiveStatus net_server_receive(
     NetServer* const __restrict server,
     const byte* const __restrict in,
     int32 size,
     const sockaddr_in6* const __restrict from,
     uint64 now_us,
     byte* const __restrict payload,
-    NetReceiveInfo* const __restrict info,
-    byte* const __restrict reply,
-    int32* const __restrict reply_size
+    NetReceiveInfo* const __restrict info
 ) NO_EXCEPT
 {
     memset(info, 0, sizeof(*info));
-    *reply_size = 0;
 
     NetHeader header;
     if (!net_packet_peek(in, size, &header)) {
-        return NET_READ_INVALID;
+        return NET_RECEIVE_INVALID;
     }
 
     if (header.flags & NET_FLAG_HANDSHAKE) {
-        if (header.channel == NET_HANDSHAKE_HELLO) {
-            *reply_size = net_server_handle_hello(server, in, &header, from, now_us, reply);
-        }
-
-        return NET_READ_NONE;
+        return NET_RECEIVE_HANDSHAKE;
     }
 
     NetServerShard* const shard = &server->shards[net_server_shard_index(server, header.connection_id)];
@@ -470,10 +524,14 @@ int32 net_server_receive(
     if (!conn) {
         ++shard->invalid_packets;
 
-        return NET_READ_INVALID;
+        return NET_RECEIVE_INVALID;
     }
 
     const bool was_pending = conn->state == NET_STATE_PENDING;
+
+    // packets_received only changes for a new authentic packet
+    const uint32 received_before = conn->packets_received;
+    const uint32 duplicate_before = conn->duplicate_ack;
 
     uint8 channel = 0;
     const int32 result = net_connection_read(conn, &shard->pool, in, size, now_us, payload, &channel);
@@ -483,17 +541,29 @@ int32 net_server_receive(
     if (result == NET_READ_INVALID) {
         ++shard->invalid_packets;
 
-        return result;
+        return NET_RECEIVE_INVALID;
     }
 
     if (result == NET_READ_DISCONNECT) {
         net_server_remove_locked(server, shard, conn);
 
-        return result;
+        return NET_RECEIVE_DISCONNECT;
     }
 
-    // Authentic packet from a new address (NAT rebinding) -> answer there
-    if (result != NET_READ_NONE || conn->duplicate_ack || conn->ack_pending) {
+    if (result == NET_READ_DUPLICATE) {
+        if (!net_server_address_equals(conn->addr, from)) {
+            // Replay with a spoofed sender: nothing is answered, the connection keeps its address
+            conn->duplicate_ack = duplicate_before;
+            ++conn->packets_dropped;
+
+            return NET_RECEIVE_NONE;
+        }
+
+        return NET_RECEIVE_DUPLICATE;
+    }
+
+    // Authentic new packet from a new address (NAT rebinding) -> answer there
+    if (conn->packets_received != received_before) {
         memcpy(conn->addr, from, sizeof(*from));
     }
 
@@ -503,16 +573,14 @@ int32 net_server_receive(
         net_server_pending_remove_locked(server, shard, conn);
     }
 
-    // Duplicates are acked right away (nothing gets delivered)
-    if (result == NET_READ_NONE && conn->duplicate_ack) {
-        *reply_size = net_connection_write_ack(conn, reply);
+    if (result < 0) {
+        return NET_RECEIVE_NONE;
     }
 
-    if (result >= 0) {
-        info->channel = channel;
-    }
+    info->payload_size = result;
+    info->channel = channel;
 
-    return result;
+    return NET_RECEIVE_MESSAGE;
 }
 
 /**
@@ -608,6 +676,87 @@ void net_server_flush_ack(NetServer* const server, uint32 connection_id, uint64 
         conn->last_sent_us = now_us;
         ++conn->packets_sent;
     }
+}
+
+/**
+ * Answers a handshake packet (net_server_receive() returned NET_RECEIVE_HANDSHAKE)
+ *
+ * The answer goes to the sender of the HELLO (there is no connection yet), see net_server_write_handshake().
+ * No amplification: the COOKIE and the WELCOME are smaller than the HELLO, an unverified sender only gets the
+ * stateless COOKIE.
+ *
+ * @param socketid sd Socket the HELLO was received with
+ *
+ * @return bool False if nothing was sent (invalid handshake packet, socket error)
+ */
+inline
+bool net_server_send_handshake(
+    NetServer* const __restrict server,
+    const byte* const __restrict in,
+    int32 size,
+    const sockaddr_in6* const __restrict from,
+    uint64 now_us,
+    socketid sd
+) NO_EXCEPT
+{
+    byte reply[NET_MAX_PACKET_SIZE];
+    const int32 reply_size = net_server_write_handshake(server, in, size, from, now_us, reply);
+
+    return reply_size > 0 && socket_send_to(sd, from, reply, reply_size);
+}
+
+/**
+ * Acknowledges a repeated reliable packet again (net_server_receive() returned NET_RECEIVE_DUPLICATE)
+ *
+ * The sender missed our ack and re-sends the packet until it gets one. The ack goes to the known address of the
+ * connection, never to the sender of the datagram.
+ *
+ * @param socketid sd Socket of the connection
+ *
+ * @return bool False if nothing was sent
+ */
+inline
+bool net_server_send_duplicate_ack(NetServer* const server, uint32 connection_id, uint64 now_us, socketid sd) NO_EXCEPT
+{
+    byte packet[NET_MAX_PACKET_SIZE];
+    sockaddr_in6 addr;
+    bool sent = false;
+
+    NetServerShard* const shard = &server->shards[net_server_shard_index(server, connection_id)];
+
+    // Max. 2 packets: an outstanding ack of the latest packet is written first, its ack bits only cover recent
+    // duplicates
+    for (int32 i = 0; i < 2; ++i) {
+        int32 packet_size;
+
+        {
+            SpinlockGuard guard(&shard->lock);
+
+            NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
+            if (!conn || !conn->duplicate_ack) {
+                break;
+            }
+
+            packet_size = net_connection_write_ack(conn, packet);
+            memcpy(&addr, conn->addr, sizeof(addr));
+        }
+
+        if (packet_size <= 0 || !socket_send_to(sd, &addr, packet, packet_size)) {
+            break;
+        }
+
+        sent = true;
+
+        SpinlockGuard guard(&shard->lock);
+
+        NetConnection* const conn = net_server_find_locked(server, shard, connection_id);
+        if (conn) {
+            conn->last_sent_us = now_us;
+            ++conn->packets_sent;
+        }
+    }
+
+    return sent;
 }
 
 /**

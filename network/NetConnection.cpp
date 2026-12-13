@@ -479,12 +479,15 @@ int32 net_connection_read(
 
     // From here on the packet is authentic
     if (window == 1) {
-        // The sender didn't get our ack, acknowledge it again
-        if (header.flags & NET_FLAG_RELIABLE) {
-            conn->duplicate_ack = header.sequence;
+        // An unreliable packet isn't acked, a repetition is just dropped
+        if (!(header.flags & NET_FLAG_RELIABLE)) {
+            return NET_READ_NONE;
         }
 
-        return NET_READ_NONE;
+        // The sender didn't get our ack, acknowledge it again
+        conn->duplicate_ack = header.sequence;
+
+        return NET_READ_DUPLICATE;
     }
 
     conn->last_received_us = now_us;

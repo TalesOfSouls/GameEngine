@@ -911,7 +911,8 @@ static CONSTEXPR const unsigned char TO_UPPER_TABLE[256] = {
 FORCE_INLINE CONSTEXPR
 char __internal_toupper(char c) NO_EXCEPT
 {
-    return c - 32 * (c >= 'a' && c <= 'z');
+    // Unsigned range check: c >= 'a' && c <= 'z' (one comparison)
+    return c - 32 * ((uint32) (c - 'a') < 26);
 }
 
 CONSTEXPR FORCE_INLINE
@@ -926,7 +927,8 @@ void __internal__toupper(char* str) NO_EXCEPT
 FORCE_INLINE CONSTEXPR
 char __internal_tolower(char c) NO_EXCEPT
 {
-    return c + 32 * (c >= 'A' && c <= 'Z');
+    // Unsigned range check: c >= 'A' && c <= 'Z' (one comparison)
+    return c + 32 * ((uint32) (c - 'A') < 26);
 }
 
 CONSTEXPR inline

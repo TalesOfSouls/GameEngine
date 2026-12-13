@@ -489,8 +489,8 @@ FORCE_INLINE f64 atomic_compare_exchange_strong_acquire_release(f64* value, f64 
 
     return expected_as_union.f;
 }
-FORCE_INLINE int32 atomic_compare_exchange_strong_acquire_release(int32* value, int32 expected, int32 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 4) == 0); __atomic_compare_exchange_n(value, &expected, &desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
-FORCE_INLINE int64 atomic_compare_exchange_strong_acquire_release(int64* value, int64 expected, int64 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 8) == 0); __atomic_compare_exchange_n(value, &expected, &desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
+FORCE_INLINE int32 atomic_compare_exchange_strong_acquire_release(int32* value, int32 expected, int32 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 4) == 0); __atomic_compare_exchange_n(value, &expected, desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
+FORCE_INLINE int64 atomic_compare_exchange_strong_acquire_release(int64* value, int64 expected, int64 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 8) == 0); __atomic_compare_exchange_n(value, &expected, desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
 FORCE_INLINE int8 atomic_fetch_add_acquire_release(int8* value, int8 operand) NO_EXCEPT { return __atomic_add_fetch(value, operand, __ATOMIC_SEQ_CST); }
 FORCE_INLINE int8 atomic_fetch_sub_acquire_release(int8* value, int8 operand) NO_EXCEPT { return __atomic_sub_fetch(value, operand, __ATOMIC_SEQ_CST); }
 FORCE_INLINE int16 atomic_fetch_add_acquire_release(int16* value, int16 operand) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 2) == 0); return __atomic_add_fetch(value, operand, __ATOMIC_SEQ_CST); }
@@ -527,8 +527,8 @@ FORCE_INLINE void atomic_add_acquire_release(uint32* value, uint32 increment) NO
 FORCE_INLINE void atomic_sub_acquire_release(uint32* value, uint32 decrement) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 4) == 0); __atomic_sub_fetch(value, decrement, __ATOMIC_SEQ_CST); }
 FORCE_INLINE void atomic_add_acquire_release(uint64* value, uint64 increment) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 8) == 0); __atomic_add_fetch(value, increment, __ATOMIC_SEQ_CST); }
 FORCE_INLINE void atomic_sub_acquire_release(uint64* value, uint64 decrement) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 8) == 0); __atomic_sub_fetch(value, decrement, __ATOMIC_SEQ_CST); }
-FORCE_INLINE uint32 atomic_compare_exchange_strong_acquire_release(uint32* value, uint32 expected, uint32 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 4) == 0); __atomic_compare_exchange_n(value, &expected, &desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
-FORCE_INLINE uint64 atomic_compare_exchange_strong_acquire_release(uint64* value, uint64 expected, uint64 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 8) == 0); __atomic_compare_exchange_n(value, &expected, &desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
+FORCE_INLINE uint32 atomic_compare_exchange_strong_acquire_release(uint32* value, uint32 expected, uint32 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 4) == 0); __atomic_compare_exchange_n(value, &expected, desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
+FORCE_INLINE uint64 atomic_compare_exchange_strong_acquire_release(uint64* value, uint64 expected, uint64 desired) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 8) == 0); __atomic_compare_exchange_n(value, &expected, desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); return expected; }
 FORCE_INLINE uint8 atomic_fetch_add_acquire_release(uint8* value, uint8 operand) NO_EXCEPT { return __atomic_add_fetch(value, operand, __ATOMIC_SEQ_CST); }
 FORCE_INLINE uint8 atomic_fetch_sub_acquire_release(uint8* value, uint8 operand) NO_EXCEPT { return __atomic_sub_fetch(value, operand, __ATOMIC_SEQ_CST); }
 FORCE_INLINE uint16 atomic_fetch_add_acquire_release(uint16* value, uint16 operand) NO_EXCEPT { ASSERT_STRICT(((uintptr_t) value % 2) == 0); return __atomic_add_fetch(value, operand, __ATOMIC_SEQ_CST); }

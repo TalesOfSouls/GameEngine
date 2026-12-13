@@ -16,7 +16,18 @@
 #include "../../system/Library.h"
 #include "../../system/FileUtils.cpp"
 
-const char _platform_suffix[] = "_linux";
+#if __ANDROID__
+    #include "../android/Android.h"
+#endif
+
+#if __ANDROID__
+    // The libraries are part of the apk (lib/<abi>/lib<name>_android.so), the apk only installs files named lib*.so
+    // They are loaded by their name from the library directory of the app (read only -> no hot reload copies)
+    // Library::dir is ignored, Library::dst is the name without the "lib" prefix
+    const char _platform_suffix[] = "_android";
+#else
+    const char _platform_suffix[] = "_linux";
+#endif
 const char _library_extension[] = ".so";
 
 // Same api as platform/win32/Library.cpp
@@ -65,6 +76,68 @@ void* library_get_symbol(Library* lib, const char* symbol) NO_EXCEPT
 /**
  * Loads the library (dir + dst), the functions are bound by library_bind_functions()
  */
+/**
+ * Checks if the library file of lib (dir + dst) exists, without loading it
+ *
+ * @param const Library* lib Library
+ *
+ * @return bool
+ */
+inline
+bool library_exists(const Library* const lib) NO_EXCEPT
+{
+    char path[PATH_MAX_LENGTH];
+
+    #if __ANDROID__
+        int32 length = str_concat_new(
+            path,
+            _android.native_lib_dir, _android.native_lib_dir_length,
+            "lib", (int32) (sizeof("lib") - 1)
+        );
+        str_append(path, length, lib->dst.str, lib->dst.length);
+    #else
+        str_concat_new(path, lib->dir.str, lib->dir.length, lib->dst.str, lib->dst.length);
+    #endif
+
+    return file_exists(path);
+}
+
+#if __ANDROID__
+    /**
+     * Android: loads lib<dst> from the library directory of the app (see top of the file)
+     */
+    inline
+    bool library_load(Library* const lib) NO_EXCEPT
+    {
+        char name[PATH_MAX_LENGTH];
+        str_concat_new(name, "lib", (int32) (sizeof("lib") - 1), lib->dst.str, lib->dst.length);
+
+        #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+            lib->last_load = 0;
+        #endif
+
+        if (lib->handle) {
+            dlclose(lib->handle);
+            lib->handle = NULL;
+        }
+
+        lib->handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        if (!lib->handle) {
+            lib->is_valid = false;
+            ASSERT_THROW();
+
+            const char* const error = dlerror();
+            LOG_1("[ERROR] Couldn't load library %s: %s", name, (error ? error : "unknown"));
+
+            return false;
+        }
+
+        lib->is_valid = true;
+        STATS_INCREMENT_PERSISTENT_DEBUG(DEBUG_COUNTER_LIB_HANDLE_COUNT);
+
+        return true;
+    }
+#else
 inline
 bool library_load(Library* const lib) NO_EXCEPT
 {
@@ -114,6 +187,8 @@ bool library_load(Library* const lib) NO_EXCEPT
 
     return true;
 }
+
+#endif
 
 inline static
 bool library_bind_functions(Library* const lib) NO_EXCEPT

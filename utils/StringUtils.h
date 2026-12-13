@@ -1714,7 +1714,7 @@ void print_bytes(const void* ptr, size_t size)
 FORCE_INLINE CONSTEXPR
 bool is_whitespace(char str) NO_EXCEPT
 {
-    return str == ' ' || str == '\t';
+    return (str == ' ') | (str == '\t');
 }
 
 // Length until the first line break (\n or \r) or the end of the string
@@ -1792,7 +1792,8 @@ void str_move_past_alpha_num(const char** str) NO_EXCEPT
 CONSTEXPR FORCE_INLINE
 bool str_is_comment(const char* str) NO_EXCEPT
 {
-    return (*str == '/' && str[1] == '/') || (*str == '/' && str[1] == '*');
+    // *str == '/' guards the read of str[1] (end of the string)
+    return *str == '/' && ((str[1] == '/') | (str[1] == '*'));
 }
 
 CONSTEXPR FORCE_INLINE
@@ -1814,19 +1815,19 @@ void str_skip_whitespace(const char** str) NO_EXCEPT
 CONSTEXPR FORCE_INLINE
 bool str_is_space(const char str) NO_EXCEPT
 {
-    return str == ' ' || str == '\t' || str == '\r';
+    return (str == ' ') | (str == '\t') | (str == '\r');
 }
 
 CONSTEXPR FORCE_INLINE
 bool str_is_empty(const char str) NO_EXCEPT
 {
-    return str == ' ' || str == '\t' || str == '\n' || str == '\r';
+    return (str == ' ') | (str == '\t') | (str == '\n') | (str == '\r');
 }
 
 CONSTEXPR FORCE_INLINE
 bool str_is_eol(const char str) NO_EXCEPT
 {
-    return str == '\n' || str == '\r';
+    return (str == '\n') | (str == '\r');
 }
 
 CONSTEXPR FORCE_INLINE
@@ -3203,7 +3204,7 @@ int32 sprintf_fast_iter(char* __restrict buffer, int32 buffer_size, const char* 
     return (int32) (buffer - start);
 }
 
-bool sscanf_fast(const char* __restrict input, const char* __restrict format, ...) NO_EXCEPT
+bool sscanf_fast(const char* input, const char* format, ...) NO_EXCEPT
 {
     str_skip_whitespace(&format);
     str_skip_whitespace(&input);

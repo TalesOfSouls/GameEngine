@@ -501,7 +501,7 @@ size_t settings_save(
 static inline
 const char* settings_load_value(
     byte* const __restrict settings_data,
-    const char* __restrict pos,
+    const char* pos,
     const SettingsMatch* const __restrict match,
     int32 match_index
 ) NO_EXCEPT
@@ -898,7 +898,7 @@ const char* settings_load_value(
 
 void settings_load(
     void* const __restrict settings_data,
-    const char* __restrict data,
+    const char* data,
     const SettingsMatch* const __restrict match,
     int32 match_count
 ) NO_EXCEPT

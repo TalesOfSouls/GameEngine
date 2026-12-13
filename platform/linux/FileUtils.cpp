@@ -25,6 +25,10 @@
 #include "../../memory/ChunkMemory.cpp"
 #include "../../log/PerformanceProfiler.h"
 
+#if __ANDROID__
+    #include "../android/Android.h"
+#endif
+
 #ifndef PATH_MAX_LENGTH
     #define PATH_MAX_LENGTH PATH_MAX_LENGTH
 #endif
@@ -90,6 +94,21 @@ int32 self_file_path(char* path) NO_EXCEPT
     static int32 spath_length = 0;
 
     if (!spath_length) {
+        #if __ANDROID__
+            // The process is the java vm (app_process) -> virtual executable in the internal storage of the app
+            // All "./" paths are relative to the internal storage (the assets are extracted to it)
+            if (!_android.files_dir_length) {
+                path[0] = '\0';
+
+                return 0;
+            }
+
+            spath_length = str_concat_new(
+                spath,
+                _android.files_dir, _android.files_dir_length,
+                "editor_android", (int32) (sizeof("editor_android") - 1)
+            );
+        #else
         // readlink doesn't null terminate
         const ssize_t length = readlink("/proc/self/exe", spath, PATH_MAX_LENGTH - 1);
         if (length <= 0) {
@@ -100,6 +119,7 @@ int32 self_file_path(char* path) NO_EXCEPT
 
         spath[length] = '\0';
         spath_length = (int32) length;
+        #endif
     }
 
     // +1 for '\0'
@@ -806,6 +826,114 @@ int32 directory_list_subdirectories(const char* __restrict path, char* __restric
 /////////////////////////////////////////////////////////////////////////
 // Same api as platform/win32/FileUtils.cpp
 /////////////////////////////////////////////////////////////////////////
+
+/**
+ * Copies a directory recursively (existing files are overwritten)
+ *
+ * @param const char* src Source directory
+ * @param const char* dst Destination directory (created if it doesn't exist)
+ *
+ * @return bool
+ */
+inline
+bool directory_copy(
+    const char* __restrict src,
+    const char* __restrict dst
+) NO_EXCEPT
+{
+    if (!directory_tree_create(dst)) {
+        return false;
+    }
+
+    char full_path[PATH_MAX_LENGTH];
+    DIR* const dir = opendir(file_path_resolve(src, full_path));
+    if (!dir) {
+        ASSERT_THROW();
+        return false;
+    }
+
+    bool success = true;
+
+    const dirent* entry;
+    while (success && (entry = readdir(dir)) != NULL) {
+        if (str_compare(entry->d_name, ".") == 0 || str_compare(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        char src_item[PATH_MAX_LENGTH];
+        char dst_item[PATH_MAX_LENGTH];
+
+        sprintf_fast(src_item, (int32) sizeof(src_item), "%s/%s", src, entry->d_name);
+        sprintf_fast(dst_item, (int32) sizeof(dst_item), "%s/%s", dst, entry->d_name);
+
+        struct stat st;
+        if (stat(file_path_resolve(src_item, full_path), &st) != 0) {
+            continue;
+        }
+
+        success = S_ISDIR(st.st_mode)
+            ? directory_copy(src_item, dst_item)
+            : file_copy(src_item, dst_item);
+    }
+
+    closedir(dir);
+
+    return success;
+}
+
+/**
+ * Newest modification time of all files in a directory (recursive)
+ *
+ * Same unit as file_last_modified() (seconds)
+ *
+ * @param const char*   path        Directory path (without trailing slash)
+ * @param int32         max_depth   Max. depth of the sub directories (0 = only the directory itself)
+ *
+ * @return uint64 0 if the directory doesn't exist or is empty
+ */
+static
+uint64 directory_last_modified(const char* path, int32 max_depth = 8) NO_EXCEPT
+{
+    char full_path[PATH_MAX_LENGTH];
+    DIR* const dir = opendir(file_path_resolve(path, full_path));
+    if (!dir) {
+        return 0;
+    }
+
+    uint64 newest = 0;
+
+    const dirent* entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (str_compare(entry->d_name, ".") == 0 || str_compare(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        char item[PATH_MAX_LENGTH];
+        if (sprintf_fast(item, (int32) sizeof(item), "%s/%s", path, entry->d_name) >= (int32) sizeof(item) - 1) {
+            // Truncated -> not a valid path
+            continue;
+        }
+
+        struct stat st;
+        if (stat(file_path_resolve(item, full_path), &st) != 0) {
+            continue;
+        }
+
+        if (S_ISDIR(st.st_mode)) {
+            if (max_depth > 0) {
+                newest = oms_max(newest, directory_last_modified(item, max_depth - 1));
+            }
+
+            continue;
+        }
+
+        newest = oms_max(newest, (uint64) st.st_mtime);
+    }
+
+    closedir(dir);
+
+    return newest;
+}
 
 FORCE_INLINE
 void file_seek(FileHandle fh, uint64 pos) NO_EXCEPT

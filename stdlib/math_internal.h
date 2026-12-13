@@ -181,7 +181,8 @@ F __internal_floor(F x) NO_EXCEPT
     */
 
     const int32 xi = (int32)x;
-    return (F)(xi - ((x < (F)0.0 && x != (F)xi) ? 1 : 0));
+    // Branchless: both comparisons are bools (0/1)
+    return (F)(xi - (int32) ((x < (F)0.0) & (x != (F)xi)));
 }
 
 // Fast integer division and floor, IFF the divisor **is positive**

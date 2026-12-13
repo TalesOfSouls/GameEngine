@@ -15,6 +15,9 @@ enum InputConnectionType : byte {
     INPUT_CONNECTION_TYPE_USB,
     INPUT_CONNECTION_TYPE_BLUETOOTH,
     INPUT_CONNECTION_TYPE_WIRELESS,
+
+    // No physical device, e.g. the on screen controls of touch screens (input/TouchControls.h)
+    INPUT_CONNECTION_TYPE_VIRTUAL,
 };
 
 #endif

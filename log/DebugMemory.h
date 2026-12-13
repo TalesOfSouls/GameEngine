@@ -68,9 +68,19 @@ struct DebugMemory {
     // Maximum amount of memory containers
     #define DEBUG_MEMORY_MAX_ALLOC 16
 #endif
+struct DebugMemoryRegion {
+    uintptr_t start;
+    uintptr_t end;
+};
+
 struct DebugMemoryContainer {
     atomic<int32> is_active;
     atomic<uint32> memory_element_idx;
+
+    // Copy of start/end of memory_stats[i] for debug_memory_find() (every logged memory action searches it)
+    // Contiguous = 4 cache lines instead of 1 cache line in every (separately allocated) DebugMemory
+    DebugMemoryRegion regions[DEBUG_MEMORY_MAX_ALLOC];
+
     DebugMemory* memory_stats[DEBUG_MEMORY_MAX_ALLOC];
 };
 static DebugMemoryContainer* _dmc = NULL;
@@ -87,9 +97,7 @@ DebugMemory* debug_memory_find(uintptr_t start) NO_EXCEPT
 {
     const uint32 memory_element_idx = _dmc->memory_element_idx.load();
     for (uint32 i = 0; i < memory_element_idx; ++i) {
-        if (_dmc->memory_stats[i]->start <= start
-            && _dmc->memory_stats[i]->start + _dmc->memory_stats[i]->size > start
-        ) {
+        if (_dmc->regions[i].start <= start && _dmc->regions[i].end > start) {
             return _dmc->memory_stats[i];
         }
     }
@@ -128,11 +136,26 @@ void debug_memory_init(uintptr_t start, size_t size) NO_EXCEPT
 
     const int32 is_active = _dmc->is_active.load();
     _dmc->is_active.store(0);
-    _dmc->memory_stats[_dmc->memory_element_idx.fetch_add(1)] = new_stats;
-
     DebugMemory* const debug_mem = new_stats;
     debug_mem->start = start;
     debug_mem->size = size;
+
+    // fetch_add: the memory setup thread and the main thread may register regions at the same time
+    // A region that isn't written yet is { 0, 0 } (zero initialized) and never matches in debug_memory_find()
+    // -> stats first, region last
+    const uint32 idx = _dmc->memory_element_idx.fetch_add(1);
+    ASSERT_TRUE(idx < DEBUG_MEMORY_MAX_ALLOC);
+    if (idx >= DEBUG_MEMORY_MAX_ALLOC) {
+        // Readers use the count as array length
+        _dmc->memory_element_idx.fetch_sub(1);
+        free(new_stats);
+        _dmc->is_active.store(is_active);
+
+        return;
+    }
+
+    _dmc->memory_stats[idx] = new_stats;
+    _dmc->regions[idx] = { start, start + size };
     debug_mem->usage.store(0);
     debug_mem->max_usage.store(0);
 

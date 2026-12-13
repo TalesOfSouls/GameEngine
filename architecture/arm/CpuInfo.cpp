@@ -10,6 +10,13 @@
 #include "../../stdlib/Stdlib.h"
 #include "../CpuInfo.h"
 
+#if defined(__ARM_FEATURE_SVE)
+    #include <arm_sve.h>
+#else
+    // Not compiled with SVE -> the SVE code paths don't exist, NEON = 128 bit = 4 f32
+    #define svcntw() 4
+#endif
+
 // ARM has no cpuid + the cache registers (ccsidr_el1, csselr_el1) are not readable from user mode
 // -> the operating system provides the cpu features + cache information
 //      Linux:   getauxval (features), /sys/devices/system/cpu/cpu0/cache (caches)

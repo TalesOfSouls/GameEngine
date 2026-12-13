@@ -116,16 +116,19 @@ enum PerformanceProfileFlag : uint32 {
     PROFILE_FLAG_ADD_HISTORY = 1 << 2,
 };
 
+// The name is the same for every slot of an id -> stored once in PerformanceStatHistory::names (24 instead of 32 bytes)
+// counter > 0 = the profile ran in this slot (the slots are cleared by profile_performance_snapshot())
 struct alignas(sizeof(size_t)) PerformanceProfileResult {
-    const char* name;
-
     // WARNING: rdtsc doesn't really return cycle count but we will just call it that
     int64 total_cycle;
     int64 self_cycle;
 
     uint32 counter;
-    uint32 parent;
+
+    // Profile id of the parent scope (0 = none)
+    uint16 parent;
 };
+static_assert(PROFILE_SIZE <= 0xFFFF, "PerformanceProfileResult::parent is a uint16");
 
 // If we call PROFILE_SNAPSHOT after every frame this number is the same as the amount frames can store
 #define MAX_PERFORMANCE_STATS_HISTORY 95
@@ -136,6 +139,10 @@ struct PerformanceStatHistory {
     // This is used to activate/deactivate persistent debugging of a timeframe
     // See explanation in the comment below
     atomic<int32> session_active;
+
+    // Name per profile id, set when the profile runs
+    // Only read for entries with counter > 0: the pointers of a reloaded dll are only valid once the profile ran again
+    const char* names[PROFILE_SIZE];
 
     // This contains all stats usually per frame in a 1D array
     // Why + 1? This is a trick because the last element will be used for debugging over a manual time frame
@@ -373,10 +380,10 @@ void performance_log_to_file_formatted() NO_EXCEPT
     char line[512];
     for (int32 i = 0; i < PROFILE_SIZE; ++i) {
         const PerformanceProfileResult* const perf = &_perf_stats->perfs[pos + i];
-        if (perf->name) {
+        if (perf->counter && _perf_stats->names[i]) {
             MAYBE_UNUSED const int32 length = sprintf_fast(
                 line, sizeof(line) - 1, "%s;%l\n",
-                perf->name,
+                _perf_stats->names[i],
                 perf->total_cycle
             );
 
@@ -465,13 +472,17 @@ struct PerformanceProfiler {
 
         ++_perf_stats->perfs[pos + this->_id].counter;
 
+        // Only written if it changed: a store would invalidate the cache line in the other threads every time
+        if (_perf_stats->names[this->_id] != this->name) {
+            _perf_stats->names[this->_id] = this->name;
+        }
+
         // Store result in global history (not thread history)
         PerformanceProfileResult temp_perf = {};
         PerformanceProfileResult* const perf = (this->_flags & PROFILE_FLAG_STATELESS)
             ? &temp_perf
             : &_perf_stats->perfs[pos + this->_id];
 
-        perf->name = this->name;
         perf->total_cycle = this->total_cycle;
         perf->self_cycle = this->self_cycle;
 
@@ -481,7 +492,6 @@ struct PerformanceProfiler {
         if (_perf_stats->session_active.load()) {
             PerformanceProfileResult* const session_perf = &_perf_stats->perfs[MAX_PERFORMANCE_STATS_HISTORY * PROFILE_SIZE + this->_id];
             ++session_perf->counter;
-            session_perf->name = this->name;
             session_perf->total_cycle += this->total_cycle;
             session_perf->self_cycle += this->self_cycle;
         }
@@ -509,7 +519,7 @@ struct PerformanceProfiler {
         if (!(this->_flags & PROFILE_FLAG_STATELESS)) {
             if (this->parent) {
                 this->parent->self_cycle -= this->total_cycle;
-                perf->parent = this->parent->_id;
+                perf->parent = (uint16) this->parent->_id;
             }
 
             if (_perf_current_scope) {
@@ -526,14 +536,14 @@ struct PerformanceProfiler {
                 if (this->is_wchar) {
                     LOG_2(
                         "[PERF] %s (%w): %n cycles",
-                        perf->name,
+                        this->name,
                         (const wchar_t *) this->info_msg,
                         perf->total_cycle,
                     );
                 } else {
                     LOG_2(
                         "[PERF] %s (%s): %n cycles",
-                        perf->name,
+                        this->name,
                         this->info_msg,
                         perf->total_cycle,
                     );
@@ -541,7 +551,7 @@ struct PerformanceProfiler {
             } else {
                 LOG_2(
                     "[PERF] %s: %n cycles",
-                    perf->name,
+                    this->name,
                     perf->total_cycle,
                 );
             }
@@ -566,8 +576,11 @@ void performance_profiler_start(int32 id, const char* name = NULL) NO_EXCEPT
 
     const int32 pos = _perf_stats->pos.load() * PROFILE_SIZE;
 
+    if (_perf_stats->names[id] != name) {
+        _perf_stats->names[id] = name;
+    }
+
     PerformanceProfileResult* const perf = &_perf_stats->perfs[pos + id];
-    perf->name = name;
     perf->self_cycle -= (int64) intrin_timestamp_counter();
 }
 
@@ -590,6 +603,9 @@ void performance_profiler_end(int32 id) NO_EXCEPT
     PerformanceProfileResult* const perf = &_perf_stats->perfs[pos + id];
     perf->self_cycle += intrin_timestamp_counter();
     perf->total_cycle = perf->self_cycle;
+
+    // counter > 0 marks the entry as used in this slot (see PerformanceProfileResult)
+    ++perf->counter;
 
     // Yes I know that the code in the if body is not thread safe...
     // session_active could've changed or in the worst case it could be a new debug session

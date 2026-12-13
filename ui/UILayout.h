@@ -235,9 +235,6 @@ struct UILayout {
     // This is the owner of the hashmap data
     byte* data;
 
-    // Used for the string representation
-    Asset* ui_asset;
-
     // Always the first element in ui_element_buffer (offset 0)
     // The root has the size of the screen
     UICore* ui_root;
@@ -254,6 +251,10 @@ struct UILayout {
     // The pointer is not only a UI rendering aspect it also determins camera behavior/availability
     // @type UILayoutPointerForced
     byte pointer_forced;
+
+    // Physical pixels per ui unit (0 = 1), set by ui_root_resize()
+    // The layout has the size of the window / scale, window coordinates are converted by ui_window_to_ui_position()
+    f32 scale;
 
     // This is where we actually store the elements
     // It has to use an arbitrary buffer size per element since the element size is not uniform

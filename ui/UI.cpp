@@ -225,7 +225,7 @@ struct UICacheClip {
 // or it wasn't visible in the last ui_cache() (no cached vertices).
 // Copied elements get their indices rebased and their zindex shifted (if the zindex steps of previous elements changed).
 //
-// The output is the same as re-generating everything (cache_incremental to switch it off)
+// The output is the same as re-generating everything
 // The gpu upload still uploads the whole vertex buffer.
 
 // Elements that are always re-generated since they depend on other elements (e.g. the option list on its select)
@@ -673,7 +673,7 @@ bool ui_cache_in_place(
             }
         }
 
-        if (!ok || !offset) {
+        if (!ok | !offset) {
             break;
         }
 
@@ -852,7 +852,7 @@ bool ui_cache_in_place(
  * Children of clipping panels (e.g. scroll panels) are clipped on the cpu.
  * The clip rects are a stack, a subtree ends when the traversal reaches the skip_offset of the panel.
  *
- * Unchanged elements are copied from the last output if layout->cache_incremental
+ * Unchanged elements are copied from the last output (ui_vertex_total/ui_index_total)
  *
  * ui_cache() only renders the current state, it never changes it (ui_input_pointer)
  * Exception: calculated values like dimensions or the content size of scroll panels.
@@ -866,6 +866,12 @@ void ui_cache(
 ) NO_EXCEPT
 {
     PROFILE_DEBUG(PROFILE_UI_CACHE);
+
+    ASSERT_TRUE(
+        layout->ui_root
+        && layout->ui_vertex_total.elements
+        && layout->ui_index_total.elements
+    );
 
     ArrayVector<Vertex3DSamplerTextureColor>* const vertices = &layout->ui_vertex_cache;
     ArrayVector<int32>* const indices = &layout->ui_index_cache;
@@ -881,11 +887,8 @@ void ui_cache(
 
     // Fast path: patch the last output in place
     // Only if the last output + its copy (ui_vertex_total) are valid for the current global values
-    if (layout->ui_root
-        && layout->cache_frame
+    if (layout->cache_frame
         && layout->cache_global_hash == cache_global_hash
-        && layout->ui_vertex_total.elements
-        && layout->ui_index_total.elements
         && layout->ui_vertex_total.count == vertices->count
         && layout->ui_index_total.count == indices->count
         && vertices->count > 1
@@ -907,9 +910,7 @@ void ui_cache(
     const uint32 previous_frame = layout->cache_frame;
     const uint32 frame = ++layout->cache_frame;
 
-    const bool incremental = layout->ui_vertex_total.elements
-        && layout->ui_index_total.elements
-        && layout->cache_global_hash == cache_global_hash
+    const bool incremental = layout->cache_global_hash == cache_global_hash
         // 0 = never cached, overflow of the frame counter -> old cache data might look valid
         && previous_frame
         && frame > previous_frame;
@@ -1133,41 +1134,40 @@ UICore* ui_element_at_position(
     UICore** hit_element = NULL
 ) NO_EXCEPT
 {
+    ASSERT_TRUE(layout->ui_root);
+
     UICore* hit = NULL;
+    int32 offset = layout->ui_root->next_offset;
+    while (offset) {
+        UICore* const element = ui_element_get(layout, offset);
 
-    if (layout->ui_root) {
-        int32 offset = layout->ui_root->next_offset;
-        while (offset) {
-            UICore* const element = ui_element_get(layout, offset);
+        if (element->state & UI_STATE_HIDDEN) {
+            offset = element->skip_offset;
+            continue;
+        }
 
-            if (element->state & UI_STATE_HIDDEN) {
+        if (!(element->flags & UI_ELEMENT_FLAG_IGNORE_HIT)
+            && ui_dimension_contains(&element->dimension, x, y)
+        ) {
+            hit = element;
+        }
+
+        // Children of a clipping panel are only visible inside of it
+        if (ui_panel_is_clipping(element)) {
+            const UIPanel* const panel = (const UIPanel *) element;
+            const UIClipRect clip = ui_clip_from_rect(
+                (panel->panel_flags & UI_PANEL_FLAG_SCROLL)
+                    ? ui_panel_viewport(panel)
+                    : ui_dimension_rect(&element->dimension)
+            );
+
+            if (!ui_clip_contains(clip, x, y)) {
                 offset = element->skip_offset;
                 continue;
             }
-
-            if (!(element->flags & UI_ELEMENT_FLAG_IGNORE_HIT)
-                && ui_dimension_contains(&element->dimension, x, y)
-            ) {
-                hit = element;
-            }
-
-            // Children of a clipping panel are only visible inside of it
-            if (ui_panel_is_clipping(element)) {
-                const UIPanel* const panel = (const UIPanel *) element;
-                const UIClipRect clip = ui_clip_from_rect(
-                    (panel->panel_flags & UI_PANEL_FLAG_SCROLL)
-                        ? ui_panel_viewport(panel)
-                        : ui_dimension_rect(&element->dimension)
-                );
-
-                if (!ui_clip_contains(clip, x, y)) {
-                    offset = element->skip_offset;
-                    continue;
-                }
-            }
-
-            offset = element->next_offset;
         }
+
+        offset = element->next_offset;
     }
 
     if (hit_element) {
@@ -1230,16 +1230,27 @@ UICore* ui_scrollbar_at(
 // The hit test uses the rects of the previous ui_cache() call -> 1 frame latency in accuracy
 
 /**
- * Converts window coordinates (y-down, origin top left) to ui coordinates (y-up, origin bottom left)
+ * Physical pixels per ui unit of a layout (UILayout::scale, 0 = 1)
+ */
+CONSTEXPR FORCE_INLINE
+f32 ui_layout_scale(const UILayout* const layout) NO_EXCEPT
+{
+    return layout->scale > 0.0f ? layout->scale : 1.0f;
+}
+
+/**
+ * Converts window coordinates (pixels, y-down, origin top left) to ui coordinates (ui units, y-up, origin bottom left)
  */
 CONSTEXPR FORCE_INLINE
 v2_f32 ui_window_to_ui_position(const UILayout* const layout, f32 x, f32 y) NO_EXCEPT
 {
+    const f32 scale = ui_layout_scale(layout);
+
     return {
-        x,
+        x / scale,
         layout->ui_root
-            ? layout->ui_root->dimension.dim.y - y
-            : y
+            ? layout->ui_root->dimension.dim.y - y / scale
+            : y / scale
     };
 }
 
@@ -1378,7 +1389,7 @@ bool ui_drag_update(UILayout* const layout, f32 x, f32 y) NO_EXCEPT
         interaction->drag_start_pos.y + ((dim->align_anchor & UI_ANCHOR_V_TOP) ? -dy : dy)
     };
 
-    if (new_pos.x == dim->pos_raw.x && new_pos.y == dim->pos_raw.y) {
+    if ((new_pos.x == dim->pos_raw.x) & (new_pos.y == dim->pos_raw.y)) {
         return false;
     }
 
@@ -1506,7 +1517,7 @@ void ui_element_action(void* app, UILayout* const layout, UICore* const element,
 CONSTEXPR static FORCE_INLINE
 bool ui_element_is_text_input(const UICore* const element) NO_EXCEPT
 {
-    return element->type == UI_ELEMENT_TYPE_INPUT || element->type == UI_ELEMENT_TYPE_TEXTAREA;
+    return (element->type == UI_ELEMENT_TYPE_INPUT) | (element->type == UI_ELEMENT_TYPE_TEXTAREA);
 }
 
 /**
@@ -2011,7 +2022,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
 
     // 3. Hover
     ////////////////////////////////////////////////////////
-    if (!interaction->dragged && !interaction->resized && !interaction->scroll_dragged) {
+    if (!(interaction->dragged | interaction->resized | interaction->scroll_dragged)) {
         UICore* const hovered = ui_element_closest_with_flag(layout, hit, UI_ELEMENT_FLAG_HOVERABLE);
         const int32 hovered_offset = hovered ? ui_element_offset(layout, hovered) : 0;
 
@@ -2038,7 +2049,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
     // 4. Mouse wheel
     // Scrolls the closest element under the pointer that can still scroll in that direction
     ////////////////////////////////////////////////////////
-    if (input->wheel_x != 0.0f || input->wheel_y != 0.0f) {
+    if ((input->wheel_x != 0.0f) | (input->wheel_y != 0.0f)) {
         for (UICore* element = hit;
             element && element != layout->ui_root;
             element = ui_element_parent(layout, element)
@@ -2128,7 +2139,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
         if (scrollbar) {
             // Pressing the track (not the thumb) jumps to the position, then the thumb is dragged
             const v4_f32 thumb = ui_scrollbar_thumb(&scroll_info, scroll_axis);
-            if (!(x >= thumb.x && x < thumb.x + thumb.width && y <= thumb.y && y > thumb.y - thumb.height)) {
+            if (!((x >= thumb.x) & (x < thumb.x + thumb.width) & (y <= thumb.y) & (y > thumb.y - thumb.height))) {
                 ui_element_scroll_set(layout, scrollbar, scroll_axis, ui_scrollbar_scroll_at(&scroll_info, scroll_axis, x, y));
                 ui_element_scroll_info(layout, scrollbar, scroll_axis, &scroll_info);
             }
@@ -2261,7 +2272,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
 CONSTEXPR FORCE_INLINE
 bool ui_input_has_focus(const UILayout* const layout) NO_EXCEPT
 {
-    return layout->interaction.editing != 0 || layout->interaction.nav_focus != 0;
+    return (layout->interaction.editing | layout->interaction.nav_focus) != 0;
 }
 
 // Can the element be reached with tab?

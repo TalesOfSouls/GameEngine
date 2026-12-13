@@ -203,13 +203,10 @@ static uint32 net_test_connect(NetTestServer* s, NetTestClient* c, const NetSecu
 
     byte packet[NET_MAX_PACKET_SIZE];
     byte reply[NET_MAX_PACKET_SIZE];
-    byte payload[NET_MAX_PAYLOAD_SIZE];
-    NetReceiveInfo info;
-    int32 reply_size;
 
     for (int32 attempt = 0; attempt < 3; ++attempt) {
         const int32 hello = net_client_write_hello(&c->conn, packet);
-        net_server_receive(&s->server, packet, hello, from, now, payload, &info, reply, &reply_size);
+        const int32 reply_size = net_server_write_handshake(&s->server, packet, hello, from, now, reply);
 
         if (reply_size <= 0) {
             return 0;
@@ -384,7 +381,10 @@ static void test_net_handshake() {
     const int32 hello = net_client_write_hello(&c.conn, packet);
     TEST_EQUALS(hello, NET_HEADER_SIZE + NET_HELLO_PAYLOAD_SIZE);
 
-    TEST_EQUALS(net_server_receive(&s.server, packet, hello, &from, now, payload, &info, reply, &reply_size), NET_READ_NONE);
+    TEST_EQUALS(net_server_receive(&s.server, packet, hello, &from, now, payload, &info), NET_RECEIVE_HANDSHAKE);
+    TEST_EQUALS(net_test_count(&s.server), 0);
+
+    reply_size = net_server_write_handshake(&s.server, packet, hello, &from, now, reply);
     TEST_GREATER_THAN(reply_size, 0);
     TEST_LESSER_THAN(reply_size, hello);
     TEST_EQUALS(net_test_count(&s.server), 0);
@@ -394,11 +394,11 @@ static void test_net_handshake() {
     // The cookie is bound to the address
     const sockaddr_in6 other = net_test_address(5001);
     const int32 hello2 = net_client_write_hello(&c.conn, packet);
-    net_server_receive(&s.server, packet, hello2, &other, now, payload, &info, reply, &reply_size);
+    reply_size = net_server_write_handshake(&s.server, packet, hello2, &other, now, reply);
     TEST_EQUALS(net_test_count(&s.server), 0);
 
     // 2. HELLO with cookie -> WELCOME, smaller than the HELLO (no amplification)
-    net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply, &reply_size);
+    reply_size = net_server_write_handshake(&s.server, packet, hello2, &from, now, reply);
     TEST_EQUALS(net_test_count(&s.server), 1);
     TEST_GREATER_THAN(reply_size, 0);
     TEST_LESSER_THAN(reply_size, hello2);
@@ -406,7 +406,7 @@ static void test_net_handshake() {
     // A repeated HELLO gets the identical WELCOME (no second connection)
     byte reply2[NET_MAX_PACKET_SIZE];
     int32 reply2_size;
-    net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply2, &reply2_size);
+    reply2_size = net_server_write_handshake(&s.server, packet, hello2, &from, now, reply2);
     TEST_EQUALS(net_test_count(&s.server), 1);
     TEST_EQUALS(reply2_size, reply_size);
     TEST_MEMORY_EQUALS(reply2, reply, reply_size);
@@ -425,7 +425,8 @@ static void test_net_handshake() {
     const int32 data = net_connection_write(&c.conn, &c.pool, packet, NET_CHANNEL_RELIABLE, hi, sizeof(hi), now);
     TEST_GREATER_THAN(data, 0);
 
-    TEST_EQUALS(net_server_receive(&s.server, packet, data, &from, now, payload, &info, reply, &reply_size), (int32) sizeof(hi));
+    TEST_EQUALS(net_server_receive(&s.server, packet, data, &from, now, payload, &info), NET_RECEIVE_MESSAGE);
+    TEST_EQUALS(info.payload_size, (int32) sizeof(hi));
     TEST_MEMORY_EQUALS(payload, hi, sizeof(hi));
     TEST_EQUALS(info.connection_id, c.conn.connection_id);
     TEST_EQUALS(info.channel, NET_CHANNEL_RELIABLE);
@@ -482,26 +483,12 @@ static void test_net_handshake_wrong_keys() {
     client_only_psk.has_static_key = false;
     TEST_NOT_EQUALS(net_test_connect(&s, &c, &client_only_psk, &from, 1000), 0);
 
-    // No key material at all is refused
+    // No key material at all is refused by the client
+    // (net_server_init() asserts invalid parameters: no key material, no shards)
     NetSecurity none = {};
-    TEST_FALSE(net_test_server_init(&s, &none));
     net_test_client_init(&c);
     net_connection_init(&c.conn, false, 0);
     TEST_FALSE(net_client_handshake_begin(&c.conn, &none));
-
-    // The shards always come from the caller (also for a single shard)
-    TEST_FALSE(net_test_server_init(&s, &server_psk, 0));
-
-    NetServerMemory no_shards = {};
-    no_shards.connections = s.connections;
-    no_shards.capacity = NET_TEST_CAPACITY;
-    no_shards.active_slots = s.active_slots;
-    no_shards.pending_buckets = s.pending_buckets;
-    no_shards.resend_buffers = s.buffers;
-    no_shards.resend_next = s.next;
-    no_shards.resend_count = NET_TEST_RESEND;
-    no_shards.shard_count = 1;
-    TEST_FALSE(net_server_init(&s.server, &no_shards, &server_psk));
 }
 
 static void test_net_replay_and_spoofing() {
@@ -513,60 +500,85 @@ static void test_net_replay_and_spoofing() {
     static NetTestClient c;
     TEST_TRUE(net_test_server_init(&s, &server_security));
 
-    const sockaddr_in6 from = net_test_address(7000);
+    static NetTestWire wire;
+    TEST_TRUE(net_test_wire_open(&wire));
+
+    // The address of the connection is the receiving socket of the wire (receives the acks)
+    const sockaddr_in6 from = wire.addr;
     const uint32 id = net_test_connect(&s, &c, &client_security, &from, 1000);
     TEST_NOT_EQUALS(id, 0);
 
     byte packet[NET_MAX_PACKET_SIZE];
-    byte reply[NET_MAX_PACKET_SIZE];
     byte payload[NET_MAX_PAYLOAD_SIZE];
     NetReceiveInfo info;
-    int32 reply_size;
 
     const char msg[] = "buy item";
     const int32 size = net_connection_write(&c.conn, &c.pool, packet, NET_CHANNEL_RELIABLE, msg, sizeof(msg), 1000);
-    TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, 1000, payload, &info, reply, &reply_size), (int32) sizeof(msg));
+    TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, 1000, payload, &info), NET_RECEIVE_MESSAGE);
+    TEST_EQUALS(info.payload_size, (int32) sizeof(msg));
 
-    // Replay: not delivered again, but acked again (the sender may have missed the ack)
-    TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, 1000, payload, &info, reply, &reply_size), NET_READ_NONE);
-    TEST_GREATER_THAN(reply_size, 0);
+    // Repetition: not delivered again, but acked again (the sender missed the ack)
+    TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, 1000, payload, &info), NET_RECEIVE_DUPLICATE);
+    TEST_EQUALS(info.connection_id, id);
+    TEST_TRUE(net_server_send_duplicate_ack(&s.server, id, 1000, wire.send_sd));
+    TEST_EQUALS(net_test_wire_collect(&wire), 1);
 
     // The re-ack frees the resend slot of the client
     uint8 channel;
     TEST_EQUALS(c.conn.resend_used, 1);
-    TEST_EQUALS(net_connection_read(&c.conn, &c.pool, reply, reply_size, 1000, payload, &channel), NET_READ_NONE);
+    TEST_EQUALS(net_connection_read(&c.conn, &c.pool, wire.data[0], wire.size[0], 1000, payload, &channel), NET_READ_NONE);
     TEST_EQUALS(c.conn.resend_used, 0);
+
+    // Recorded packet replayed with a spoofed sender: no answer, the connection keeps its address
+    const sockaddr_in6 spoofed = net_test_address(7999);
+    TEST_EQUALS(net_server_receive(&s.server, packet, size, &spoofed, 1000, payload, &info), NET_RECEIVE_NONE);
+    TEST_FALSE(net_server_send_duplicate_ack(&s.server, id, 1000, wire.send_sd));
+    TEST_EQUALS(net_test_wire_collect(&wire), 0);
+
+    sockaddr_in6 current;
+    TEST_TRUE(net_server_address(&s.server, id, &current));
+    TEST_EQUALS(current.sin6_port, from.sin6_port);
+
+    // Same for a replayed unreliable packet (it isn't acked, but it must not move the connection either)
+    const int32 unreliable = net_connection_write(&c.conn, &c.pool, packet, NET_CHANNEL_UNRELIABLE, msg, sizeof(msg), 1000);
+    TEST_EQUALS(net_server_receive(&s.server, packet, unreliable, &from, 1000, payload, &info), NET_RECEIVE_MESSAGE);
+    TEST_EQUALS(info.payload_size, (int32) sizeof(msg));
+    TEST_EQUALS(net_server_receive(&s.server, packet, unreliable, &spoofed, 1000, payload, &info), NET_RECEIVE_NONE);
+    TEST_TRUE(net_server_address(&s.server, id, &current));
+    TEST_EQUALS(current.sin6_port, from.sin6_port);
 
     // Unencrypted packet for an existing connection
     NetHeader header = {};
     header.connection_id = id;
     header.sequence = 100;
     const int32 plain = net_packet_seal(packet, &header, (const byte *) msg, sizeof(msg), NULL, false);
-    TEST_EQUALS(net_server_receive(&s.server, packet, plain, &from, 1000, payload, &info, reply, &reply_size), NET_READ_INVALID);
+    TEST_EQUALS(net_server_receive(&s.server, packet, plain, &from, 1000, payload, &info), NET_RECEIVE_INVALID);
 
     // Forged packet with a wrong key
     byte forged_key[NET_KEY_SIZE] = {7};
     const int32 forged = net_packet_seal(packet, &header, (const byte *) msg, sizeof(msg), forged_key, false);
-    TEST_EQUALS(net_server_receive(&s.server, packet, forged, &from, 1000, payload, &info, reply, &reply_size), NET_READ_INVALID);
+    TEST_EQUALS(net_server_receive(&s.server, packet, forged, &from, 1000, payload, &info), NET_RECEIVE_INVALID);
 
     // Unknown connection
     header.connection_id = id ^ 0x00100000;
     const int32 unknown = net_packet_seal(packet, &header, (const byte *) msg, sizeof(msg), forged_key, false);
-    TEST_EQUALS(net_server_receive(&s.server, packet, unknown, &from, 1000, payload, &info, reply, &reply_size), NET_READ_INVALID);
+    TEST_EQUALS(net_server_receive(&s.server, packet, unknown, &from, 1000, payload, &info), NET_RECEIVE_INVALID);
 
     // Garbage
     memset(packet, 0x55, 200);
-    TEST_EQUALS(net_server_receive(&s.server, packet, 200, &from, 1000, payload, &info, reply, &reply_size), NET_READ_INVALID);
-    TEST_EQUALS(net_server_receive(&s.server, packet, 3, &from, 1000, payload, &info, reply, &reply_size), NET_READ_INVALID);
+    TEST_EQUALS(net_server_receive(&s.server, packet, 200, &from, 1000, payload, &info), NET_RECEIVE_INVALID);
+    TEST_EQUALS(net_server_receive(&s.server, packet, 3, &from, 1000, payload, &info), NET_RECEIVE_INVALID);
 
     // NAT rebinding: an authentic packet from a new address moves the connection
     const sockaddr_in6 moved = net_test_address(7001);
     const int32 next = net_connection_write(&c.conn, &c.pool, packet, NET_CHANNEL_UNRELIABLE, msg, sizeof(msg), 1000);
-    TEST_EQUALS(net_server_receive(&s.server, packet, next, &moved, 1000, payload, &info, reply, &reply_size), (int32) sizeof(msg));
+    TEST_EQUALS(net_server_receive(&s.server, packet, next, &moved, 1000, payload, &info), NET_RECEIVE_MESSAGE);
+    TEST_EQUALS(info.payload_size, (int32) sizeof(msg));
 
-    sockaddr_in6 current;
     TEST_TRUE(net_server_address(&s.server, id, &current));
     TEST_EQUALS(ntohs(current.sin6_port), 7001);
+
+    net_test_wire_close(&wire);
 }
 
 static void test_net_reliability() {
@@ -588,10 +600,8 @@ static void test_net_reliability() {
 
     byte packets[5][NET_MAX_PACKET_SIZE];
     int32 sizes[5];
-    byte reply[NET_MAX_PACKET_SIZE];
     byte payload[NET_MAX_PAYLOAD_SIZE];
     NetReceiveInfo info;
-    int32 reply_size;
 
     // 5 reliable messages, #1 and #3 get lost
     int32 wrong = 0;
@@ -610,8 +620,7 @@ static void test_net_reliability() {
 
     const int32 order[] = {0, 2, 4};
     for (int32 i = 0; i < 3; ++i) {
-        const int32 r = net_server_receive(&s.server, packets[order[i]], sizes[order[i]], &from, now, payload, &info, reply, &reply_size);
-        if (r > 0) {
+        if (net_server_receive(&s.server, packets[order[i]], sizes[order[i]], &from, now, payload, &info) == NET_RECEIVE_MESSAGE && info.payload_size > 0) {
             delivered[delivered_count++] = payload[0];
         }
     }
@@ -640,8 +649,7 @@ static void test_net_reliability() {
     TEST_EQUALS(net_test_wire_collect(&wire), 2);
 
     for (int32 i = 0; i < wire.count; ++i) {
-        const int32 r = net_server_receive(&s.server, wire.data[i], wire.size[i], &from, now, payload, &info, reply, &reply_size);
-        if (r > 0) {
+        if (net_server_receive(&s.server, wire.data[i], wire.size[i], &from, now, payload, &info) == NET_RECEIVE_MESSAGE && info.payload_size > 0) {
             delivered[delivered_count++] = payload[0];
         }
     }
@@ -660,7 +668,7 @@ static void test_net_reliability() {
     // Duplicates of delivered packets are never delivered twice
     wrong = 0;
     for (int32 i = 0; i < 5; ++i) {
-        wrong += net_server_receive(&s.server, packets[i], sizes[i], &from, now, payload, &info, reply, &reply_size) != NET_READ_NONE;
+        wrong += net_server_receive(&s.server, packets[i], sizes[i], &from, now, payload, &info) != NET_RECEIVE_DUPLICATE;
     }
 
     TEST_EQUALS(wrong, 0);
@@ -736,14 +744,13 @@ static void test_net_server_timeouts() {
 
     // Connected + idle -> idle timeout
     byte packet[NET_MAX_PACKET_SIZE];
-    byte reply[NET_MAX_PACKET_SIZE];
     byte payload[NET_MAX_PAYLOAD_SIZE];
     NetReceiveInfo info;
-    int32 reply_size;
 
     const byte value = 1;
     const int32 size = net_connection_write(&c2.conn, &c2.pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
-    TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, now, payload, &info, reply, &reply_size), 1);
+    TEST_EQUALS(net_server_receive(&s.server, packet, size, &from, now, payload, &info), NET_RECEIVE_MESSAGE);
+    TEST_EQUALS(info.payload_size, 1);
 
     closed.count = 0;
     net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed);
@@ -764,7 +771,7 @@ static void test_net_server_timeouts() {
     net_connection_release(&c3.conn, &c3.pool);
     TEST_EQUALS(c3.conn.state, NET_STATE_CLOSED);
     TEST_EQUALS(c3.pool.used, 0);
-    TEST_EQUALS(net_server_receive(&s.server, packet, bye, &from, now, payload, &info, reply, &reply_size), NET_READ_DISCONNECT);
+    TEST_EQUALS(net_server_receive(&s.server, packet, bye, &from, now, payload, &info), NET_RECEIVE_DISCONNECT);
     TEST_EQUALS(info.connection_id, third);
     TEST_EQUALS(net_test_count(&s.server), 0);
 
@@ -877,17 +884,16 @@ static void test_net_server_indexes() {
     TEST_TRUE(net_test_server_indexes_valid(&s.server));
 
     byte packet[NET_MAX_PACKET_SIZE];
-    byte reply[NET_MAX_PACKET_SIZE];
     byte payload[NET_MAX_PAYLOAD_SIZE];
     NetReceiveInfo info;
-    int32 reply_size;
 
     // Every second client sends data -> connected, out of the pending index
     wrong = 0;
     for (int32 i = 0; i < NET_TEST_CAPACITY; i += 2) {
         const byte value = (byte) i;
         const int32 size = net_connection_write(&clients[i].conn, &clients[i].pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
-        wrong += net_server_receive(&s.server, packet, size, &addresses[i], now, payload, &info, reply, &reply_size) != 1
+        wrong += net_server_receive(&s.server, packet, size, &addresses[i], now, payload, &info) != NET_RECEIVE_MESSAGE
+            || info.payload_size != 1
             || !info.connected;
     }
 
@@ -896,7 +902,7 @@ static void test_net_server_indexes() {
 
     // A connection in the middle of the list disconnects, the last one takes its place
     const int32 bye = net_connection_write_disconnect(&clients[2].conn, &clients[2].pool, packet, now);
-    TEST_EQUALS(net_server_receive(&s.server, packet, bye, &addresses[2], now, payload, &info, reply, &reply_size), NET_READ_DISCONNECT);
+    TEST_EQUALS(net_server_receive(&s.server, packet, bye, &addresses[2], now, payload, &info), NET_RECEIVE_DISCONNECT);
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY - 1);
     TEST_TRUE(net_test_server_indexes_valid(&s.server));
 
@@ -1045,17 +1051,16 @@ static void test_net_sequence_wrap() {
     c.conn.next_sequence = 0xFFF0;
 
     byte packet[NET_MAX_PACKET_SIZE];
-    byte reply[NET_MAX_PACKET_SIZE];
     byte payload[NET_MAX_PAYLOAD_SIZE];
     NetReceiveInfo info;
-    int32 reply_size;
 
     int32 delivered = 0;
     for (int32 i = 0; i < 40; ++i) {
         const byte value = (byte) i;
         const int32 size = net_connection_write(&c.conn, &c.pool, packet, NET_CHANNEL_RELIABLE, &value, 1, 1000);
 
-        if (net_server_receive(&s.server, packet, size, &from, 1000, payload, &info, reply, &reply_size) == 1
+        if (net_server_receive(&s.server, packet, size, &from, 1000, payload, &info) == NET_RECEIVE_MESSAGE
+            && info.payload_size == 1
             && payload[0] == value
         ) {
             ++delivered;
@@ -1094,9 +1099,7 @@ static void test_net_server_shards() {
     TEST_EQUALS(s.server.shard_count, NET_TEST_SHARDS);
     TEST_EQUALS(s.server.shard_capacity, NET_TEST_CAPACITY / NET_TEST_SHARDS);
 
-    // Not enough memory for the shards
-    static NetTestServer invalid;
-    TEST_FALSE(net_test_server_init(&invalid, &server_security, NET_TEST_CAPACITY + 1));
+    // Not enough memory for the shards (capacity < shard_count) is asserted by net_server_init()
 
     static NetTestWire wire;
     TEST_TRUE(net_test_wire_open(&wire));
@@ -1119,16 +1122,16 @@ static void test_net_server_shards() {
         const sockaddr_in6 from = net_test_address(31000);
 
         const int32 hello = net_client_write_hello(&c.conn, packet);
-        net_server_receive(&s.server, packet, hello, &from, now, payload, &info, reply, &reply_size);
+        reply_size = net_server_write_handshake(&s.server, packet, hello, &from, now, reply);
         TEST_EQUALS(net_client_handshake_read(&c.conn, reply, reply_size, now), NET_HANDSHAKE_COOKIE_RECEIVED);
 
         const int32 hello2 = net_client_write_hello(&c.conn, packet);
-        net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply, &reply_size);
+        reply_size = net_server_write_handshake(&s.server, packet, hello2, &from, now, reply);
         TEST_EQUALS(net_test_count(&s.server), 1);
 
         byte reply2[NET_MAX_PACKET_SIZE];
         int32 reply2_size;
-        net_server_receive(&s.server, packet, hello2, &from, now, payload, &info, reply2, &reply2_size);
+        reply2_size = net_server_write_handshake(&s.server, packet, hello2, &from, now, reply2);
         TEST_EQUALS(net_test_count(&s.server), 1);
         TEST_EQUALS(reply2_size, reply_size);
         TEST_MEMORY_EQUALS(reply2, reply, reply_size);
@@ -1172,7 +1175,8 @@ static void test_net_server_shards() {
     for (int32 i = 0; i < NET_TEST_CAPACITY; ++i) {
         const byte value = (byte) (i + 1);
         const int32 size = net_connection_write(&clients[i].conn, &clients[i].pool, packet, NET_CHANNEL_UNRELIABLE, &value, 1, now);
-        wrong += net_server_receive(&s.server, packet, size, &addresses[i], now, payload, &info, reply, &reply_size) != 1
+        wrong += net_server_receive(&s.server, packet, size, &addresses[i], now, payload, &info) != NET_RECEIVE_MESSAGE
+            || info.payload_size != 1
             || info.connection_id != ids[i]
             || payload[0] != value
             || !info.connected;

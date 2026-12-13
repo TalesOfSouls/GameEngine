@@ -10,6 +10,8 @@
 // union ApiAudioSetting
 #if _WIN32
     #include "../platform/win32/audio/AudioWrapper.h"
+#elif __ANDROID__
+    #include "../platform/android/audio/AudioWrapper.h"
 #elif __linux__
     #include "../platform/linux/audio/AudioWrapper.h"
 #endif

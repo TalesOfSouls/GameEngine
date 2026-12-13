@@ -10,10 +10,19 @@
 #include "../../stdlib/Stdlib.h"
 #include "../../system/SystemInfo.h"
 #include "../../architecture/CpuInfo.cpp"
+#include "../../hash/Sha1.h"
+#include "../../utils/Utils.h"
 #include "../../system/FileUtils.cpp"
-#include "DisplayServer.cpp"
+#if __ANDROID__
+    // Android: one display (the screen), same api as the X11/Wayland display server
+    #include "../android/DisplayServer.cpp"
+#else
+    #include "DisplayServer.cpp"
+#endif
 
 #include <locale.h>
+#include <time.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <dirent.h>
 #include <sys/statvfs.h>
@@ -21,6 +30,38 @@
 // -lX11 -lXrandr
 
 // @todo Implement own line by line file reading
+
+/**
+ * Runs a sha1 hash chain (see win32 version)
+ *
+ * @param int iterations Hash iterations
+ *
+ * @return f64 Duration [s] (fast CPU = small value)
+ */
+f64 system_cpu_benchmark(int iterations)
+{
+    byte buffer[1024];
+    for (size_t i = 0; i < sizeof(buffer); ++i) {
+        buffer[i] = (byte) i;
+    }
+
+    timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    byte result[20];
+    for (int i = 0; i < iterations; ++i) {
+        sha1_hash(buffer, ARRAY_COUNT(buffer), result);
+        memcpy(buffer, result, sizeof(result));
+    }
+
+    timespec end;
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    // Checking the hash output keeps the whole chain observable, otherwise the loop is dead code
+    return !is_empty(result, sizeof(result))
+        ? (f64) (end.tv_sec - start.tv_sec) + (f64) (end.tv_nsec - start.tv_nsec) / 1000000000.0
+        : 0.0;
+}
 
 uint64 system_private_memory_usage()
 {
@@ -35,35 +76,21 @@ uint64 system_private_memory_usage()
 inline
 uint32 system_stack_usage()
 {
+    // Highest address of the stack of this thread (the stack grows down)
     static thread_local char* stack_base = NULL;
 
     if (!stack_base) {
-        char path[64];
-        pid_t tid = get_tid();
-        if (tid == getpid()) {
-            // main thread: use /proc/self/maps
-            str_copy(path, "/proc/self/maps", sizeof("/proc/self/maps"));
-        } else {
-            // other thread: use task-specific maps
-            sprintf_fast(path, sizeof(path), "/proc/self/task/%d/maps", (uint32) tid)
+        pthread_attr_t attr;
+        if (pthread_getattr_np(pthread_self(), &attr) != 0) {
+            return 0;
         }
 
-        // @todo replace with own functions
-        FILE *f = fopen(path, "r");
+        void* stack_addr = NULL;
+        size_t stack_size = 0;
+        pthread_attr_getstack(&attr, &stack_addr, &stack_size);
+        pthread_attr_destroy(&attr);
 
-        char line[512];
-        while (fgets(line, sizeof(line), f)) {
-            if (str_contains(line, "[stack]")) {
-                unsigned long start = 0;
-                if (sscanf(line, "%lx-", &start) == 2) {
-                    stack_base = (uintptr_t) start;
-                }
-
-                break;
-            }
-        }
-
-        fclose(f);
+        stack_base = (char *) stack_addr + stack_size;
     }
 
     volatile char local_var = '0'; // current position on stack
@@ -124,7 +151,7 @@ void mainboard_info_get(MainboardInfo* info) {
     info->name[sizeof(info->serial_number) - 1] = '\0';
 }
 
-int32 network_info_get(NetworkInfo* info) {
+int32 network_info_get(NetworkInfo* const info, int32 limit = 4) {
     char path[64] = "/sys/class/net/eth";
 
     struct stat st;
@@ -132,7 +159,7 @@ int32 network_info_get(NetworkInfo* info) {
 
     FileBody file = {};
 
-    for (i = 0; i < 4; ++i) {
+    for (i = 0; i < limit; ++i) {
         int_to_str(i, path + sizeof("/sys/class/net/eth") - 1);
 
         if (stat(path, &st) != 0) {
@@ -285,17 +312,25 @@ RamChannelType ram_channel_info() {
     }
 }
 
-uint32 gpu_info_get(GpuInfo* info) {
+int32 gpu_info_get(GpuInfo* const info, int32 limit = 3) {
+    #if __ANDROID__
+        // No pci bus, the gpu name is only available through the gpu api (renderer)
+        PSEUDO_USE(info);
+        PSEUDO_USE(limit);
+
+        return 0;
+    #endif
+
     FILE* fp = popen("lspci | grep VGA", "r");
     if (fp == NULL) {
         return 0;
     }
 
-    uint32 count = 0;
+    int32 count = 0;
     char line[256];
 
     while (fgets(line, sizeof(line), fp)) {
-        if (count >= 2) break;
+        if (count >= limit) break;
 
         // Assuming that the first part of the line contains the name of the GPU
         char* gpu_key;
@@ -553,7 +588,7 @@ static inline void hardware_id_trim(char* const value) NO_EXCEPT
     }
 }
 
-static inline void hardware_id_upper(char* const value) NO_EXCEPT
+static inline void hardware_id_upper(char* value) NO_EXCEPT
 {
     if (!value) {
         return;

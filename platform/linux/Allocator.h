@@ -194,7 +194,13 @@ void* platform_shared_alloc(
         _page_size = (int32)sysconf(_SC_PAGESIZE);
     }
 
-    *fd = shm_open(name, O_CREAT | O_RDWR, 0666);
+    #if __ANDROID__
+        // Android has no POSIX shared memory (shm_open) -> anonymous memory file
+        // Other processes can only get it through the file descriptor (no lookup by name)
+        *fd = memfd_create(name, MFD_CLOEXEC);
+    #else
+        *fd = shm_open(name, O_CREAT | O_RDWR, 0666);
+    #endif
     ASSERT_TRUE(*fd != -1);
 
     reserve_size = ALIGN_UP(
@@ -300,7 +306,15 @@ bool platform_shared_alloc_shrink(
 inline
 void* platform_shared_open(int32* __restrict fd, const char* __restrict name, size_t size) NO_EXCEPT
 {
-    *fd = shm_open(name, O_RDWR, 0666);
+    #if __ANDROID__
+        // Android: no lookup by name (see platform_shared_alloc)
+        PSEUDO_USE(name);
+        *fd = -1;
+
+        return NULL;
+    #else
+        *fd = shm_open(name, O_RDWR, 0666);
+    #endif
     ASSERT_TRUE(*fd != -1);
 
     size = ALIGN_UP(size + sizeof(size_t), _page_size);
@@ -329,7 +343,11 @@ void platform_shared_free(int32 fd, const char* __restrict name, void** __restri
 
     close(fd);
 
-    shm_unlink(name);
+    #if __ANDROID__
+        PSEUDO_USE(name);
+    #else
+        shm_unlink(name);
+    #endif
 }
 
 FORCE_INLINE

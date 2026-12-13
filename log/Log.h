@@ -9,6 +9,9 @@
 
 // Keep includes to a minimum to avoid circular dependencies
 // Log is used in many other header files
+#if __ANDROID__
+    #include <android/log.h>
+#endif
 #include "../stdlib/Stdlib.h"
 #include "../utils/StringUtils.h"
 #include "../utils/SimpleStringUtils.h"
@@ -275,10 +278,16 @@ void log_to_terminal(uint64 time, const char* const msg) NO_EXCEPT
     char time_str[13];
     // LOG_TIME_PER_SECOND units per second (platform dependent) -> milliseconds
     format_time_hh_mm_ss_ms(time_str, time * 1000ULL / LOG_TIME_PER_SECOND);
-    compiler_debug_print(time_str);
-    compiler_debug_print(" ");
-    compiler_debug_print(msg);
-    compiler_debug_print("\n");
+
+    #if __ANDROID__
+        // stdout of an app goes nowhere -> logcat (one entry per message)
+        __android_log_print(ANDROID_LOG_INFO, "TalesOfSouls", "%s %s", time_str, msg);
+    #else
+        compiler_debug_print(time_str);
+        compiler_debug_print(" ");
+        compiler_debug_print(msg);
+        compiler_debug_print("\n");
+    #endif
 }
 
 /**

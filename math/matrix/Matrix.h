@@ -574,7 +574,7 @@ template<typename T>
 FORCE_INLINE
 auto vec4_sum(const T* const vec) NO_EXCEPT -> decltype(vec->x)
 {
-    return vec->x + vec->y + vec->z + vec.w;
+    return vec->x + vec->y + vec->z + vec->w;
 }
 
 template<typename T>

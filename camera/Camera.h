@@ -67,6 +67,10 @@ struct Camera {
 
     v2_f32 viewport;
 
+    // Physical pixels per ui unit (0 = 1): the orthographic (ui) space is viewport / ui_scale
+    // e.g. 2.0 on a phone = everything of the ui is twice as large, the ui layout has half the size of the window
+    f32 ui_scale;
+
     // Vertical fov in radians (projection: ymax = znear * tan(fov / 2), see mat4_perspective_sparse_rh())
     // The horizontal fov follows from the aspect ratio
     f32 fov;

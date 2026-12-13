@@ -12,7 +12,9 @@
 
 struct FrameInFlight {
     OpenGLFramebufferData framebuffer;
-    Texture* texture;
+
+    // Color texture of the framebuffer (texture id + sampler), owned by the frame (no asset)
+    Texture texture;
 
     // Stencil of framebuffer.depth_stencil_texture as its own texture (a depth stencil texture is sampled either as
     // depth or as stencil), 0 if unused
@@ -20,9 +22,8 @@ struct FrameInFlight {
 
     GpuFence fence;
 
-    // msaa data
+    // msaa data (color + depth are renderbuffers, resolved into texture)
     OpenGLFramebufferData framebuffer_msaa;
-    Texture* texture_msaa;
 };
 
 #endif

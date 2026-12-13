@@ -57,6 +57,22 @@ void* library_get_symbol(Library* lib, const char* symbol) NO_EXCEPT
     return (void *) GetProcAddress((HMODULE) lib->handle, (LPCSTR) symbol);
 }
 
+/**
+ * Checks if the library file of lib (dir + dst) exists, without loading it
+ *
+ * @param const Library* lib Library
+ *
+ * @return bool
+ */
+inline
+bool library_exists(const Library* const lib) NO_EXCEPT
+{
+    char path[PATH_MAX_LENGTH];
+    str_concat_new(path, lib->dir.str, lib->dir.length, lib->dst.str, lib->dst.length);
+
+    return file_exists(path);
+}
+
 inline
 bool library_load(Library* const lib) NO_EXCEPT
 {

@@ -105,6 +105,10 @@ struct OpenGLFramebufferData {
     uint32 color_textures[MAX_COLOR_ATTACHMENTS]; // GL texture ids, owned by this framebuffer
     uint32 depth_stencil_texture; // 0 if depth/stencil uses `rbo` instead, or unused
     uint32 color_attachment_count;
+
+    // Size of the attachments in pixels (set by the creator, used to detect resolution changes), 0 = unknown
+    int32 width;
+    int32 height;
 };
 
 struct VulkanFramebufferData {

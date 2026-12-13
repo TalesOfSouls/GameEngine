@@ -67,6 +67,8 @@ v2_int16 input_mouse_find_by_handle(Input* input, int count, InputHandle handle)
     return {-1, -1};
 }
 
+#if _WIN32
+// Only the windows apis identify controllers by a handle
 FORCE_INLINE
 v2_int16 input_controller_find_by_handle(Input* input, int count, InputHandle handle) NO_EXCEPT
 {
@@ -78,6 +80,7 @@ v2_int16 input_controller_find_by_handle(Input* input, int count, InputHandle ha
 
     return {-1, -1};
 }
+#endif
 
 // Is any device connected to the input?
 CONSTEXPR FORCE_INLINE
@@ -624,7 +627,10 @@ CONSTEXPR FORCE_INLINE
 bool input_hotkey_is_down(const Input* const input, uint16 hotkey) NO_EXCEPT
 {
     const byte state = input_hotkey_key_state(input, hotkey);
-    return (state & KEY_PRESS_TYPE_HELD) || ((state & KEY_PRESS_TYPE_PRESSED) && !(state & KEY_PRESS_TYPE_RELEASED));
+
+    // Branchless: held or (pressed and not released)
+    return ((state & KEY_PRESS_TYPE_HELD) != 0)
+        | ((state & (KEY_PRESS_TYPE_PRESSED | KEY_PRESS_TYPE_RELEASED)) == KEY_PRESS_TYPE_PRESSED);
 }
 
 /**
@@ -1337,6 +1343,8 @@ CONSTEXPR bool input_hotkey_is_longpress(const Input* input, uint8 hotkey, uint6
     return is_longpress;
 }
 
+#if _WIN32
+// Uses the keyboard layout of the OS (android: the window event already has the unicode character)
 inline
 uint32 input_get_typed_character(InputState* state, uint64 time, uint64 dt) NO_EXCEPT
 {
@@ -1381,6 +1389,7 @@ uint32 input_get_typed_character(InputState* state, uint64 time, uint64 dt) NO_E
 
     return 0;
 }
+#endif
 
 /**
  * Runs the events of the active hotkeys
@@ -1472,7 +1481,7 @@ bool hotkey_keys_equal(const int16* const __restrict a, const int16* const __res
 CONSTEXPR FORCE_INLINE
 bool hotkey_contexts_collide(byte a, byte b) NO_EXCEPT
 {
-    return !a || !b || a == b;
+    return (a == 0) | (b == 0) | (a == b);
 }
 
 /**
@@ -1558,7 +1567,8 @@ bool input_key_is_bindable(int16 key) NO_EXCEPT
         return (code & 0xFF) != 0;
     }
 
-    return code >= (uint32) INPUT_MOUSE_BUTTON_1 && code <= (uint32) INPUT_MOUSE_BUTTON_HWHEEL;
+    // Unsigned range check: code >= INPUT_MOUSE_BUTTON_1 && code <= INPUT_MOUSE_BUTTON_HWHEEL (one comparison)
+    return code - (uint32) INPUT_MOUSE_BUTTON_1 <= (uint32) INPUT_MOUSE_BUTTON_HWHEEL - (uint32) INPUT_MOUSE_BUTTON_1;
 }
 
 enum InputKeyCaptureResult : byte {

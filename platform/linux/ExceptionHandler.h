@@ -17,13 +17,55 @@
 #define COMS_PLATFORM_LINUX_EXCEPTION_HANDLER_H
 
 #include <signal.h>
-#include <execinfo.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <limits.h>
 
 #include "../../stdlib/Stdlib.h"
 #include "../../log/Log.h"
+
+#if __ANDROID__
+    #include "../android/Android.h"
+
+    // backtrace() only exists since android api 33 -> own version with the unwinder
+    #include <unwind.h>
+    #include <dlfcn.h>
+
+    struct ExceptionUnwindState {
+        void** frames;
+        int count;
+        int max;
+    };
+
+    static
+    _Unwind_Reason_Code exception_unwind_frame(_Unwind_Context* context, void* arg) NO_EXCEPT
+    {
+        ExceptionUnwindState* const state = (ExceptionUnwindState *) arg;
+        const uintptr_t pc = _Unwind_GetIP(context);
+        if (pc) {
+            if (state->count >= state->max) {
+                return _URC_END_OF_STACK;
+            }
+
+            state->frames[state->count++] = (void *) pc;
+        }
+
+        return _URC_NO_REASON;
+    }
+
+    static
+    int exception_backtrace(void** frames, int max) NO_EXCEPT
+    {
+        ExceptionUnwindState state = { frames, 0, max };
+        _Unwind_Backtrace(exception_unwind_frame, &state);
+
+        return state.count;
+    }
+#else
+    #include <execinfo.h>
+
+    #define exception_backtrace(frames, max) backtrace((frames), (max))
+#endif
 
 // Max. amount of stack frames in crash.log
 #define EXCEPTION_STACK_FRAMES 64
@@ -89,6 +131,10 @@ void exception_handler_crash_report(int sig, siginfo_t* info, void* context)
 {
     (void) context;
 
+    // A second fault while reporting (or a handler that wasn't reset): the default action
+    // Android: libsigchain of the runtime ignores SA_RESETHAND -> returning would re-run the faulting instruction forever
+    signal(sig, SIG_DFL);
+
     if (_exception_handling) {
         return;
     }
@@ -110,10 +156,29 @@ void exception_handler_crash_report(int sig, siginfo_t* info, void* context)
         exception_file_write(fd, "\nStack trace:\n");
 
         void* frames[EXCEPTION_STACK_FRAMES];
-        const int count = backtrace(frames, EXCEPTION_STACK_FRAMES);
+        const int count = exception_backtrace(frames, EXCEPTION_STACK_FRAMES);
 
-        // Writes directly to the file (no malloc unlike backtrace_symbols())
-        backtrace_symbols_fd(frames, count, fd);
+        #if __ANDROID__
+            // Library + offset per frame (resolve with llvm-addr2line / ndk-stack)
+            for (int i = 0; i < count; ++i) {
+                Dl_info dl = {};
+                dladdr(frames[i], &dl);
+
+                exception_file_write(fd, dl.dli_fname ? dl.dli_fname : "?");
+                exception_file_write(fd, " + ");
+                exception_file_write_uint(
+                    fd, (uint64) ((uintptr_t) frames[i] - (uintptr_t) dl.dli_fbase), true
+                );
+                if (dl.dli_sname) {
+                    exception_file_write(fd, " ");
+                    exception_file_write(fd, dl.dli_sname);
+                }
+                exception_file_write(fd, "\n");
+            }
+        #else
+            // Writes directly to the file (no malloc unlike backtrace_symbols())
+            backtrace_symbols_fd(frames, count, fd);
+        #endif
 
         close(fd);
     }
@@ -123,7 +188,8 @@ void exception_handler_crash_report(int sig, siginfo_t* info, void* context)
         log_to_file(_log_memory->memory, _log_memory->pos);
     }
 
-    // Default action (SA_RESETHAND already restored it) -> terminate + core dump
+    // Default action (reset above) -> terminate + core dump (android: tombstone of debuggerd)
+    // Faults re-run the instruction after the return and end in the default action as well
     raise(sig);
 }
 
@@ -139,8 +205,18 @@ static inline
 bool exception_handling_init() NO_EXCEPT
 {
     // Path of crash.log next to the executable
+    // Android: the executable is the app_process of the system -> internal storage of the app
     bool has_path = false;
-    const ssize_t length = readlink("/proc/self/exe", _exception_crash_path, sizeof(_exception_crash_path) - 1);
+    #if __ANDROID__
+        const ssize_t length = _android.files_dir_length > 0
+            ? (ssize_t) str_copy(
+                _exception_crash_path, _android.files_dir,
+                oms_min(_android.files_dir_length, (int32) sizeof(_exception_crash_path) - 1)
+            )
+            : -1;
+    #else
+        const ssize_t length = readlink("/proc/self/exe", _exception_crash_path, sizeof(_exception_crash_path) - 1);
+    #endif
     if (length > 0) {
         int32 dir_end = 0;
         for (int32 i = 0; i < (int32) length; ++i) {
@@ -162,7 +238,7 @@ bool exception_handling_init() NO_EXCEPT
 
     // Loads libgcc now, the first backtrace() call allocates
     void* frames[1];
-    backtrace(frames, 1);
+    exception_backtrace(frames, 1);
 
     struct sigaction action = {};
     action.sa_sigaction = exception_handler_crash_report;

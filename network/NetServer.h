@@ -32,13 +32,17 @@
  * Usage (per received datagram):
  *
  *      NetReceiveInfo info;
- *      int32 reply_size;
- *      const int32 size = net_server_receive(server, data, length, &from, now_us, payload, &info, reply, &reply_size);
- *      if (reply_size > 0) socket_send_to(sd, &from, reply, reply_size);    // handshake / duplicate ack
- *      if (size >= 0) {
- *          ... handle payload, respond with net_server_send(server, info.connection_id, ...)
+ *      const NetReceiveStatus status = net_server_receive(server, data, length, &from, now_us, payload, &info);
+ *      if (status == NET_RECEIVE_HANDSHAKE) {
+ *          net_server_send_handshake(server, data, length, &from, now_us, sd);    // COOKIE / WELCOME
+ *      } else if (status == NET_RECEIVE_DUPLICATE) {
+ *          net_server_send_duplicate_ack(server, info.connection_id, now_us, sd); // our ack got lost
+ *      } else if (status == NET_RECEIVE_MESSAGE) {
+ *          ... handle payload (info.payload_size), respond with net_server_send(server, info.connection_id, ...)
  *          net_server_flush_ack(server, info.connection_id, now_us, sd);
  *      }
+ *
+ * net_server_receive() never sends anything itself.
  *
  * Periodically: net_server_update_shard()/net_server_update() re-send reliable packets and close timed out
  * connections.
@@ -131,8 +135,37 @@ struct NetServer {
     uint32 idle_timeout_us;
 };
 
+/**
+ * Result of net_server_receive()
+ *
+ * A status, never a size: the size of a message is NetReceiveInfo::payload_size.
+ */
+enum NetReceiveStatus : uint8 {
+    // New message in the payload buffer (NetReceiveInfo::payload_size bytes, can be 0)
+    NET_RECEIVE_MESSAGE,
+
+    // Nothing to do (ack, unreliable repetition, replay with a spoofed sender, packet outside of the replay window)
+    NET_RECEIVE_NONE,
+
+    // Not authentic/invalid, the datagram is ignored
+    NET_RECEIVE_INVALID,
+
+    // The connection was closed by the other side (NetReceiveInfo::connection_id, already removed)
+    NET_RECEIVE_DISCONNECT,
+
+    // Handshake packet (HELLO), answer it with net_server_send_handshake()
+    NET_RECEIVE_HANDSHAKE,
+
+    // Repeated reliable packet (the sender missed our ack), answer it with net_server_send_duplicate_ack()
+    NET_RECEIVE_DUPLICATE,
+};
+
 struct NetReceiveInfo {
     uint32 connection_id;
+
+    // Size of the message (NET_RECEIVE_MESSAGE, 0 otherwise)
+    int32 payload_size;
+
     uint8 channel;
 
     // The connection was created by this packet (first packet after the WELCOME)

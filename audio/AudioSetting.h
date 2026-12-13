@@ -13,6 +13,7 @@
 // An API that doesn't exist on the platform (or fails to load) is replaced by the next API of the platform:
 //      windows: WASAPI -> XAudio2 -> DirectSound -> WinMM
 //      linux:   PulseAudio (incl. PipeWire via pipewire-pulse) -> ALSA
+//      android: AAudio
 // WARNING: The values are stored in settings, only append new APIs
 enum SoundApiType : byte {
     SOUND_API_TYPE_DIRECT_SOUND,
@@ -24,6 +25,8 @@ enum SoundApiType : byte {
 
     SOUND_API_TYPE_ALSA,
     SOUND_API_TYPE_PULSE_AUDIO,
+
+    SOUND_API_TYPE_AAUDIO,
 
     SOUND_API_TYPE_SIZE,
 };

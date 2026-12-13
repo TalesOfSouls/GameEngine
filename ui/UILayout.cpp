@@ -379,7 +379,7 @@ bool ui_txt_number(const char** const __restrict pos, f32* const __restrict out,
 }
 
 static inline
-bool ui_txt_color(const char* __restrict value, uint32* const __restrict out) NO_EXCEPT
+bool ui_txt_color(const char* value, uint32* const __restrict out) NO_EXCEPT
 {
     ui_txt_skip_space(&value);
 

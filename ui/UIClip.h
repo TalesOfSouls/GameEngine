@@ -47,7 +47,7 @@ UIClipRect ui_clip_intersect(const UIClipRect& a, const UIClipRect& b) NO_EXCEPT
 CONSTEXPR FORCE_INLINE
 bool ui_clip_contains(const UIClipRect& clip, f32 x, f32 y) NO_EXCEPT
 {
-    return x >= clip.left && x < clip.right && y > clip.bottom && y <= clip.top;
+    return (x >= clip.left) & (x < clip.right) & (y > clip.bottom) & (y <= clip.top);
 }
 
 /**
@@ -97,7 +97,7 @@ bool ui_vertices_clip(
             const f32 y1 = q[0].position.y; // top
 
             // Completely inside -> nothing to do
-            if (x0 >= clip.left && x1 <= clip.right && y0 >= clip.bottom && y1 <= clip.top) {
+            if ((x0 >= clip.left) & (x1 <= clip.right) & (y0 >= clip.bottom) & (y1 <= clip.top)) {
                 visible = true;
                 i += 4;
 

@@ -178,7 +178,7 @@ void soft_raster_tri8(
     const int32 xe = oms_min((int32) tri->max_x, tile_x + SOFT_TILE_SIZE - 1);
     const int32 ys = oms_max((int32) tri->min_y, tile_y);
     const int32 ye = oms_min((int32) tri->max_y, tile_y + SOFT_TILE_SIZE - 1);
-    if (xs > xe || ys > ye) {
+    if ((xs > xe) | (ys > ye)) {
         return;
     }
 

@@ -65,7 +65,9 @@ struct UIInputFrame {
 CONSTEXPR FORCE_INLINE
 bool ui_input_frame_down(byte state) NO_EXCEPT
 {
-    return (state & KEY_PRESS_TYPE_HELD) || ((state & KEY_PRESS_TYPE_PRESSED) && !(state & KEY_PRESS_TYPE_RELEASED));
+    // Branchless: held or (pressed and not released)
+    return ((state & KEY_PRESS_TYPE_HELD) != 0)
+        | ((state & (KEY_PRESS_TYPE_PRESSED | KEY_PRESS_TYPE_RELEASED)) == KEY_PRESS_TYPE_PRESSED);
 }
 
 #endif

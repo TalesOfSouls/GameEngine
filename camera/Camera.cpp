@@ -464,6 +464,17 @@ void camera_movement(
     }
 }
 
+/**
+ * Size of the orthographic (ui) space = viewport in ui units (see Camera::ui_scale)
+ */
+FORCE_INLINE
+v2_f32 camera_ui_dim(const Camera* const camera) NO_EXCEPT
+{
+    const f32 scale = camera->ui_scale > 0.0f ? camera->ui_scale : 1.0f;
+
+    return { camera->viewport.width / scale, camera->viewport.height / scale };
+}
+
 FORCE_INLINE HOT_CODE
 void camera_orth_matrix_lh(
     CameraMatrices* const __restrict matrices,
@@ -472,8 +483,8 @@ void camera_orth_matrix_lh(
 {
     mat4_ortho_sparse_lh(
         matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
+        0.0f, camera_ui_dim(camera).width,
+        0.0f, camera_ui_dim(camera).height,
         camera->znear,
         camera->zfar
     );
@@ -487,8 +498,8 @@ void camera_ui_matrix_lh(
 {
     mat4_ortho_sparse_lh(
         matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
+        0.0f, camera_ui_dim(camera).width,
+        0.0f, camera_ui_dim(camera).height,
         camera->znear,
         camera->zfar
     );
@@ -502,8 +513,8 @@ void camera_orth_matrix_rh_opengl(
 {
     mat4_ortho_sparse_rh_opengl(
         matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
+        0.0f, camera_ui_dim(camera).width,
+        0.0f, camera_ui_dim(camera).height,
         camera->znear,
         camera->zfar
     );
@@ -517,8 +528,8 @@ void camera_orth_matrix_rh_vulkan(
 {
     mat4_ortho_sparse_rh_vulkan(
         matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
+        0.0f, camera_ui_dim(camera).width,
+        0.0f, camera_ui_dim(camera).height,
         camera->znear,
         camera->zfar
     );
@@ -532,8 +543,8 @@ void camera_ui_matrix_rh_vulkan(
 {
     mat4_ortho_sparse_rh_vulkan(
         matrices->orth,
-        0.0f, camera->viewport.width,
-        0.0f, camera->viewport.height,
+        0.0f, camera_ui_dim(camera).width,
+        0.0f, camera_ui_dim(camera).height,
         camera->znear,
         camera->zfar
     );

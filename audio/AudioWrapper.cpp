@@ -20,6 +20,8 @@
 
 #if _WIN32
     #include "../platform/win32/audio/AudioWrapper.cpp"
+#elif __ANDROID__
+    #include "../platform/android/audio/AudioWrapper.cpp"
 #elif __linux__
     #include "../platform/linux/audio/AudioWrapper.cpp"
 #endif

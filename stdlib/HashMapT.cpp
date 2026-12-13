@@ -377,7 +377,7 @@ T* hashmap_get_reserve(HashMapT<T>* const hm, SimpleString<C> key) NO_EXCEPT
 
 template <typename T>
 inline
-T* hashmap_entry_get(const HashMapT<T>* const __restrict hm, const char* __restrict key, int32 length) NO_EXCEPT
+T* hashmap_entry_get(const HashMapT<T>* const __restrict hm, const char* key, int32 length) NO_EXCEPT
 {
     hashmap_str_key(&key, &length);
 

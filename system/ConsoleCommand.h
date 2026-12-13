@@ -288,7 +288,7 @@ inline
 const ConsoleCommand* console_command_find(
     const ConsoleCommand* const __restrict commands,
     int32 count,
-    const char* __restrict line,
+    const char* line,
     const char** const __restrict arguments
 ) NO_EXCEPT
 {

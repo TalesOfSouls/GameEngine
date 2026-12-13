@@ -291,7 +291,7 @@ template <typename C, size_t N>
 inline
 int32 str_copy(SimpleStringBuffer<C, N>* const __restrict dest, const C* const __restrict src, int32 length) NO_EXCEPT
 {
-    static_assert(N > 0, "The buffer needs space for the \0");
+    static_assert(N > 0, "The buffer needs space for the null terminator");
     ASSERT_TRUE(length >= 0);
 
     length = oms_min(length, (int32) N - 1);

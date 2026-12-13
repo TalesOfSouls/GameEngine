@@ -95,6 +95,9 @@
 // Object
 #include "tests/object/ModelTest.cpp"
 
+// Pathfinding
+#include "tests/pathfinding/JpsTest.cpp"
+
 #if TEST_SYSTEMS
     #include "tests/localization/LanguageTest.cpp"
     #include "tests/ui/UILayoutTest.cpp"
@@ -193,6 +196,9 @@ int main() {
 
     // Object
     ObjectModelTest();
+
+    // Pathfinding
+    PathfindingJpsTest();
 
     #if TEST_SYSTEMS
         // Systems

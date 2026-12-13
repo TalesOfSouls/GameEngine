@@ -38,7 +38,12 @@ void coms_thread_affinity_set(coms_pthread_t* const thread, int64 mask) NO_EXCEP
         }
     }
 
-    pthread_setaffinity_np(thread->h, sizeof(cpuset), &cpuset);
+    #if __ANDROID__
+        // Bionic has no pthread_setaffinity_np
+        sched_setaffinity(pthread_gettid_np(thread->h), sizeof(cpuset), &cpuset);
+    #else
+        pthread_setaffinity_np(thread->h, sizeof(cpuset), &cpuset);
+    #endif
 }
 
 /**

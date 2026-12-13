@@ -16,15 +16,23 @@
 
 /**
  * Sets the root to the screen size
- * Must be called whenever the window/viewport size changes
+ * Must be called whenever the window/viewport size or the ui scale changes
+ *
+ * @param f32 width     Window width in pixels
+ * @param f32 height    Window height in pixels
+ * @param f32 scale     Physical pixels per ui unit (UILayout::scale), the root has the size of the window / scale
  */
 inline
-void ui_root_resize(UILayout* const layout, f32 width, f32 height) NO_EXCEPT
+void ui_root_resize(UILayout* const layout, f32 width, f32 height, f32 scale = 1.0f) NO_EXCEPT
 {
     UICore* const root = layout->ui_root;
     if (!root) {
         return;
     }
+
+    layout->scale = scale > 0.0f ? scale : 1.0f;
+    width /= layout->scale;
+    height /= layout->scale;
 
     root->dimension.dim_raw = {width, height};
     root->dimension.dim = {width, height};
@@ -42,14 +50,14 @@ void ui_root_resize(UILayout* const layout, f32 width, f32 height) NO_EXCEPT
  * If the layout already has a root (e.g. loaded from a layout file) the existing root is resized and returned
  */
 inline
-UICore* ui_root_create(UILayout* layout, f32 width, f32 height) NO_EXCEPT
+UICore* ui_root_create(UILayout* layout, f32 width, f32 height, f32 scale = 1.0f) NO_EXCEPT
 {
     if (layout->ui_element_buffer.head != layout->ui_element_buffer.memory) {
         // The buffer already contains elements -> the root must be at offset 0
         layout->ui_root = (UICore *) layout->ui_element_buffer.memory;
         ASSERT_TRUE(layout->ui_root->type == UI_ELEMENT_TYPE_VIEW_PANEL);
 
-        ui_root_resize(layout, width, height);
+        ui_root_resize(layout, width, height, scale);
 
         return layout->ui_root;
     }
@@ -66,7 +74,7 @@ UICore* ui_root_create(UILayout* layout, f32 width, f32 height) NO_EXCEPT
 
     // Root has no parent/next/skip -> all 0
     layout->ui_root = &element->core;
-    ui_root_resize(layout, width, height);
+    ui_root_resize(layout, width, height, scale);
 
     return layout->ui_root;
 }

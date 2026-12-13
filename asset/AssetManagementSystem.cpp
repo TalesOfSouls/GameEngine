@@ -482,7 +482,7 @@ void ams_update(AssetManagementSystem* const ams, uint64 time, uint64 dt) NO_EXC
 
         if ((asset->state & ASSET_MEMORY_STATE_RAM_GC) || (asset->state & ASSET_MEMORY_STATE_VRAM_GC)) {
             // @todo Currently we cannot really delete based on last access since we are not updating the last_access reliably
-            // This is usually the case for global/static assets such as font, ui_asset = ui vertices, ...
+            // This is usually the case for global/static assets such as font, ui atlas, ...
             // The reason for this is that we store a reference to those assets in a global struct
             // One solution could be to manually update the last_access at the end of every frame (shouldn't be THAT many assets)?
             // Maybe we can even implement a scene specific post_scene() function that does this for scene specific assets e.g. post_scene_scene1();

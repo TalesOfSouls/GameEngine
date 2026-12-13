@@ -203,16 +203,18 @@ void gpu_timer_profile(
         const int32 parent = parents[p];
 
         PerformanceProfileResult* const perf = &_perf_stats->perfs[pos + id];
-        perf->name = names[p];
+        if (_perf_stats->names[id] != names[p]) {
+            _perf_stats->names[id] = names[p];
+        }
+
         perf->total_cycle = ticks[p];
         perf->self_cycle = oms_max(self[p], (int64) 0);
         perf->counter = 1;
-        perf->parent = parent >= 0 ? (uint32) profile_ids[parent] : 0;
+        perf->parent = parent >= 0 ? (uint16) profile_ids[parent] : 0;
 
         if (session) {
             PerformanceProfileResult* const session_perf = &_perf_stats->perfs[MAX_PERFORMANCE_STATS_HISTORY * PROFILE_SIZE + id];
             ++session_perf->counter;
-            session_perf->name = perf->name;
             session_perf->total_cycle += perf->total_cycle;
             session_perf->self_cycle += perf->self_cycle;
             session_perf->parent = perf->parent;

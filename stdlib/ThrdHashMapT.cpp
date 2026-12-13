@@ -482,7 +482,7 @@ T* hashmap_get_reserve(ThrdHashMapT<T>* const __restrict hm, SimpleString<C> key
  */
 template <typename T>
 inline
-T* hashmap_entry_get(const ThrdHashMapT<T>* const __restrict hm, const char* __restrict key, int32 length) NO_EXCEPT
+T* hashmap_entry_get(const ThrdHashMapT<T>* const __restrict hm, const char* key, int32 length) NO_EXCEPT
 {
     hashmap_str_key(&key, &length);
 
@@ -514,7 +514,7 @@ T* hashmap_entry_get(ThrdHashMapT<T>* const hm, SimpleString<C> key) NO_EXCEPT
  */
 template <typename T>
 inline
-T* hashmap_entry_get_any(const ThrdHashMapT<T>* const __restrict hm, const char* __restrict key, int32 length) NO_EXCEPT
+T* hashmap_entry_get_any(const ThrdHashMapT<T>* const __restrict hm, const char* key, int32 length) NO_EXCEPT
 {
     hashmap_str_key(&key, &length);
 
