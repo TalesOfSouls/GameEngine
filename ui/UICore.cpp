@@ -80,10 +80,16 @@ int32 ui_element_offset(const UILayout* const __restrict layout, const void* con
 }
 
 FORCE_INLINE
+int32 ui_element_offset(const UILayout* const layout, const char* name, int32 length) NO_EXCEPT
+{
+    const UICore* const element = ui_element_get(layout, name, length);
+    return element ? ui_element_offset(layout, element) : 0;
+}
+
+FORCE_INLINE
 int32 ui_element_offset(const UILayout* const layout, SimpleString<const char> name) NO_EXCEPT
 {
-    const UICore* const element = ui_element_get(layout, name.str, name.length);
-    return element ? ui_element_offset(layout, element) : 0;
+    return ui_element_offset(layout, name.str, name.length);
 }
 
 FORCE_INLINE
