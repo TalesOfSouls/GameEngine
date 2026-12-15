@@ -108,14 +108,9 @@ v3_f32 aabb_center(const AABB_f32& box) NO_EXCEPT
 CONSTEXPR FORCE_INLINE
 bool aabb_overlap(const AABB_int32& a, const AABB_int32& b) NO_EXCEPT
 {
-    if (a.max.x < b.min.x || a.min.x > b.max.x
-        || a.max.y < b.min.y || a.min.y > b.max.y
-        || a.max.z < b.min.z || a.min.z > b.max.z
-    ) {
-        return false;
-    }
-
-    return true;
+    return a.max.x >= b.min.x && a.min.x <= b.max.x
+        && a.max.y >= b.min.y && a.min.y <= b.max.y
+        && a.max.z >= b.min.z && a.min.z <= b.max.z;
 }
 
 #endif

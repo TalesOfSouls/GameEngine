@@ -811,11 +811,9 @@ static bool net_test_server_indexes_valid(const NetServer* server) {
             ++used;
 
             // The connection id belongs to the shard of its slot
-            if (net_server_shard_index(server, conn->connection_id) != s) {
-                return false;
-            }
-
-            if (conn->active_index >= shard->count || shard->active_slots[conn->active_index] != i) {
+            if (net_server_shard_index(server, conn->connection_id) != s
+                || conn->active_index >= shard->count || shard->active_slots[conn->active_index] != i
+            ) {
                 return false;
             }
 

@@ -34,6 +34,8 @@ Asset* cmd_internal_font_create(
     Font* const font = (Font *) asset->self;
     if (cb->gpu_api_type == GPU_API_TYPE_OPENGL
         || cb->gpu_api_type == GPU_API_TYPE_VULKAN
+        || cb->gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || cb->gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || cb->gpu_api_type == GPU_API_TYPE_SOFTWARE
     ) {
         font_invert_coordinates(font);
@@ -111,6 +113,8 @@ Asset* cmd_font_load_sync(
     Font* const font = (Font *) asset->self;
     if (gpu_api_type == GPU_API_TYPE_OPENGL
         || gpu_api_type == GPU_API_TYPE_VULKAN
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || gpu_api_type == GPU_API_TYPE_SOFTWARE
     ) {
         font_invert_coordinates(font);

@@ -23,14 +23,17 @@
 #define COMS_PLATFORM_ANDROID_H
 
 #include "../../stdlib/Stdlib.h"
+#include "../../utils/SimpleString.h"
 
 #include <jni.h>
 #include <android/log.h>
 #include <android/native_activity.h>
 
+// android_native_app_glue (declaration is enough, the glue header is only needed to access the members)
+struct android_app;
+
 struct AndroidPlatform {
-    // android_app* of android_native_app_glue (void* -> no dependency on the glue header)
-    void* app;
+    android_app* app;
 
     ANativeActivity* activity;
 
@@ -40,6 +43,10 @@ struct AndroidPlatform {
 
     char native_lib_dir[PATH_MAX_LENGTH];
     int32 native_lib_dir_length;
+
+    // Name of the virtual executable in files_dir (self_file_path()), set by the application
+    // The process is the java vm (app_process) -> there is no executable of the application
+    SimpleString<char> self_name;
 
     // Build.VERSION.SDK_INT
     int32 sdk;

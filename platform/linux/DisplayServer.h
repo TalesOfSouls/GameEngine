@@ -68,6 +68,9 @@ struct DisplayServer {
     DisplayServerType type;
     int32 ref_count;
 
+    // X11 or wayland are choosen at runtime
+    // Because of that we need to define both in this struct
+
     // X11
     void* x11_display;
     int32 x11_screen;

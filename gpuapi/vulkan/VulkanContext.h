@@ -15,6 +15,9 @@
  *      - The caller re-creates the swapchain on size changes (swapchain_dirty), out of date swapchains are detected
  *      - Per frame data is written with vulkan_ctx_buffer_write() (mapped memory or the command buffer,
  *        see vulkan_ctx_mapped_memory_check()) + vulkan_ctx_buffer_write_barrier() before the render pass
+ *      - Frames into images of someone else (e.g. OpenXR swapchains, gpuapi/openxr/OpenXRContext.h):
+ *        vulkan_ctx_frame_begin_offscreen() -> vulkan_ctx_framebuffer_pass_begin() ... -> vulkan_ctx_frame_submit(),
+ *        the instance/device may be created outside (vulkan_ctx_device_queue_init())
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -77,6 +80,12 @@ struct VulkanTexture {
     VkFormat format;
     int32 width;
     int32 height;
+};
+
+// Offscreen render target (@see vulkan_ctx_render_target_create())
+struct VulkanRenderTarget {
+    VulkanTexture texture;
+    VkFramebuffer framebuffer;
 };
 
 struct VulkanFrame {
@@ -338,6 +347,72 @@ bool vulkan_ctx_device_swapchain_support(VkPhysicalDevice physical_device) NO_EX
 }
 
 /**
+ * Finishes a created device: memory properties, queue + command pool
+ *
+ * Also used if the device was created by someone else (e.g. the OpenXR runtime, gpuapi/openxr/OpenXRContext.h),
+ * ctx->physical_device, ctx->device + ctx->queue_family must be set.
+ *
+ * @param VulkanContext* ctx Context
+ *
+ * @return bool
+ */
+static inline
+bool vulkan_ctx_device_queue_init(VulkanContext* const ctx) NO_EXCEPT
+{
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(ctx->physical_device, &properties);
+    vkGetPhysicalDeviceMemoryProperties(ctx->physical_device, &ctx->memory_properties);
+
+    LOG_1(
+        "[INFO] Vulkan device: %s (api %d.%d.%d)",
+        properties.deviceName,
+        (int32) VK_VERSION_MAJOR(properties.apiVersion),
+        (int32) VK_VERSION_MINOR(properties.apiVersion),
+        (int32) VK_VERSION_PATCH(properties.apiVersion)
+    );
+
+    vkGetDeviceQueue(ctx->device, ctx->queue_family, 0, &ctx->queue);
+
+    VkCommandPoolCreateInfo pool_info = {};
+    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    pool_info.queueFamilyIndex = ctx->queue_family;
+
+    const VkResult result = vkCreateCommandPool(ctx->device, &pool_info, NULL, &ctx->command_pool);
+    if (result != VK_SUCCESS) {
+        LOG_1("[ERROR] Vulkan vkCreateCommandPool: %d", (int32) result);
+        ctx->command_pool = VK_NULL_HANDLE;
+
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * First graphics queue family of a physical device (no present support required)
+ *
+ * @param VkPhysicalDevice physical_device Physical device
+ *
+ * @return int32 Queue family, -1 if there is none
+ */
+static inline
+int32 vulkan_ctx_graphics_queue_family(VkPhysicalDevice physical_device) NO_EXCEPT
+{
+    VkQueueFamilyProperties families[VULKAN_CTX_MAX_QUEUE_FAMILIES];
+    uint32 family_count = ARRAY_COUNT(families);
+    vkGetPhysicalDeviceQueueFamilyProperties(physical_device, &family_count, families);
+
+    for (uint32 f = 0; f < family_count; ++f) {
+        if (families[f].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+            return (int32) f;
+        }
+    }
+
+    return -1;
+}
+
+/**
  * Picks the physical device + queue family (graphics + present of the surface) and creates the device,
  * the queue and the command pool
  *
@@ -401,18 +476,6 @@ bool vulkan_ctx_device_create(VulkanContext* const ctx) NO_EXCEPT
         return false;
     }
 
-    VkPhysicalDeviceProperties properties;
-    vkGetPhysicalDeviceProperties(ctx->physical_device, &properties);
-    vkGetPhysicalDeviceMemoryProperties(ctx->physical_device, &ctx->memory_properties);
-
-    LOG_1(
-        "[INFO] Vulkan device: %s (api %d.%d.%d)",
-        properties.deviceName,
-        (int32) VK_VERSION_MAJOR(properties.apiVersion),
-        (int32) VK_VERSION_MINOR(properties.apiVersion),
-        (int32) VK_VERSION_PATCH(properties.apiVersion)
-    );
-
     const f32 priority = 1.0f;
     VkDeviceQueueCreateInfo queue_info = {};
     queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -439,22 +502,7 @@ bool vulkan_ctx_device_create(VulkanContext* const ctx) NO_EXCEPT
         return false;
     }
 
-    vkGetDeviceQueue(ctx->device, ctx->queue_family, 0, &ctx->queue);
-
-    VkCommandPoolCreateInfo pool_info = {};
-    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pool_info.queueFamilyIndex = ctx->queue_family;
-
-    result = vkCreateCommandPool(ctx->device, &pool_info, NULL, &ctx->command_pool);
-    if (result != VK_SUCCESS) {
-        LOG_1("[ERROR] Vulkan vkCreateCommandPool: %d", (int32) result);
-        ctx->command_pool = VK_NULL_HANDLE;
-
-        return false;
-    }
-
-    return true;
+    return vulkan_ctx_device_queue_init(ctx);
 }
 
 /**
@@ -608,24 +656,31 @@ void vulkan_ctx_image_destroy(const VulkanContext* const __restrict ctx, VulkanI
 }
 
 /**
- * Creates the render pass (color + depth, both cleared, the color image is presented afterwards)
+ * Creates a render pass with the conventions of the context (color + depth, both cleared)
  *
- * @param VulkanContext* ctx Context
+ * All render passes of one color format are compatible -> the pipelines of ctx->render_pass also work with them.
  *
- * @return bool
+ * @param const VulkanContext*  ctx             Context (ctx->depth_format must be set)
+ * @param VkFormat              color_format    Color format
+ * @param VkImageLayout         final_layout    Layout of the color image afterwards
+ *                                              (swapchain: VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
+ *
+ * @return VkRenderPass VK_NULL_HANDLE on failure
  */
 static inline
-bool vulkan_ctx_render_pass_create(VulkanContext* const ctx) NO_EXCEPT
+VkRenderPass vulkan_ctx_color_render_pass_create(
+    const VulkanContext* const ctx, VkFormat color_format, VkImageLayout final_layout
+) NO_EXCEPT
 {
     VkAttachmentDescription attachments[2] = {};
-    attachments[0].format = ctx->surface_format.format;
+    attachments[0].format = color_format;
     attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
     attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    attachments[0].finalLayout = final_layout;
 
     attachments[1].format = ctx->depth_format;
     attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
@@ -663,15 +718,63 @@ bool vulkan_ctx_render_pass_create(VulkanContext* const ctx) NO_EXCEPT
     create_info.dependencyCount = 1;
     create_info.pDependencies = &dependency;
 
-    const VkResult result = vkCreateRenderPass(ctx->device, &create_info, NULL, &ctx->render_pass);
+    VkRenderPass render_pass;
+    const VkResult result = vkCreateRenderPass(ctx->device, &create_info, NULL, &render_pass);
     if (result != VK_SUCCESS) {
         LOG_1("[ERROR] Vulkan vkCreateRenderPass: %d", (int32) result);
-        ctx->render_pass = VK_NULL_HANDLE;
 
-        return false;
+        return VK_NULL_HANDLE;
     }
 
-    return true;
+    return render_pass;
+}
+
+/**
+ * Creates the render pass of the swapchain (the color image is presented afterwards)
+ *
+ * @param VulkanContext* ctx Context
+ *
+ * @return bool
+ */
+static inline
+bool vulkan_ctx_render_pass_create(VulkanContext* const ctx) NO_EXCEPT
+{
+    ctx->render_pass = vulkan_ctx_color_render_pass_create(
+        ctx, ctx->surface_format.format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+    );
+
+    return ctx->render_pass != VK_NULL_HANDLE;
+}
+
+/**
+ * Picks the depth format (once)
+ *
+ * @param VulkanContext* ctx Context
+ *
+ * @return bool false = no supported depth format
+ */
+static inline
+bool vulkan_ctx_depth_format_select(VulkanContext* const ctx) NO_EXCEPT
+{
+    if (ctx->depth_format) {
+        return true;
+    }
+
+    const VkFormat depth_formats[] = { VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM };
+    for (uint32 i = 0; i < (uint32) ARRAY_COUNT(depth_formats); ++i) {
+        VkFormatProperties properties;
+        vkGetPhysicalDeviceFormatProperties(ctx->physical_device, depth_formats[i], &properties);
+
+        if (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
+            ctx->depth_format = depth_formats[i];
+
+            return true;
+        }
+    }
+
+    LOG_1("[ERROR] Vulkan: no depth format");
+
+    return false;
 }
 
 /**
@@ -873,19 +976,7 @@ bool vulkan_ctx_swapchain_create(VulkanContext* const ctx, uint32 width, uint32 
 
     ctx->image_count = image_count;
 
-    // Depth format (once)
-    if (!ctx->depth_format) {
-        const VkFormat depth_formats[] = { VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM };
-        for (uint32 i = 0; i < (uint32) ARRAY_COUNT(depth_formats); ++i) {
-            VkFormatProperties properties;
-            vkGetPhysicalDeviceFormatProperties(ctx->physical_device, depth_formats[i], &properties);
-
-            if (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
-                ctx->depth_format = depth_formats[i];
-                break;
-            }
-        }
-    }
+    vulkan_ctx_depth_format_select(ctx);
 
     // Render pass (first call / other color format)
     if (!ctx->render_pass || ctx->surface_format.format != surface_format.format) {
@@ -1012,6 +1103,80 @@ VkCommandBuffer vulkan_ctx_frame_begin(VulkanContext* const ctx) NO_EXCEPT
 }
 
 /**
+ * Waits for the frame slot + starts the command buffer, without a swapchain image
+ *
+ * For frames that render into images of someone else (e.g. the OpenXR swapchains), submitted with
+ * vulkan_ctx_frame_submit().
+ *
+ * @param VulkanContext* ctx Context
+ *
+ * @return VkCommandBuffer
+ */
+static inline
+VkCommandBuffer vulkan_ctx_frame_begin_offscreen(VulkanContext* const ctx) NO_EXCEPT
+{
+    VulkanFrame* const frame = &ctx->frames[ctx->frame_index];
+
+    // The resources of this slot (command buffer, per frame buffers) are free afterwards
+    vkWaitForFences(ctx->device, 1, &frame->fence, VK_TRUE, UINT64_MAX);
+    vkResetFences(ctx->device, 1, &frame->fence);
+    vkResetCommandBuffer(frame->cmd, 0);
+
+    VkCommandBufferBeginInfo begin_info = {};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(frame->cmd, &begin_info);
+
+    return frame->cmd;
+}
+
+/**
+ * Starts a render pass of the context conventions (color + depth cleared) + sets the viewport/scissor
+ * to the whole framebuffer
+ *
+ * @param VkCommandBuffer   cmd             Command buffer
+ * @param VkRenderPass      render_pass     Render pass (vulkan_ctx_color_render_pass_create())
+ * @param VkFramebuffer     framebuffer     Framebuffer
+ * @param VkExtent2D        extent          Size of the framebuffer
+ * @param const f32*        clear           Clear color (rgba, linear)
+ *
+ * @return void
+ */
+static inline
+void vulkan_ctx_framebuffer_pass_begin(
+    VkCommandBuffer cmd, VkRenderPass render_pass, VkFramebuffer framebuffer,
+    VkExtent2D extent, const f32* const clear
+) NO_EXCEPT
+{
+    VkClearValue clear_values[2] = {};
+    clear_values[0].color.float32[0] = clear[0];
+    clear_values[0].color.float32[1] = clear[1];
+    clear_values[0].color.float32[2] = clear[2];
+    clear_values[0].color.float32[3] = clear[3];
+    clear_values[1].depthStencil.depth = 1.0f;
+
+    VkRenderPassBeginInfo begin_info = {};
+    begin_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    begin_info.renderPass = render_pass;
+    begin_info.framebuffer = framebuffer;
+    begin_info.renderArea.extent = extent;
+    begin_info.clearValueCount = ARRAY_COUNT(clear_values);
+    begin_info.pClearValues = clear_values;
+
+    vkCmdBeginRenderPass(cmd, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
+
+    VkViewport viewport = {};
+    viewport.width = (f32) extent.width;
+    viewport.height = (f32) extent.height;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+
+    VkRect2D scissor = {};
+    scissor.extent = extent;
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+}
+
+/**
  * Starts the render pass of the acquired image + sets the viewport/scissor to the whole image
  *
  * @param const VulkanContext*  ctx     Context
@@ -1023,32 +1188,7 @@ VkCommandBuffer vulkan_ctx_frame_begin(VulkanContext* const ctx) NO_EXCEPT
 static inline
 void vulkan_ctx_render_pass_begin(const VulkanContext* const __restrict ctx, VkCommandBuffer cmd, const f32* const __restrict clear) NO_EXCEPT
 {
-    VkClearValue clear_values[2] = {};
-    clear_values[0].color.float32[0] = clear[0];
-    clear_values[0].color.float32[1] = clear[1];
-    clear_values[0].color.float32[2] = clear[2];
-    clear_values[0].color.float32[3] = clear[3];
-    clear_values[1].depthStencil.depth = 1.0f;
-
-    VkRenderPassBeginInfo begin_info = {};
-    begin_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    begin_info.renderPass = ctx->render_pass;
-    begin_info.framebuffer = ctx->framebuffers[ctx->image_index];
-    begin_info.renderArea.extent = ctx->extent;
-    begin_info.clearValueCount = ARRAY_COUNT(clear_values);
-    begin_info.pClearValues = clear_values;
-
-    vkCmdBeginRenderPass(cmd, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
-
-    VkViewport viewport = {};
-    viewport.width = (f32) ctx->extent.width;
-    viewport.height = (f32) ctx->extent.height;
-    viewport.maxDepth = 1.0f;
-    vkCmdSetViewport(cmd, 0, 1, &viewport);
-
-    VkRect2D scissor = {};
-    scissor.extent = ctx->extent;
-    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vulkan_ctx_framebuffer_pass_begin(cmd, ctx->render_pass, ctx->framebuffers[ctx->image_index], ctx->extent, clear);
 }
 
 /**
@@ -1125,6 +1265,38 @@ bool vulkan_ctx_frame_end(VulkanContext* const ctx, VkCommandBuffer cmd) NO_EXCE
     // Suboptimal is still presented: android reports it for every frame if the display is rotated
     // (identity transform, the compositor rotates) -> no re-creation, size changes are detected by the caller
     return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+}
+
+/**
+ * Submits the frame of vulkan_ctx_frame_begin_offscreen() (the render passes must be ended), nothing is presented
+ *
+ * @param VulkanContext*    ctx     Context
+ * @param VkCommandBuffer   cmd     Command buffer of vulkan_ctx_frame_begin_offscreen()
+ *
+ * @return bool
+ */
+static inline
+bool vulkan_ctx_frame_submit(VulkanContext* const ctx, VkCommandBuffer cmd) NO_EXCEPT
+{
+    VulkanFrame* const frame = &ctx->frames[ctx->frame_index];
+
+    vkEndCommandBuffer(cmd);
+
+    VkSubmitInfo submit_info = {};
+    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount = 1;
+    submit_info.pCommandBuffers = &cmd;
+
+    const VkResult result = vkQueueSubmit(ctx->queue, 1, &submit_info, frame->fence);
+    ctx->frame_index = (ctx->frame_index + 1) % ctx->frame_count;
+
+    if (result != VK_SUCCESS) {
+        LOG_1("[ERROR] Vulkan vkQueueSubmit: %d", (int32) result);
+
+        return false;
+    }
+
+    return true;
 }
 
 /**
@@ -1572,6 +1744,397 @@ void vulkan_ctx_texture_destroy(const VulkanContext* const __restrict ctx, Vulka
 }
 
 /**
+ * Creates an image, clears it to 0 + transitions it to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL (one time command)
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param VulkanTexture*        texture Output
+ * @param int32                 width   Width
+ * @param int32                 height  Height
+ * @param VkFormat              format  Format
+ * @param VkImageUsageFlags     usage   Usage (VK_IMAGE_USAGE_TRANSFER_DST_BIT is added for the clear)
+ *
+ * @return bool
+ */
+static inline
+bool vulkan_ctx_cleared_texture_create(
+    const VulkanContext* const __restrict ctx,
+    VulkanTexture* const __restrict texture,
+    int32 width, int32 height, VkFormat format, VkImageUsageFlags usage
+) NO_EXCEPT
+{
+    *texture = {};
+
+    VulkanImage image = {};
+    if (!vulkan_ctx_image_create(
+            ctx, &image, (uint32) width, (uint32) height, format,
+            usage | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT
+        )
+    ) {
+        LOG_1("[ERROR] Vulkan texture %dx%d (format %d)", width, height, (int32) format);
+        vulkan_ctx_image_destroy(ctx, &image);
+
+        return false;
+    }
+
+    const VkCommandBuffer cmd = vulkan_ctx_command_once_begin(ctx);
+    if (!cmd) {
+        vulkan_ctx_image_destroy(ctx, &image);
+
+        return false;
+    }
+
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image.image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+
+    vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, NULL, 0, NULL, 1, &barrier
+    );
+
+    const VkClearColorValue zero = {};
+    vkCmdClearColorImage(cmd, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &barrier.subresourceRange);
+
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+    vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0, 0, NULL, 0, NULL, 1, &barrier
+    );
+
+    if (!vulkan_ctx_command_once_submit(ctx, cmd)) {
+        vulkan_ctx_image_destroy(ctx, &image);
+
+        return false;
+    }
+
+    texture->image = image.image;
+    texture->memory = image.memory;
+    texture->view = image.view;
+    texture->format = format;
+    texture->width = width;
+    texture->height = height;
+
+    return true;
+}
+
+/**
+ * Creates a sampled 2D texture whose content is updated by the frames (vulkan_ctx_texture_update())
+ *
+ * The texture is cleared to 0 and in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL afterwards (setup, waits for the queue).
+ * Any format with a size per pixel of 1, 2, 4, 8 or 16 bytes (e.g. R16_UNORM, R16G16_UNORM, R32G32B32A32_SFLOAT).
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param VulkanTexture*        texture Output
+ * @param int32                 width   Width
+ * @param int32                 height  Height
+ * @param VkFormat              format  Format
+ *
+ * @return bool
+ */
+FORCE_INLINE
+bool vulkan_ctx_data_texture_create(
+    const VulkanContext* const __restrict ctx,
+    VulkanTexture* const __restrict texture,
+    int32 width, int32 height, VkFormat format
+) NO_EXCEPT
+{
+    return vulkan_ctx_cleared_texture_create(ctx, texture, width, height, format, VK_IMAGE_USAGE_SAMPLED_BIT);
+}
+
+/**
+ * Creates the render pass of offscreen render targets (one color attachment, no depth)
+ *
+ * The content is overwritten (no load), afterwards the target is a texture (VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL).
+ * The dependencies order the pass after earlier reads of the target and before later reads of it (vertex + fragment).
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param VkFormat              format  Format of the targets
+ *
+ * @return VkRenderPass VK_NULL_HANDLE on failure
+ */
+static inline
+VkRenderPass vulkan_ctx_target_render_pass_create(const VulkanContext* const ctx, VkFormat format) NO_EXCEPT
+{
+    VkAttachmentDescription attachment = {};
+    attachment.format = format;
+    attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkAttachmentReference color_ref = {};
+    color_ref.attachment = 0;
+    color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkSubpassDescription subpass = {};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &color_ref;
+
+    VkSubpassDependency dependencies[2] = {};
+
+    // Earlier reads of the target (write after read) + the transfers of the frame (e.g. data texture uploads)
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+        | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    dependencies[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    // Later reads of the target
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+    VkRenderPassCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    info.attachmentCount = 1;
+    info.pAttachments = &attachment;
+    info.subpassCount = 1;
+    info.pSubpasses = &subpass;
+    info.dependencyCount = ARRAY_COUNT(dependencies);
+    info.pDependencies = dependencies;
+
+    VkRenderPass render_pass = VK_NULL_HANDLE;
+    if (vkCreateRenderPass(ctx->device, &info, NULL, &render_pass) != VK_SUCCESS) {
+        LOG_1("[ERROR] Vulkan target render pass (format %d)", (int32) format);
+
+        return VK_NULL_HANDLE;
+    }
+
+    return render_pass;
+}
+
+/**
+ * Creates an offscreen render target (cleared to 0, a texture between its passes)
+ *
+ * @param const VulkanContext*  ctx         Context
+ * @param VulkanRenderTarget*   target      Output
+ * @param int32                 width       Width
+ * @param int32                 height      Height
+ * @param VkFormat              format      Format (same as the render pass)
+ * @param VkRenderPass          render_pass Render pass of vulkan_ctx_target_render_pass_create()
+ *
+ * @return bool
+ */
+static inline
+bool vulkan_ctx_render_target_create(
+    const VulkanContext* const __restrict ctx,
+    VulkanRenderTarget* const __restrict target,
+    int32 width, int32 height, VkFormat format, VkRenderPass render_pass
+) NO_EXCEPT
+{
+    target->framebuffer = VK_NULL_HANDLE;
+
+    if (!vulkan_ctx_cleared_texture_create(
+            ctx, &target->texture, width, height, format,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+        )
+    ) {
+        return false;
+    }
+
+    VkFramebufferCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    info.renderPass = render_pass;
+    info.attachmentCount = 1;
+    info.pAttachments = &target->texture.view;
+    info.width = (uint32) width;
+    info.height = (uint32) height;
+    info.layers = 1;
+
+    if (vkCreateFramebuffer(ctx->device, &info, NULL, &target->framebuffer) != VK_SUCCESS) {
+        LOG_1("[ERROR] Vulkan render target framebuffer %dx%d", width, height);
+        target->framebuffer = VK_NULL_HANDLE;
+
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Destroys an offscreen render target (the gpu must not use it anymore)
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param VulkanRenderTarget*   target  Render target
+ *
+ * @return void
+ */
+static inline
+void vulkan_ctx_render_target_destroy(const VulkanContext* const __restrict ctx, VulkanRenderTarget* const __restrict target) NO_EXCEPT
+{
+    if (target->framebuffer) {
+        vkDestroyFramebuffer(ctx->device, target->framebuffer, NULL);
+    }
+
+    vulkan_ctx_texture_destroy(ctx, &target->texture);
+    target->framebuffer = VK_NULL_HANDLE;
+}
+
+/**
+ * Begins a pass into an offscreen render target (outside of the render pass of the context),
+ * the whole target is the viewport. End it with vkCmdEndRenderPass().
+ *
+ * @param VkCommandBuffer           cmd         Command buffer
+ * @param VkRenderPass              render_pass Render pass of vulkan_ctx_target_render_pass_create()
+ * @param const VulkanRenderTarget* target      Render target
+ *
+ * @return void
+ */
+static inline
+void vulkan_ctx_target_pass_begin(VkCommandBuffer cmd, VkRenderPass render_pass, const VulkanRenderTarget* const target) NO_EXCEPT
+{
+    VkRenderPassBeginInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    info.renderPass = render_pass;
+    info.framebuffer = target->framebuffer;
+    info.renderArea.extent = { (uint32) target->texture.width, (uint32) target->texture.height };
+
+    vkCmdBeginRenderPass(cmd, &info, VK_SUBPASS_CONTENTS_INLINE);
+
+    VkViewport viewport = {};
+    viewport.width = (f32) target->texture.width;
+    viewport.height = (f32) target->texture.height;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+
+    VkRect2D scissor = {};
+    scissor.extent = info.renderArea.extent;
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+}
+
+/**
+ * Records an update of a region of a texture of vulkan_ctx_data_texture_create() into the command buffer of a frame
+ *
+ * The pixels are copied into a staging buffer of the frame (host visible, VK_BUFFER_USAGE_TRANSFER_SRC_BIT) at
+ * staging_offset (tightly packed), the copy into the image happens on the gpu. Must be recorded outside of a
+ * render pass. The barriers wait for the shader reads of the previous frames (same queue) -> no stall on the cpu.
+ * The staging memory must stay unchanged until the frame finished (one staging buffer per frame in flight).
+ *
+ * @param const VulkanContext*  ctx             Context
+ * @param VkCommandBuffer       cmd             Command buffer of the frame
+ * @param const VulkanTexture*  texture         Texture
+ * @param const VulkanBuffer*   staging         Staging buffer of the frame
+ * @param VkDeviceSize          staging_offset  Offset in the staging buffer (multiple of the pixel size and of 4)
+ * @param const void*           pixels          First pixel of the region in the source
+ * @param int32                 src_row_pixels  Pixels per row of the source
+ * @param int32                 x               Region in the texture
+ * @param int32                 y               Region in the texture
+ * @param int32                 width           Width of the region
+ * @param int32                 height          Height of the region
+ * @param int32                 pixel_size      Bytes per pixel
+ *
+ * @return VkDeviceSize Bytes used in the staging buffer (0 = nothing recorded)
+ */
+static inline
+VkDeviceSize vulkan_ctx_texture_update_region(
+    const VulkanContext* const __restrict ctx, VkCommandBuffer cmd,
+    const VulkanTexture* const __restrict texture,
+    const VulkanBuffer* const __restrict staging, VkDeviceSize staging_offset,
+    const void* const __restrict pixels, int32 src_row_pixels,
+    int32 x, int32 y, int32 width, int32 height, int32 pixel_size
+) NO_EXCEPT
+{
+    const VkDeviceSize row_size = (VkDeviceSize) width * pixel_size;
+    const VkDeviceSize size = row_size * height;
+    if (!texture->image || !width || !height || staging_offset + size > staging->size) {
+        return 0;
+    }
+
+    if (src_row_pixels == width) {
+        vulkan_ctx_buffer_write(ctx, cmd, staging, staging_offset, pixels, size);
+    } else {
+        const byte* src = (const byte *) pixels;
+        for (int32 row = 0; row < height; ++row) {
+            vulkan_ctx_buffer_write(ctx, cmd, staging, staging_offset + row_size * row, src, row_size);
+            src += (size_t) src_row_pixels * pixel_size;
+        }
+    }
+
+    vulkan_ctx_buffer_write_barrier(ctx, cmd);
+
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = texture->image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+    barrier.srcAccessMask = 0;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+
+    // Write after read: the previous frames sampled the texture
+    vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, NULL, 0, NULL, 1, &barrier
+    );
+
+    VkBufferImageCopy region = {};
+    region.bufferOffset = staging_offset;
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageOffset = { x, y, 0 };
+    region.imageExtent = { (uint32) width, (uint32) height, 1 };
+
+    vkCmdCopyBufferToImage(cmd, staging->buffer, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+    vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0, 0, NULL, 0, NULL, 1, &barrier
+    );
+
+    return size;
+}
+
+/**
+ * Records an update of a texture of vulkan_ctx_data_texture_create(), region (0, 0) - (width, height)
+ *
+ * @see vulkan_ctx_texture_update_region()
+ *
+ * @param const void* pixels Tightly packed pixels of the region
+ *
+ * @return VkDeviceSize Bytes used in the staging buffer (0 = nothing recorded)
+ */
+FORCE_INLINE
+VkDeviceSize vulkan_ctx_texture_update(
+    const VulkanContext* const __restrict ctx, VkCommandBuffer cmd,
+    const VulkanTexture* const __restrict texture,
+    const VulkanBuffer* const __restrict staging, VkDeviceSize staging_offset,
+    const void* const __restrict pixels, int32 width, int32 height, int32 pixel_size
+) NO_EXCEPT
+{
+    return vulkan_ctx_texture_update_region(ctx, cmd, texture, staging, staging_offset, pixels, width, 0, 0, width, height, pixel_size);
+}
+
+/**
  * Creates a shader module from SPIR-V
  *
  * @param const VulkanContext*  ctx     Context
@@ -1627,10 +2190,14 @@ struct VulkanPipelineDesc {
 
     // Alpha blending (src alpha, 1 - src alpha)
     bool blend;
+
+    // Render pass of the pipeline (VK_NULL_HANDLE = the render pass of the context)
+    VkRenderPass render_pass;
 };
 
 /**
- * Creates a graphics pipeline for the render pass of the context (viewport + scissor are dynamic)
+ * Creates a graphics pipeline for the render pass of the context or VulkanPipelineDesc::render_pass
+ * (viewport + scissor are dynamic)
  *
  * @param const VulkanContext*      ctx     Context
  * @param const VulkanPipelineDesc* desc    Pipeline state
@@ -1721,7 +2288,7 @@ VkPipeline vulkan_ctx_pipeline_create(const VulkanContext* const __restrict ctx,
     create_info.pColorBlendState = &color_blending;
     create_info.pDynamicState = &dynamic_state;
     create_info.layout = desc->layout;
-    create_info.renderPass = ctx->render_pass;
+    create_info.renderPass = desc->render_pass ? desc->render_pass : ctx->render_pass;
     create_info.subpass = 0;
 
     VkPipeline pipeline;

@@ -238,11 +238,9 @@ bool auth_token_verify(
 CONSTEXPR inline
 bool auth_token_is_valid(const AuthToken* const __restrict token, uint64 now) NO_EXCEPT
 {
-    if (!token || token->version != AUTH_TOKEN_VERSION || token->session_id == 0) {
-        return false;
-    }
-
-    if (token->issued_at > now + AUTH_TOKEN_CLOCK_SKEW_SECONDS) {
+    if (!token || token->version != AUTH_TOKEN_VERSION || token->session_id == 0
+        || token->issued_at > now + AUTH_TOKEN_CLOCK_SKEW_SECONDS
+    ) {
         return false;
     }
 

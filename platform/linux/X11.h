@@ -27,7 +27,6 @@ typedef unsigned long X11Time;
 typedef int X11Bool;
 typedef int X11Status;
 
-
 #define X11_NONE 0L
 #define X11_CURRENT_TIME 0L
 #define X11_SUCCESS 0

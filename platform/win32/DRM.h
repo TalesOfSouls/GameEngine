@@ -55,15 +55,11 @@ bool drm_debug_object_present() NO_EXCEPT
 
     // 0 == debugger attached
     DWORD flags = 0;
-    if (NtQueryInformationProcess(
-            self, (PROCESSINFOCLASS) ProcessDebugFlags,
-            &flags, sizeof(flags), NULL
-        ) == 0 && flags == 0
-    ) {
-        return true;
-    }
 
-    return false;
+    return NtQueryInformationProcess(
+        self, (PROCESSINFOCLASS) ProcessDebugFlags,
+        &flags, sizeof(flags), NULL
+    ) == 0 && flags == 0;
 }
 
 bool drm_is_being_debugged() NO_EXCEPT

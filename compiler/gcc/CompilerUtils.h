@@ -34,8 +34,20 @@
 // (aligned word reads never cross into the next page, the bytes behind the terminator are ignored)
 #define NO_SANITIZE_ADDRESS __attribute__((no_sanitize_address))
 
+// Output of the debugger/developer (OutputDebugStringA() on msvc)
 #include <unistd.h>
-#define compiler_debug_print(message) ({ const char* message_temp = message; while (*message_temp) { write(STDOUT_FILENO, (message_temp++), 1); } })
+#if __ANDROID__
+    // The stdout of an app goes nowhere -> logcat (one entry per call)
+    #include <android/log.h>
+
+    #ifndef COMPILER_DEBUG_PRINT_TAG
+        #define COMPILER_DEBUG_PRINT_TAG "cOMS"
+    #endif
+
+    #define compiler_debug_print(message) __android_log_write(ANDROID_LOG_INFO, COMPILER_DEBUG_PRINT_TAG, (message))
+#else
+    #define compiler_debug_print(message) ({ const char* message_temp = message; while (*message_temp) { write(STDOUT_FILENO, (message_temp++), 1); } })
+#endif
 
 #define compiler_popcount_32(data) __builtin_popcount((data))
 #define compiler_popcount_64(data) __builtin_popcountl((data))

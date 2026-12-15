@@ -714,12 +714,10 @@ static inline void hardware_id_gpu_collect(HardwareId* const id) NO_EXCEPT
         );
 
         char pci_class[32];
-        if (!hardware_id_read_file(path, pci_class, sizeof(pci_class))) {
-            continue;
-        }
-
-        // 0x03xxxx = display controller (VGA, XGA, 3D, other)
-        if (str_compare(pci_class, "0x03", 4) != 0) {
+        if (!hardware_id_read_file(path, pci_class, sizeof(pci_class))
+            // 0x03xxxx = display controller (VGA, XGA, 3D, other)
+            || str_compare(pci_class, "0x03", 4) != 0
+        ) {
             continue;
         }
 

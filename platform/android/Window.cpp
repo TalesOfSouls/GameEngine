@@ -620,7 +620,7 @@ void window_create(Window* const __restrict window, void* const __restrict proc)
     platform_window->proc = (WindowEventProc) proc;
     platform_window->close_requested.store(0);
 
-    android_app* const app = (android_app *) _android.app;
+    android_app* const app = _android.app;
     platform_window->app = app;
     platform_window->activity = app->activity;
     platform_window->density = _android.density;
@@ -680,7 +680,7 @@ void window_close(Window* const window) NO_EXCEPT
         platform_window->native_window = NULL;
     }
 
-    android_app* const app = (android_app *) platform_window->app;
+    android_app* const app = platform_window->app;
     if (!app->destroyRequested) {
         ANativeActivity_finish(app->activity);
     }
@@ -710,7 +710,7 @@ void window_events_process(Window* const window) NO_EXCEPT
         window_event_send(window, WINDOW_EVENT_CLOSE);
     }
 
-    android_app* const app = (android_app *) platform_window->app;
+    android_app* const app = platform_window->app;
 
     int32 events;
     android_poll_source* source;

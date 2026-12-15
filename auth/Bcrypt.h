@@ -195,32 +195,19 @@ int32 bcrypt_base64_decode(
 inline
 bool bcrypt_parse_hash(const char* const __restrict hash, BcryptHash* const __restrict parsed) NO_EXCEPT
 {
-    if (!hash || !parsed || str_length(hash) != COMS_BCRYPT_HASH_LENGTH) {
-        return false;
-    }
-
-    if (hash[0] != '$' || hash[1] != '2' || hash[3] != '$' || hash[6] != '$') {
-        return false;
-    }
-
-    if (hash[2] != 'a' && hash[2] != 'b' && hash[2] != 'y') {
-        return false;
-    }
-
-    if (hash[4] < '0' || hash[4] > '9' || hash[5] < '0' || hash[5] > '9') {
+    if (!hash || !parsed || str_length(hash) != COMS_BCRYPT_HASH_LENGTH
+        || hash[0] != '$' || hash[1] != '2' || hash[3] != '$' || hash[6] != '$'
+        || (hash[2] != 'a' && hash[2] != 'b' && hash[2] != 'y')
+        || hash[4] < '0' || hash[4] > '9' || hash[5] < '0' || hash[5] > '9'
+    ) {
         return false;
     }
 
     const int32 cost = (hash[4] - '0') * 10 + (hash[5] - '0');
-    if (cost < COMS_BCRYPT_MIN_COST || cost > COMS_BCRYPT_MAX_COST) {
-        return false;
-    }
-
-    if (bcrypt_base64_decode(parsed->salt, COMS_BCRYPT_SALT_CHARS, hash + 7) != COMS_BCRYPT_SALT_LENGTH) {
-        return false;
-    }
-
-    if (bcrypt_base64_decode(parsed->hash, COMS_BCRYPT_HASH_CHARS, hash + 7 + COMS_BCRYPT_SALT_CHARS) != COMS_BCRYPT_HASH_BYTES) {
+    if (cost < COMS_BCRYPT_MIN_COST || cost > COMS_BCRYPT_MAX_COST
+        || bcrypt_base64_decode(parsed->salt, COMS_BCRYPT_SALT_CHARS, hash + 7) != COMS_BCRYPT_SALT_LENGTH
+        || bcrypt_base64_decode(parsed->hash, COMS_BCRYPT_HASH_CHARS, hash + 7 + COMS_BCRYPT_SALT_CHARS) != COMS_BCRYPT_HASH_BYTES
+    ) {
         return false;
     }
 
@@ -274,11 +261,9 @@ bool bcrypt_hash_raw(
     byte* const __restrict out
 ) NO_EXCEPT
 {
-    if (!password || password_length < 0 || !salt || !out) {
-        return false;
-    }
-
-    if (cost < COMS_BCRYPT_MIN_COST || cost > COMS_BCRYPT_MAX_COST) {
+    if (!password || password_length < 0 || !salt || !out
+        || cost < COMS_BCRYPT_MIN_COST || cost > COMS_BCRYPT_MAX_COST
+    ) {
         return false;
     }
 
@@ -414,12 +399,10 @@ bool bcrypt_verify(
 {
     BcryptHash parsed;
 
-    if (!bcrypt_parse_hash(hash, &parsed)) {
-        return false;
-    }
-
-    // A malicious hash must not be able to block a worker thread for minutes
-    if (parsed.cost > COMS_BCRYPT_MAX_VERIFY_COST) {
+    if (!bcrypt_parse_hash(hash, &parsed)
+        // A malicious hash must not be able to block a worker thread for minutes
+        || parsed.cost > COMS_BCRYPT_MAX_VERIFY_COST
+    ) {
         return false;
     }
 

@@ -62,6 +62,26 @@ int32 eprintf_fast(const char* __restrict format, ...) NO_EXCEPT
     return length;
 }
 
+/**
+ * Formatted output to the debug output (compiler_debug_print(): debugger on msvc, logcat on android, else stdout)
+ *
+ * For messages without log memory (e.g. before the setup or after the cleanup), otherwise use LOG_*
+ */
+inline
+int32 debug_printf_fast(const char* __restrict format, ...) NO_EXCEPT
+{
+    char buffer[CONSOLE_LINE_LENGTH];
+
+    va_list args;
+    va_start(args, format);
+    const int32 length = vsprintf_fast(buffer, (int32) sizeof(buffer), format, args);
+    va_end(args);
+
+    compiler_debug_print(buffer);
+
+    return length;
+}
+
 FORCE_INLINE
 void print_fast(const char* __restrict text, int32 length) NO_EXCEPT
 {

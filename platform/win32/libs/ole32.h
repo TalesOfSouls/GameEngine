@@ -43,11 +43,7 @@
             NULL
         );
 
-        if (FAILED(hr)) {
-            return false;
-        }
-
-        return true;
+        return SUCCEEDED(hr);
     }
 
     inline

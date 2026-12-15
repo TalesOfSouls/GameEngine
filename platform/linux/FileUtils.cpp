@@ -97,7 +97,7 @@ int32 self_file_path(char* path) NO_EXCEPT
         #if __ANDROID__
             // The process is the java vm (app_process) -> virtual executable in the internal storage of the app
             // All "./" paths are relative to the internal storage (the assets are extracted to it)
-            if (!_android.files_dir_length) {
+            if (!_android.files_dir_length || !_android.self_name.length) {
                 path[0] = '\0';
 
                 return 0;
@@ -106,7 +106,7 @@ int32 self_file_path(char* path) NO_EXCEPT
             spath_length = str_concat_new(
                 spath,
                 _android.files_dir, _android.files_dir_length,
-                "editor_android", (int32) (sizeof("editor_android") - 1)
+                _android.self_name.str, _android.self_name.length
             );
         #else
         // readlink doesn't null terminate

@@ -18,21 +18,8 @@ static IID WBEMUUID_IID_IWbemLocator;
     inline
     bool wmi_guid_init() NO_EXCEPT
     {
-        if (FAILED(OLE32_CLSIDFromString(
-            L"{4590F811-1D3A-11D0-891F-00AA004B2E24}",
-            &WBEMUUID_CLSID_WbemLocator))
-        ) {
-            return false;
-        }
-
-        if (FAILED(OLE32_IIDFromString(
-            L"{DC12A687-737F-11CF-884D-00AA004B2E24}",
-            &WBEMUUID_IID_IWbemLocator))
-        ) {
-            return false;
-        }
-
-        return true;
+        return SUCCEEDED(OLE32_CLSIDFromString(L"{4590F811-1D3A-11D0-891F-00AA004B2E24}", &WBEMUUID_CLSID_WbemLocator))
+            && SUCCEEDED(OLE32_IIDFromString(L"{DC12A687-737F-11CF-884D-00AA004B2E24}", &WBEMUUID_IID_IWbemLocator));
     }
 #else
     static LibraryHandle _wbemuuid_lib;
@@ -60,16 +47,8 @@ static IID WBEMUUID_IID_IWbemLocator;
         }
         */
 
-        if (FAILED(OLE32_CLSIDFromString(
-            L"{4590F811-1D3A-11D0-891F-00AA004B2E24}",
-            &WBEMUUID_CLSID_WbemLocator))
-        ) {
-            return false;
-        }
-
-        if (FAILED(OLE32_IIDFromString(
-            L"{DC12A687-737F-11CF-884D-00AA004B2E24}",
-            &WBEMUUID_IID_IWbemLocator))
+        if (FAILED(OLE32_CLSIDFromString(L"{4590F811-1D3A-11D0-891F-00AA004B2E24}", &WBEMUUID_CLSID_WbemLocator))
+            || FAILED(OLE32_IIDFromString(L"{DC12A687-737F-11CF-884D-00AA004B2E24}", &WBEMUUID_IID_IWbemLocator))
         ) {
             return false;
         }

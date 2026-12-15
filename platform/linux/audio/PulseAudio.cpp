@@ -253,11 +253,9 @@ bool pulse_audio_settings_load(const AudioSetting* const __restrict setting, Pul
     int32 state = 0;
     for (int32 i = 0; i < PULSE_SETUP_ITERATIONS; ++i) {
         state = pPaContextGetState(api_setting->context);
-        if (state == PULSE_CONTEXT_READY || state == PULSE_CONTEXT_FAILED || state == PULSE_CONTEXT_TERMINATED) {
-            break;
-        }
-
-        if (pPaMainloopIterate(api_setting->mainloop, 1, NULL) < 0) {
+        if (state == PULSE_CONTEXT_READY || state == PULSE_CONTEXT_FAILED || state == PULSE_CONTEXT_TERMINATED
+            || pPaMainloopIterate(api_setting->mainloop, 1, NULL) < 0
+        ) {
             break;
         }
     }
@@ -312,11 +310,9 @@ bool pulse_audio_settings_load(const AudioSetting* const __restrict setting, Pul
 
     for (int32 i = 0; i < PULSE_SETUP_ITERATIONS; ++i) {
         state = pPaStreamGetState(api_setting->stream);
-        if (state == PULSE_STREAM_READY || state == PULSE_STREAM_FAILED || state == PULSE_STREAM_TERMINATED) {
-            break;
-        }
-
-        if (pPaMainloopIterate(api_setting->mainloop, 1, NULL) < 0) {
+        if (state == PULSE_STREAM_READY || state == PULSE_STREAM_FAILED || state == PULSE_STREAM_TERMINATED
+            || pPaMainloopIterate(api_setting->mainloop, 1, NULL) < 0
+        ) {
             break;
         }
     }

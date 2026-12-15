@@ -1252,11 +1252,7 @@ bool model_line_texture(ModelParser* p, ModelMaterial* mat, bool tiling) NO_EXCE
     }
 
     // tex <slot> <asset_id> [<atlas_region>|-] [<uv_set>] [<scale>]
-    if (!model_read_id(p, &tex->asset)) {
-        return false;
-    }
-
-    if (model_has_token(p) && !model_read_id(p, &tex->region)) {
+    if (!model_read_id(p, &tex->asset) || (model_has_token(p) && !model_read_id(p, &tex->region))) {
         return false;
     }
 
@@ -1406,15 +1402,10 @@ bool model_line_skeleton(ModelParser* p, uint64 key) NO_EXCEPT
         bone->rotation = { 0.0f, 0.0f, 0.0f, 1.0f };
         bone->scale = { 1.0f, 1.0f, 1.0f };
 
-        if (!model_read_f32_array(p, bone->position.vec, 3)) {
-            return false;
-        }
-
-        if (model_has_token(p) && !model_read_quaternion(p, &bone->rotation)) {
-            return false;
-        }
-
-        if (model_has_token(p) && !model_read_f32_array(p, bone->scale.vec, 3)) {
+        if (!model_read_f32_array(p, bone->position.vec, 3)
+            || (model_has_token(p) && !model_read_quaternion(p, &bone->rotation))
+            || (model_has_token(p) && !model_read_f32_array(p, bone->scale.vec, 3))
+        ) {
             return false;
         }
 

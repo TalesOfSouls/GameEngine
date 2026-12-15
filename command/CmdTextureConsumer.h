@@ -37,6 +37,8 @@ Asset* cmd_texture_load(
     Texture* const texture = (Texture *) asset->self;
     if ((gpu_api_type == GPU_API_TYPE_OPENGL
         || gpu_api_type == GPU_API_TYPE_VULKAN
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || gpu_api_type == GPU_API_TYPE_SOFTWARE
     )
         && !(texture->image.image_settings & IMAGE_SETTING_BOTTOM_TO_TOP)
@@ -76,6 +78,8 @@ Asset* cmd_texture_load_sync(
     Texture* const texture = (Texture *) asset->self;
     if ((gpu_api_type == GPU_API_TYPE_OPENGL
         || gpu_api_type == GPU_API_TYPE_VULKAN
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || gpu_api_type == GPU_API_TYPE_SOFTWARE
     )
         && !(texture->image.image_settings & IMAGE_SETTING_BOTTOM_TO_TOP)
@@ -116,6 +120,8 @@ Asset* cmd_texture_atlas_load(
 
     if (cb->gpu_api_type == GPU_API_TYPE_OPENGL
         || cb->gpu_api_type == GPU_API_TYPE_VULKAN
+        || cb->gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || cb->gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || cb->gpu_api_type == GPU_API_TYPE_SOFTWARE
     ) {
         atlas_invert_coordinates(atlas);
@@ -170,6 +176,8 @@ Asset* cmd_texture_atlas_load(
 
     if (gpu_api_type == GPU_API_TYPE_OPENGL
         || gpu_api_type == GPU_API_TYPE_VULKAN
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || gpu_api_type == GPU_API_TYPE_SOFTWARE
     ) {
         atlas_invert_coordinates(atlas);

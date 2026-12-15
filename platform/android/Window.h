@@ -22,6 +22,7 @@
 
 struct ANativeWindow;
 struct ANativeActivity;
+struct android_app;
 
 // Same events as the linux platform layer (WindowEventProc)
 enum WindowEventType : byte {
@@ -114,8 +115,8 @@ struct AndroidInputEvent {
 struct WindowPlatform {
     WindowEventProc proc;
 
-    // android_app* of android_native_app_glue (void* -> no dependency on the glue header)
-    void* app;
+    // Activity of android_native_app_glue
+    android_app* app;
 
     ANativeActivity* activity;
     ANativeWindow* native_window;

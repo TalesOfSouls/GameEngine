@@ -87,12 +87,10 @@ int32 console_read(char* const buffer, int32 capacity) NO_EXCEPT
         const DWORD count = (DWORD) oms_min((int32) ARRAY_COUNT(text), capacity / 3);
 
         DWORD read = 0;
-        if (!ReadConsoleW(handle, text, count, &read, NULL) || !read) {
-            return 0;
-        }
-
-        // Ctrl+Z at the start of a line = end of the input
-        if (text[0] == 0x1A) {
+        if (!ReadConsoleW(handle, text, count, &read, NULL) || !read
+            // Ctrl+Z at the start of a line = end of the input
+            || text[0] == 0x1A
+        ) {
             return 0;
         }
 

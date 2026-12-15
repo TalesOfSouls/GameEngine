@@ -1437,6 +1437,8 @@ AssetArchiveReloadResult asset_archive_asset_reload(
     // Same gpu apis as cmd_texture_load_sync(), cmd_font_load_sync(), cmd_texture_atlas_load()
     const bool invert_coordinates = gpu_api_type == GPU_API_TYPE_OPENGL
         || gpu_api_type == GPU_API_TYPE_VULKAN
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_11
+        || gpu_api_type == GPU_API_TYPE_DIRECTX_12
         || gpu_api_type == GPU_API_TYPE_SOFTWARE;
 
     switch (element->type) {
