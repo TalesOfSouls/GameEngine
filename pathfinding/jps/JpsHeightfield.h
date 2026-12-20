@@ -77,7 +77,7 @@ struct JpsMoveProfile {
 };
 
 FORCE_INLINE
-bool jps_span_walkable(const JpsSpan* const span, const JpsMoveProfile* const profile) NO_EXCEPT
+bool jps_span_is_walkable(const JpsSpan* const span, const JpsMoveProfile* const profile) NO_EXCEPT
 {
     return span->floor != JPS_SPAN_EMPTY
         && !(span->flags & profile->blocked_flags)
@@ -123,7 +123,7 @@ bool jps_heightfield_build(
     for (int32 layer = 0; layer < grid->layer_count; ++layer) {
         for (int32 y = 0; y < height; ++y) {
             for (int32 x = 0; x < width; ++x) {
-                jps_grid_walkable_set(grid, x, y, layer, jps_span_walkable(&spans[jps_grid_cell(grid, x, y, layer)], profile));
+                jps_grid_walkable_set(grid, x, y, layer, jps_span_is_walkable(&spans[jps_grid_cell(grid, x, y, layer)], profile));
             }
         }
     }
@@ -132,7 +132,7 @@ bool jps_heightfield_build(
     for (int32 layer = 0; layer < grid->layer_count; ++layer) {
         for (int32 y = 0; y < height; ++y) {
             for (int32 x = 0; x < width; ++x) {
-                if (!jps_grid_walkable(grid, x, y, layer)) {
+                if (!jps_grid_is_walkable(grid, x, y, layer)) {
                     continue;
                 }
 
@@ -143,7 +143,7 @@ bool jps_heightfield_build(
                     const int32 nx = x + JPS_DIRECTION_X[d];
                     const int32 ny = y + JPS_DIRECTION_Y[d];
 
-                    if (jps_grid_walkable(grid, nx, ny, layer)
+                    if (jps_grid_is_walkable(grid, nx, ny, layer)
                         && jps_span_walk(&spans[cell], &spans[jps_grid_cell(grid, nx, ny, layer)], profile)
                     ) {
                         links |= (uint8) (1 << d);
@@ -159,7 +159,7 @@ bool jps_heightfield_build(
     for (int32 layer = 0; layer < grid->layer_count; ++layer) {
         for (int32 y = 0; y < height; ++y) {
             for (int32 x = 0; x < width; ++x) {
-                if (!jps_grid_walkable(grid, x, y, layer)) {
+                if (!jps_grid_is_walkable(grid, x, y, layer)) {
                     continue;
                 }
 
@@ -195,7 +195,7 @@ bool jps_heightfield_build(
     for (int32 layer = 0; layer < grid->layer_count; ++layer) {
         for (int32 y = 0; y < height; ++y) {
             for (int32 x = 0; x < width; ++x) {
-                if (!jps_grid_walkable(grid, x, y, layer)) {
+                if (!jps_grid_is_walkable(grid, x, y, layer)) {
                     continue;
                 }
 
@@ -211,7 +211,7 @@ bool jps_heightfield_build(
                     }
 
                     for (int32 target_layer = 0; target_layer < grid->layer_count; ++target_layer) {
-                        if (!jps_grid_walkable(grid, nx, ny, target_layer)
+                        if (!jps_grid_is_walkable(grid, nx, ny, target_layer)
                             || (target_layer == layer && ((grid->links[cell] >> d) & 1))
                         ) {
                             continue;

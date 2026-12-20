@@ -89,7 +89,7 @@ UIPanel* ui_panel_create(
     uint32 background_color = 0
 ) NO_EXCEPT
 {
-    UIPanel* const element = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_VIEW_PANEL, UIPanel, parent);
+    UIPanel* const element = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_VIEW_PANEL, UIPanel, parent);
     element->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     element->background_color = background_color;
 

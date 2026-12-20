@@ -291,11 +291,9 @@ T vec3_rot_x(T vec, decltype(T::x) angle) NO_EXCEPT
     decltype(T::x) c;
     decltype(T::x) s;
     IF_CONSTEXPR (sizeof(vec.x) == sizeof(f64)) {
-        c = cos(angle);
-        s = sin(angle);
+        SINCOS(angle, s, c);
     } else {
-        c = cosf(angle);
-        s = sinf(angle);
+        SINCOSF(angle, s, c);
     }
 
     return {vec.x, c * vec.y - s * vec.z, s * vec.y + c * vec.z};
@@ -308,11 +306,9 @@ T vec3_rot_y(T vec, decltype(T::x) angle) NO_EXCEPT
     decltype(T::x) c;
     decltype(T::x) s;
     IF_CONSTEXPR (sizeof(vec.x) == sizeof(f64)) {
-        c = cos(angle);
-        s = sin(angle);
+        SINCOS(angle, s, c);
     } else {
-        c = cosf(angle);
-        s = sinf(angle);
+        SINCOSF(angle, s, c);
     }
 
     return {c * vec.x + s * vec.z, vec.y, c * vec.z - s * vec.x};
@@ -325,11 +321,9 @@ T vec3_rot_z(T vec, decltype(T::x) angle) NO_EXCEPT
     decltype(T::x) c;
     decltype(T::x) s;
     IF_CONSTEXPR (sizeof(vec.x) == sizeof(f64)) {
-        c = cos(angle);
-        s = sin(angle);
+        SINCOS(angle, s, c);
     } else {
-        c = cosf(angle);
-        s = sinf(angle);
+        SINCOSF(angle, s, c);
     }
 
     return {c * vec.x - s * vec.y, s * vec.x + c * vec.y, vec.z};

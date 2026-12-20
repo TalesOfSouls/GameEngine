@@ -353,15 +353,14 @@ void input_android_mouse_buttons(Input* const input, int32 buttons, uint64 time)
 /**
  * Converts the input events of the window into the input states
  *
- * The touch controls (on screen sticks + buttons) take the pointers that start on them first,
- * the other pointers emulate the mouse (input_android_touch)
+ * The touch controls of the input (Input::touch_controls, on screen sticks + buttons) take the pointers that
+ * start on them first, the other pointers emulate the mouse (input_android_touch)
+ * The caller creates the controller state of the touch controls (touch_controls_controller())
  *
  * @param WindowPlatform*   platform_window Window (the events are consumed)
  * @param Input*            states          Input states
  * @param int32             state_count     Amount of input states
  * @param v2_int16          window_dim      Client size of the window
- * @param TouchControl*     touch_controls  On screen controls (NULL = none), the caller creates the controller state
- * @param int32             touch_count     Amount of touch controls
  *
  * @return int16 Amount of handled events
  */
@@ -369,8 +368,7 @@ static inline
 int16 input_android_handle(
     WindowPlatform* const __restrict platform_window,
     Input* const __restrict states, int32 state_count,
-    v2_int16 window_dim,
-    TouchControl* const __restrict touch_controls = NULL, int32 touch_count = 0
+    v2_int16 window_dim
 ) NO_EXCEPT
 {
     const int32 event_count = platform_window->input_event_count;
@@ -380,6 +378,9 @@ int16 input_android_handle(
     if (!input) {
         return 0;
     }
+
+    TouchControl* const touch_controls = input->touch_controls;
+    const int32 touch_count = input->touch_control_count;
 
     for (int32 i = 0; i < event_count; ++i) {
         const AndroidInputEvent* const event = &platform_window->input_events[i];

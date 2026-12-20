@@ -823,7 +823,7 @@ const DisplayServerOutput* display_server_output_at(int32 x, int32 y) NO_EXCEPT
  * Checks if the primary monitor supports a higher refresh rate at the current resolution
  */
 static inline
-bool display_server_higher_hz_available() NO_EXCEPT
+bool display_server_has_higher_hz() NO_EXCEPT
 {
     DisplayServer* const server = &_display_server;
 

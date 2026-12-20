@@ -33,7 +33,7 @@ UISelect* ui_select_create(
     byte flags = 0
 ) NO_EXCEPT
 {
-    UISelect* const select = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_SELECT, UISelect, parent);
+    UISelect* const select = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_SELECT, UISelect, parent);
     select->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     select->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     select->core.dimension.dim_raw = {150.0f, UI_DEFAULT_ROW_HEIGHT};
@@ -75,7 +75,7 @@ UISelect* ui_select_create(
         list_y = UI_DEFAULT_ROW_HEIGHT;
     }
 
-    UIOptionList* const list = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_OPTION_LIST, UIOptionList, &popup->core);
+    UIOptionList* const list = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_OPTION_LIST, UIOptionList, &popup->core);
     list->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     list->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     list->core.dimension.flag = UI_DIMENSION_DIM_X_RELATIVE;

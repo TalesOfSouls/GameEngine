@@ -22,7 +22,7 @@
 static
 UICursor* ui_cursor_create(UILayout* const layout, UICore* parent = NULL) NO_EXCEPT
 {
-    UICursor* const cursor = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_CURSOR, UICursor, parent);
+    UICursor* const cursor = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_CURSOR, UICursor, parent);
     cursor->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
 
     // The cursor is always at the mouse position -> it would always be the hit element

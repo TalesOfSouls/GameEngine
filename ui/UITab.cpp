@@ -92,7 +92,7 @@ UITab* ui_tab_create(
     f32 header_size = 0.0f
 ) NO_EXCEPT
 {
-    UITab* const tab = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_VIEW_TAB, UITab, parent);
+    UITab* const tab = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_VIEW_TAB, UITab, parent);
     tab->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     tab->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
 

@@ -46,7 +46,7 @@ struct ComsThreadState {
     // OS thread id (gettid), set by the thread itself
     atomic<int32> tid;
 
-    // 1 while the routine runs (coms_pthread_running)
+    // 1 while the routine runs (coms_pthread_is_running)
     atomic<int32> running;
 
     // Owners: the thread + the handle (until join/detach)

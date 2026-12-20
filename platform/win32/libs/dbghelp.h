@@ -93,9 +93,9 @@
         pSymFunctionTableAccess64 = (SymFunctionTableAccess64_t) library_dyn_proc(_dbghelp_lib, "SymFunctionTableAccess64");
         pSymGetModuleBase64 = (SymGetModuleBase64_t) library_dyn_proc(_dbghelp_lib, "SymGetModuleBase64");
 
-        ++_dbghelp_lib_ref_count;
-
-        return pMiniDumpWriteDump
+        // dbghelp.dll is a system library, every export exists if the library could be loaded
+        ASSERT_TRUE(
+            pMiniDumpWriteDump
             && pSymInitialize
             && pSymSetOptions
             && pSymFromAddr
@@ -104,7 +104,12 @@
             && pSymCleanup
             && pStackWalk64
             && pSymFunctionTableAccess64
-            && pSymGetModuleBase64;
+            && pSymGetModuleBase64
+        );
+
+        ++_dbghelp_lib_ref_count;
+
+        return true;
     }
 
     inline

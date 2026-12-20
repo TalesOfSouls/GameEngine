@@ -37,6 +37,7 @@
 #include "UINavigation.h"
 #include "UIInput.cpp"
 #include "UISelect.cpp"
+#include "UISetting.cpp"
 #include "UITab.cpp"
 #include "UITable.cpp"
 #include "UIColorPicker.cpp"
@@ -231,7 +232,7 @@ struct UICacheClip {
 // Elements that are always re-generated since they depend on other elements (e.g. the option list on its select)
 // They only exist in popups, so this is rare
 static inline
-bool ui_element_cache_volatile(const UICore* const element) NO_EXCEPT
+bool ui_element_is_volatile(const UICore* const element) NO_EXCEPT
 {
     switch (element->type) {
         case UI_ELEMENT_TYPE_OPTION_LIST:
@@ -288,16 +289,18 @@ uint64 ui_cache_hash_text(
 {
     if (!offset) {
         return hash;
-    }
-
-    // The length of the text is stored with the text -> no strlen
-    if (char_type == CHAR_TYPE_CHAR) {
+    } else if (char_type == CHAR_TYPE_CHAR) {
+        // The length of the text is stored with the text -> no strlen
         return ui_cache_hash_str(hash, ui_string_get(layout, offset));
     }
 
     const char* const text = (const char *) (layout->ui_element_buffer.memory + offset);
 
-    return ui_cache_hash_bytes(hash, text, (size_t) ui_string_length(layout, offset) * char_type_size(char_type));
+    return ui_cache_hash_bytes(
+        hash,
+        text,
+        (size_t) ui_string_length(layout, offset) * char_type_size(char_type)
+    );
 }
 
 /**
@@ -699,7 +702,7 @@ bool ui_cache_in_place(
 
         const UICacheClip* const clip = clip_count ? &clips[clip_count - 1].clip : NULL;
         const bool changed = element->change_type
-            || ui_element_cache_volatile(element)
+            || ui_element_is_volatile(element)
             || element->cache_hash != ui_element_cache_hash(layout, element, offset, clip);
 
         if (changed) {
@@ -993,7 +996,7 @@ void ui_cache(
         if (incremental) {
             reuse = !element->change_type
                 && element->cache_frame == previous_frame
-                && !ui_element_cache_volatile(element)
+                && !ui_element_is_volatile(element)
                 && element->cache_hash == ui_element_cache_hash(layout, element, offset, clip);
         }
 
@@ -1185,12 +1188,16 @@ UICore* ui_element_at_position(
 }
 
 /**
- * Find the element a scrollbar belongs to
+ * Is position x/y a scrollbar and if yes return that element that contains that scrollbar
  *
- * @return UICore* Element the scrollbar belongs to or NULL
+ * @param UICore*       element Element under the pointer
+ * @param UIScrollAxis* axis    Output: axis of the scrollbar at the position
+ * @param UIScrollInfo* info    Output: scroll info of that axis
+ *
+ * @return UICore* Owner of the scrollbar or NULL (no scrollbar at the position, e.g. a click into the content)
  */
 inline
-UICore* ui_scrollbar_at(
+UICore* ui_scrollbar_owner_at(
     const UILayout* const layout, UICore* element, f32 x, f32 y,
     UIScrollAxis* const axis, UIScrollInfo* const info
 ) NO_EXCEPT
@@ -1514,6 +1521,23 @@ void ui_element_action(void* app, UILayout* const layout, UICore* const element,
     }
 }
 
+/**
+ * The input scrolled the element: elements with cached content (virtual tables) move their cached range once the
+ * visible part leaves it and call their on_range action, which loads the content of the new range
+ *
+ * @return void
+ */
+static inline
+void ui_element_scrolled(void* app, UILayout* const layout, UICore* const element) NO_EXCEPT
+{
+    if (element->type == UI_ELEMENT_TYPE_TABLE) {
+        UITable* const table = (UITable *) element;
+        if (table->on_range && ui_table_window_update(layout, table)) {
+            ui_element_action(app, layout, element, table->on_range);
+        }
+    }
+}
+
 CONSTEXPR static FORCE_INLINE
 bool ui_element_is_text_input(const UICore* const element) NO_EXCEPT
 {
@@ -1660,15 +1684,15 @@ void ui_popup_toggle(UILayout* const layout, int32 popup) NO_EXCEPT
 
 /**
  * Executes the click behaviour of an element
- *      button:       on_click action
- *      checkbox:     toggles the value
- *      radio:        checks the radio (unchecks the other radios of the group)
- *      select:       opens/closes the option list
- *      option list:  selects (single) or toggles (multi) the option at the position
- *      tab:          activates the tab at the position
- *      table:        selects the row at the position
- *      color picker: opens/closes the color popup
- *      color panel:  palette -> picks the color at the position
+ *      - button:       on_click action
+ *      - checkbox:     toggles the value
+ *      - radio:        checks the radio (unchecks the other radios of the group)
+ *      - select:       opens/closes the option list
+ *      - option list:  selects (single) or toggles (multi) the option at the position
+ *      - tab:          activates the tab at the position
+ *      - table:        selects the row at the position
+ *      - color picker: opens/closes the color popup
+ *      - color panel:  palette -> picks the color at the position
  */
 inline
 void ui_element_click(void* app, UILayout* const layout, UICore* const element, f32 x, f32 y) NO_EXCEPT
@@ -1749,10 +1773,10 @@ void ui_element_click(void* app, UILayout* const layout, UICore* const element, 
 
 /**
  * Value of a control as number (e.g. data driven settings, console)
- *      slider:     0..1
- *      checkbox:   0 / 1
- *      select:     selected option (-1 = none)
- *      tab:        active tab
+ *      - slider:     0..1
+ *      - checkbox:   0 / 1
+ *      - select:     selected option (-1 = none)
+ *      - tab:        active tab
  *
  * @param const UICore* element Control
  *
@@ -1913,19 +1937,19 @@ struct UIInteractionDirtyScope {
 /**
  * Updates the hover, press (active), focus, drag, resize, scroll and click state from the pointer input
  *
- *      hover:      closest UI_ELEMENT_FLAG_HOVERABLE element under the pointer (unchanged while dragging)
- *      press:      closest element with an action under the pointer gets UI_STATE_ACTIVE
- *                  closest UI_ELEMENT_FLAG_HITBOX element gets UI_STATE_FOCUS and is moved to the front (e.g. window)
- *                  pressing an UI_ELEMENT_FLAG_MOVABLE element starts dragging
- *                  pressing an UI_ELEMENT_FLAG_RESIZABLE element starts resizing (e.g. window resize grip)
- *                  pressing a scrollbar starts dragging its thumb (pressing the track jumps to the position)
- *      drag:       the dragged element follows the pointer until the button is released
- *      click:      button released over the pressed element (and it wasn't dragged) ->
- *      value:      sliders/color gradients follow the pointer while pressed
- *      wheel:      scrolls the closest scrollable element under the pointer
- *      right:      the hit element is reported as context target (UI_INPUT_RESULT_CONTEXT)
- *      text:       pressing an input/textarea starts editing it, pressing anything else stops it
- *      popup:      the open popup is on top -> it gets the pointer input first, pressing outside of it closes it
+ *      - hover:      closest UI_ELEMENT_FLAG_HOVERABLE element under the pointer (unchanged while dragging)
+ *      - press:      closest element with an action under the pointer gets UI_STATE_ACTIVE
+ *                    closest UI_ELEMENT_FLAG_HITBOX element gets UI_STATE_FOCUS and is moved to the front (e.g. window)
+ *                    pressing an UI_ELEMENT_FLAG_MOVABLE element starts dragging
+ *                    pressing an UI_ELEMENT_FLAG_RESIZABLE element starts resizing (e.g. window resize grip)
+ *                    pressing a scrollbar starts dragging its thumb (pressing the track jumps to the position)
+ *      - drag:       the dragged element follows the pointer until the button is released
+ *      - click:      button released over the pressed element (and it wasn't dragged) ->
+ *      - value:      sliders/color gradients follow the pointer while pressed
+ *      - wheel:      scrolls the closest scrollable element under the pointer
+ *      - right:      the hit element is reported as context target (UI_INPUT_RESULT_CONTEXT)
+ *      - text:       pressing an input/textarea starts editing it, pressing anything else stops it
+ *      - popup:      the open popup is on top -> it gets the pointer input first, pressing outside of it closes it
  *
  * MUST be called after the input was polled and before ui_cache()
  *
@@ -1957,6 +1981,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
     // They only depend on the pointer movement since the drag started
     ////////////////////////////////////////////////////////
     if (interaction->scroll_dragged && ui_scroll_drag_update(layout, x, y)) {
+        ui_element_scrolled(app, layout, ui_element_get(layout, interaction->scroll_dragged));
         result |= UI_INPUT_RESULT_CHANGED;
     }
 
@@ -2060,6 +2085,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
                 && ui_element_scroll_info(layout, element, UI_SCROLL_AXIS_Y, &info)
                 && ui_element_scroll_set(layout, element, UI_SCROLL_AXIS_Y, info.scroll - input->wheel_y * UI_SCROLL_WHEEL_STEP)
             ) {
+                ui_element_scrolled(app, layout, element);
                 result |= UI_INPUT_RESULT_CHANGED;
                 break;
             }
@@ -2068,6 +2094,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
                 && ui_element_scroll_info(layout, element, UI_SCROLL_AXIS_X, &info)
                 && ui_element_scroll_set(layout, element, UI_SCROLL_AXIS_X, info.scroll + input->wheel_x * UI_SCROLL_WHEEL_STEP)
             ) {
+                ui_element_scrolled(app, layout, element);
                 result |= UI_INPUT_RESULT_CHANGED;
                 break;
             }
@@ -2134,17 +2161,20 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
 
         UIScrollAxis scroll_axis;
         UIScrollInfo scroll_info;
-        UICore* const scrollbar = ui_scrollbar_at(layout, hit, x, y, &scroll_axis, &scroll_info);
+        UICore* const scroll_owner = ui_scrollbar_owner_at(layout, hit, x, y, &scroll_axis, &scroll_info);
 
-        if (scrollbar) {
+        if (scroll_owner) {
             // Pressing the track (not the thumb) jumps to the position, then the thumb is dragged
             const v4_f32 thumb = ui_scrollbar_thumb(&scroll_info, scroll_axis);
             if (!((x >= thumb.x) & (x < thumb.x + thumb.width) & (y <= thumb.y) & (y > thumb.y - thumb.height))) {
-                ui_element_scroll_set(layout, scrollbar, scroll_axis, ui_scrollbar_scroll_at(&scroll_info, scroll_axis, x, y));
-                ui_element_scroll_info(layout, scrollbar, scroll_axis, &scroll_info);
+                if (ui_element_scroll_set(layout, scroll_owner, scroll_axis, ui_scrollbar_scroll_at(&scroll_info, scroll_axis, x, y))) {
+                    ui_element_scrolled(app, layout, scroll_owner);
+                }
+
+                ui_element_scroll_info(layout, scroll_owner, scroll_axis, &scroll_info);
             }
 
-            interaction->scroll_dragged = ui_element_offset(layout, scrollbar);
+            interaction->scroll_dragged = ui_element_offset(layout, scroll_owner);
             interaction->scroll_drag_axis = scroll_axis;
             interaction->scroll_drag_start = scroll_info.scroll;
             interaction->drag_start_pointer = {x, y};
@@ -2675,6 +2705,7 @@ bool ui_element_key(void* app, UILayout* const layout, UICore* const element, UI
                 const int32 row = table->selected < 0 ? 0 : table->selected;
                 ui_table_select(layout, table, row);
                 ui_table_scroll_to_row(layout, table, row);
+                ui_element_scrolled(app, layout, element);
 
                 layout->interaction.clicked = ui_element_offset(layout, element);
                 ui_element_action(app, layout, element, table->on_change);
@@ -2695,11 +2726,13 @@ bool ui_element_key(void* app, UILayout* const layout, UICore* const element, UI
                 return false;
             }
 
+            // Scrolled first: on_change can read the selected row (it is cached)
+            ui_table_scroll_to_row(layout, table, row);
+            ui_element_scrolled(app, layout, element);
+
             if (ui_table_select(layout, table, row)) {
                 ui_element_action(app, layout, element, table->on_change);
             }
-
-            ui_table_scroll_to_row(layout, table, row);
 
             return true;
         }
@@ -3132,7 +3165,7 @@ byte ui_input(
     // -> a press + release within one tick (fast click) is PRESSED | RELEASED
     const UIPointerInput pointer = {
         position.x, position.y,
-        ui_input_frame_down(frame->primary),
+        ui_input_frame_is_down(frame->primary),
         (frame->primary & KEY_PRESS_TYPE_RELEASED) != 0,
         (frame->secondary & KEY_PRESS_TYPE_PRESSED) != 0,
         0.0f,

@@ -21,7 +21,7 @@
 inline
 UISlider* ui_slider_create(UILayout* const layout, f32 value = 0.0f, UICore* parent = NULL) NO_EXCEPT
 {
-    UISlider* const slider = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_SLIDER, UISlider, parent);
+    UISlider* const slider = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_SLIDER, UISlider, parent);
     slider->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     slider->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     slider->core.dimension.dim_raw = {150.0f, 16.0f};

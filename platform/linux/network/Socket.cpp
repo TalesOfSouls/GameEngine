@@ -108,6 +108,21 @@ bool socket_receive_timeout_set(socketid sd, uint32 timeout_ms) NO_EXCEPT
     return setsockopt(sd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0;
 }
 
+/**
+ * Puts a socket into non-blocking mode: a receive without data returns right away (instead of waiting)
+ *
+ * @param socketid sd Socket
+ *
+ * @return bool True on success
+ */
+inline
+bool socket_nonblocking_set(socketid sd) NO_EXCEPT
+{
+    const int flags = fcntl(sd, F_GETFL, 0);
+
+    return flags >= 0 && fcntl(sd, F_SETFL, flags | O_NONBLOCK) >= 0;
+}
+
 // Only needed on Windows (@see platform/win32/network/Socket.cpp)
 FORCE_INLINE
 void socket_udp_connreset_ignore(socketid) NO_EXCEPT

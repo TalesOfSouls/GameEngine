@@ -303,7 +303,7 @@ bool thread_pool_healthy(const ThreadPool* const pool, BufferMemory* const mem) 
         return false;
     }
 
-    return coms_pthreads_running(pool->thread_handles, pool->size, mem);
+    return coms_pthreads_are_running(pool->thread_handles, pool->size, mem);
 }
 
 // Tries to fix threads that are no longer running but should be running
@@ -314,7 +314,7 @@ void thread_pool_fix(ThreadPool* const pool) NO_EXCEPT
     ASSERT_TRUE(!pool->is_detached);
 
     for (int32 i = 0; i < pool->size; ++i) {
-        if (!coms_pthread_running(pool->thread_handles[i])) {
+        if (!coms_pthread_is_running(pool->thread_handles[i])) {
             ++pool->thread_cnt;
             coms_pthread_create(&pool->thread_handles[i], NULL, thread_pool_worker, pool);
             THREAD_LOG_NAME(pool->thread_handles[i].id, "pool");

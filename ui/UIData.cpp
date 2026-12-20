@@ -72,7 +72,7 @@ UIData* ui_data_create(
 {
     ASSERT_TRUE(size >= 0);
 
-    UIData* const data = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_DATA, UIData, parent);
+    UIData* const data = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_DATA, UIData, parent);
 
     // Never drawn, laid out or hit tested
     data->core.state |= UI_STATE_HIDDEN;

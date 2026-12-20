@@ -174,7 +174,7 @@ void jps_bits_set(uint64* const bits, int32 pos, bool value) NO_EXCEPT
  * @return bool
  */
 FORCE_INLINE
-bool jps_grid_walkable(const JpsGrid* const grid, int32 x, int32 y, int32 layer) NO_EXCEPT
+bool jps_grid_is_walkable(const JpsGrid* const grid, int32 x, int32 y, int32 layer) NO_EXCEPT
 {
     // Unsigned range checks (x >= 0 && x < width ...), the bounds must stay a guard of the bit read
     return ((uint32) x < (uint32) grid->width) & ((uint32) y < (uint32) grid->height)
@@ -318,8 +318,8 @@ bool jps_grid_move_plain(const JpsGrid* const grid, int32 x, int32 y, int32 laye
     const int32 dx = JPS_DIRECTION_X[d];
     const int32 dy = JPS_DIRECTION_Y[d];
 
-    return jps_grid_walkable(grid, x + dx, y + dy, layer)
-        && (!(dx & dy) || (jps_grid_walkable(grid, x + dx, y, layer) && jps_grid_walkable(grid, x, y + dy, layer)));
+    return jps_grid_is_walkable(grid, x + dx, y + dy, layer)
+        && (!(dx & dy) || (jps_grid_is_walkable(grid, x + dx, y, layer) && jps_grid_is_walkable(grid, x, y + dy, layer)));
 }
 
 /**
@@ -340,7 +340,7 @@ void jps_grid_links_default(JpsGrid* const grid) NO_EXCEPT
             for (int32 x = 0; x < grid->width; ++x) {
                 uint8 links = 0;
 
-                if (jps_grid_walkable(grid, x, y, layer)) {
+                if (jps_grid_is_walkable(grid, x, y, layer)) {
                     for (int32 d = 0; d < JPS_DIRECTION_COUNT; ++d) {
                         links |= (uint8) ((uint8) jps_grid_move_plain(grid, x, y, layer, d) << d);
                     }
@@ -374,7 +374,7 @@ void jps_grid_stop_pair(JpsGrid* const grid, int32 x, int32 y, int32 layer, int3
 
             // Unsigned range checks (ox >= -1 && ox <= 1 ...)
             if (((uint32) (ox + 1) > 2) | ((uint32) (oy + 1) > 2)
-                || !jps_grid_walkable(grid, cx, cy, layer)
+                || !jps_grid_is_walkable(grid, cx, cy, layer)
             ) {
                 continue;
             }
@@ -410,7 +410,7 @@ void jps_grid_finalize(JpsGrid* const grid) NO_EXCEPT
         const int32 y = (from / grid->width) % grid->height;
         const int32 layer = from / (grid->width * grid->height);
 
-        ASSERT_TRUE(jps_grid_walkable(grid, x, y, layer));
+        ASSERT_TRUE(jps_grid_is_walkable(grid, x, y, layer));
         jps_bits_set(jps_grid_row(grid, grid->stop_rows, y, layer), x + 64, true);
     }
 
@@ -420,7 +420,7 @@ void jps_grid_finalize(JpsGrid* const grid) NO_EXCEPT
             for (int32 x = 0; x < grid->width; ++x) {
                 const uint8 links = grid->links[jps_grid_cell(grid, x, y, layer)];
 
-                if (!jps_grid_walkable(grid, x, y, layer)) {
+                if (!jps_grid_is_walkable(grid, x, y, layer)) {
                     ASSERT_TRUE(links == 0);
                     continue;
                 }

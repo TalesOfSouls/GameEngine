@@ -15,9 +15,12 @@
 #define COMS_COLOR_COLOR_SPACE_H
 
 #include "../stdlib/Stdlib.h"
+#include "../utils/MathUtils.h"
 
 // IEC 61966-2-1 sRGB -> linear
-FORCE_INLINE
+// powf doesn't support CONSTEXPR (what a clown show)
+// because of that I had to implement *_constant function alternative
+FORCE_INLINE CONSTEXPR_DOGSHIT
 f32 srgb_to_linear(f32 c) NO_EXCEPT
 {
     return c <= 0.04045f
@@ -25,12 +28,30 @@ f32 srgb_to_linear(f32 c) NO_EXCEPT
         : powf((c + 0.055f) / 1.055f, 2.4f);
 }
 
-FORCE_INLINE
+// pow doesn't support CONSTEXPR (what a clown show)
+// because of that I had to implement *_constant function alternative
+FORCE_INLINE CONSTEXPR_DOGSHIT
 f64 srgb_to_linear(f64 c) NO_EXCEPT
 {
     return c <= 0.04045
         ? c / 12.92
         : pow((c + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * srgb_to_linear() at compile time (authored colors, e.g. CONSTEXPR f32 x = srgb_to_linear_constant(0.3f))
+ *
+ * @param f32 c sRGB value (0..1)
+ *
+ * @return f32
+ * @
+ */
+CONSTEVAL
+f32 srgb_to_linear_constant(f32 c) NO_EXCEPT
+{
+    return c <= 0.04045f
+        ? c / 12.92f
+        : (f32) pow_const(((f64) c + 0.055) / 1.055, 2.4);
 }
 
 // IEC 61966-2-1 linear -> sRGB

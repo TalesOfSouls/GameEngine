@@ -791,7 +791,7 @@ static void test_net_server_timeouts() {
 /**
  * The indexes of the connection table (active_slots, pending_buckets) describe exactly the used/pending slots
  */
-static bool net_test_server_indexes_valid(const NetServer* server) {
+static bool net_test_server_indexes_are_valid(const NetServer* server) {
     for (uint32 s = 0; s < server->shard_count; ++s) {
         const NetServerShard* const shard = &server->shards[s];
 
@@ -879,7 +879,7 @@ static void test_net_server_indexes() {
 
     TEST_EQUALS(wrong, 0);
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     byte packet[NET_MAX_PACKET_SIZE];
     byte payload[NET_MAX_PAYLOAD_SIZE];
@@ -896,13 +896,13 @@ static void test_net_server_indexes() {
     }
 
     TEST_EQUALS(wrong, 0);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     // A connection in the middle of the list disconnects, the last one takes its place
     const int32 bye = net_connection_write_disconnect(&clients[2].conn, &clients[2].pool, packet, now);
     TEST_EQUALS(net_server_receive(&s.server, packet, bye, &addresses[2], now, payload, &info), NET_RECEIVE_DISCONNECT);
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY - 1);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     sockaddr_in6 addr;
     wrong = 0;
@@ -917,7 +917,7 @@ static void test_net_server_indexes() {
     net_server_update(&s.server, now + NET_PENDING_TIMEOUT_US + 1, wire.send_sd, net_test_on_close, &closed);
     TEST_EQUALS(closed.count, NET_TEST_CAPACITY / 2);
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY / 2 - 1);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     wrong = 0;
     for (uint32 bucket = 0; bucket <= s.server.shards[0].pending_mask; ++bucket) {
@@ -931,7 +931,7 @@ static void test_net_server_indexes() {
     const sockaddr_in6 again_addr = net_test_address(21000);
     TEST_NOT_EQUALS(net_test_connect(&s, &again, &client_security, &again_addr, now + NET_PENDING_TIMEOUT_US + 2), 0);
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY / 2);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     net_test_wire_close(&wire);
 }
@@ -1010,7 +1010,7 @@ static void test_net_server_disconnect() {
     // Kick: the connection is removed right away, the peer gets one disconnect packet
     TEST_TRUE(net_server_disconnect(&s.server, id, now, wire.send_sd));
     TEST_EQUALS(net_test_count(&s.server), 0);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
     TEST_FALSE(net_server_disconnect(&s.server, id, now, wire.send_sd));
 
     TEST_EQUALS(net_test_wire_collect(&wire), 1);
@@ -1166,7 +1166,7 @@ static void test_net_server_shards() {
     }
 
     TEST_EQUALS(wrong, 0);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     // The data of every client reaches its connection, independent of the shard
     wrong = 0;
@@ -1216,7 +1216,7 @@ static void test_net_server_shards() {
     TEST_EQUALS(s.server.shards[1].count, 0);
     TEST_EQUALS(s.server.shards[1].pool.used, 0);
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY - NET_TEST_CAPACITY / NET_TEST_SHARDS);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     // An invalid shard does nothing
     TEST_EQUALS(net_server_update_shard(&s.server, NET_TEST_SHARDS, now + NET_IDLE_TIMEOUT_US + 1, wire.send_sd, NULL, NULL), 0);
@@ -1248,7 +1248,7 @@ static void test_net_server_shards() {
     TEST_EQUALS(wrong, 0);
 
     TEST_EQUALS(net_test_count(&s.server), NET_TEST_CAPACITY);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     // 1 (repeated HELLO) + the table + shard 1 again
     TEST_EQUALS(net_server_stats(&s.server).handshakes, 1 + NET_TEST_CAPACITY + NET_TEST_CAPACITY / NET_TEST_SHARDS);
@@ -1258,7 +1258,7 @@ static void test_net_server_shards() {
     TEST_EQUALS(net_server_update(&s.server, now + 10 * NET_IDLE_TIMEOUT_US, wire.send_sd, NULL, NULL), NET_TEST_CAPACITY);
     TEST_EQUALS(net_test_count(&s.server), 0);
     TEST_EQUALS(net_server_stats(&s.server).resend_used, 0);
-    TEST_TRUE(net_test_server_indexes_valid(&s.server));
+    TEST_TRUE(net_test_server_indexes_are_valid(&s.server));
 
     net_test_wire_close(&wire);
 }

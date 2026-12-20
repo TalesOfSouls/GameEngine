@@ -61,8 +61,7 @@ void view_cone_create(ViewCone* const __restrict cone, const Camera* const __res
     f32 angle = atanf(tan_half) + margin;
     angle = oms_min(angle, 1.5f);
 
-    cone->sin_angle = sinf(angle);
-    cone->cos_angle = cosf(angle);
+    SINCOSF(angle, cone->sin_angle, cone->cos_angle);
 }
 
 /**
@@ -75,7 +74,7 @@ void view_cone_create(ViewCone* const __restrict cone, const Camera* const __res
  * @return bool
  */
 inline
-bool view_cone_sphere_visible(const ViewCone* const cone, v3_f32 center, f32 radius) NO_EXCEPT
+bool view_cone_sphere_is_visible(const ViewCone* const cone, v3_f32 center, f32 radius) NO_EXCEPT
 {
     const v3_f32 v = {
         center.x - cone->position.x,
@@ -98,7 +97,7 @@ bool view_cone_sphere_visible(const ViewCone* const cone, v3_f32 center, f32 rad
 /**
  * Checks if a sphere is completely inside of the view cone
  *
- * Everything inside of such a sphere passes view_cone_sphere_visible() (e.g. all children of an octree node)
+ * Everything inside of such a sphere passes view_cone_sphere_is_visible() (e.g. all children of an octree node)
  *
  * @param const ViewCone* cone    View cone
  * @param v3_f32          center  Sphere center
@@ -107,7 +106,7 @@ bool view_cone_sphere_visible(const ViewCone* const cone, v3_f32 center, f32 rad
  * @return bool
  */
 inline
-bool view_cone_sphere_inside(const ViewCone* const cone, v3_f32 center, f32 radius) NO_EXCEPT
+bool view_cone_sphere_is_inside(const ViewCone* const cone, v3_f32 center, f32 radius) NO_EXCEPT
 {
     const v3_f32 v = {
         center.x - cone->position.x,

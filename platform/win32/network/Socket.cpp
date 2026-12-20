@@ -112,6 +112,21 @@ bool socket_receive_timeout_set(socketid sd, uint32 timeout_ms) NO_EXCEPT
 }
 
 /**
+ * Puts a socket into non-blocking mode: a receive without data returns right away (instead of waiting)
+ *
+ * @param socketid sd Socket
+ *
+ * @return bool True on success
+ */
+inline
+bool socket_nonblocking_set(socketid sd) NO_EXCEPT
+{
+    u_long mode = 1;
+
+    return ioctlsocket(sd, FIONBIO, &mode) == NO_ERROR;
+}
+
+/**
  * Windows reports an ICMP "port unreachable" (e.g. the server isn't running) as WSAECONNRESET of the next receive
  * of a UDP socket, which then returns immediately instead of waiting for the timeout.
  * This disables that behavior (Linux doesn't need this)

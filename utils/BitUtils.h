@@ -465,6 +465,29 @@ uint32 bits_mask(uint32 bits) NO_EXCEPT
 }
 
 /**
+ * Transposes a 32x32 bit matrix in place: bit j of rows[i] <-> bit i of rows[j]
+ *
+ * Swaps blocks of 16, 8, 4, 2, 1 bits (5 rounds of 16 swaps, Hacker's Delight 7-3 with bit 0 = column 0)
+ *
+ * @param uint32* rows Matrix (32 rows)
+ *
+ * @return void
+ */
+inline
+void bits_transpose_32(uint32* const rows) NO_EXCEPT
+{
+    uint32 m = 0x0000FFFF;
+    for (int32 j = 16; j != 0; j >>= 1, m ^= m << j) {
+        // Rows k with bit j cleared, paired with row k + j
+        for (int32 k = 0; k < 32; k = (k + j + 1) & ~j) {
+            const uint32 t = ((rows[k] >> j) ^ rows[k + j]) & m;
+            rows[k] ^= t << j;
+            rows[k + j] ^= t;
+        }
+    }
+}
+
+/**
  * Bounded bit streams for untrusted data (e.g. network packets)
  *
  * BitWalk has no bounds, BitWriter/BitReader check every access against the

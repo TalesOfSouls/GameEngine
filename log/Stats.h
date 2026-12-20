@@ -88,6 +88,10 @@
 #endif
 
 #define MAX_STATS_COUNTER_HISTORY 95
+
+// Seconds of the per second history (stats_snapshot_second()), 1 more than the longest rate window it is used for
+#define MAX_STATS_SECOND_HISTORY 61
+
 struct StatCounterHistory {
     // Only the debug stats (STATS_*_DEBUG) can be switched off (e.g. by a debug window)
     // The other stats are always collected, they are also shown to users (e.g. fps, apm, io activity, gpu upload)
@@ -110,6 +114,14 @@ struct StatCounterHistory {
 
     // These are global stats (e.g. how many active file pointers to we have)
     atomic<int64> persistent_stats[DEBUG_COUNTER_SIZE];
+
+    // Copy of persistent_stats once per second (ring buffer, second_pos = next slot)
+    // The frame history above only covers MAX_STATS_COUNTER_HISTORY frames (less than a second at high frame rates),
+    // rates over seconds (e.g. bytes per second, actions per minute) are calculated from the running totals in here
+    atomic<int32> second_pos;
+    atomic<int32> second_count;
+    uint64 second_times[MAX_STATS_SECOND_HISTORY];
+    int64 second_stats[MAX_STATS_SECOND_HISTORY * DEBUG_COUNTER_SIZE];
 };
 static StatCounterHistory* _stats_counter = NULL;
 
@@ -154,6 +166,100 @@ void stats_snapshot() NO_EXCEPT
         0,
         DEBUG_COUNTER_SIZE * sizeof(int64)
     );
+}
+
+/**
+ * Stores the running totals (persistent_stats) in the per second history, once per second
+ *
+ * Only one thread may call it (the thread that calls stats_snapshot())
+ *
+ * @param uint64 now Current time in microseconds
+ *
+ * @return void
+ */
+inline
+void stats_snapshot_second(uint64 now) NO_EXCEPT
+{
+    if (!_stats_counter) {
+        return;
+    }
+
+    const int32 pos = _stats_counter->second_pos.load(memory_order_relaxed);
+    const int32 count = _stats_counter->second_count.load(memory_order_relaxed);
+
+    if (count) {
+        const int32 newest = pos ? pos - 1 : MAX_STATS_SECOND_HISTORY - 1;
+        if (now - _stats_counter->second_times[newest] < SEC_MICRO) {
+            return;
+        }
+    }
+
+    int64* const slot = &_stats_counter->second_stats[pos * DEBUG_COUNTER_SIZE];
+    for (int32 i = 0; i < DEBUG_COUNTER_SIZE; ++i) {
+        slot[i] = _stats_counter->persistent_stats[i].load(memory_order_relaxed);
+    }
+
+    _stats_counter->second_times[pos] = now;
+    _stats_counter->second_count.store(oms_min(count + 1, MAX_STATS_SECOND_HISTORY), memory_order_relaxed);
+    _stats_counter->second_pos.store((pos + 1) % MAX_STATS_SECOND_HISTORY, memory_order_release);
+}
+
+/**
+ * Running total of a stat some seconds before the newest per second sample
+ *
+ * Only for stats with a running total (user stats, *_PERSISTENT)
+ *
+ * @param int32     id      DebugCounter
+ * @param int32     seconds Seconds before the newest sample (clamped to the available samples)
+ * @param uint64*   time    Output: time of the sample in microseconds (0 = no sample yet)
+ *
+ * @return int64 Running total at that time
+ */
+inline
+int64 stats_second_total(int32 id, int32 seconds, uint64* const time) NO_EXCEPT
+{
+    *time = 0;
+    if (!_stats_counter) {
+        return 0;
+    }
+
+    const int32 pos = _stats_counter->second_pos.load(memory_order_acquire);
+    const int32 count = _stats_counter->second_count.load(memory_order_relaxed);
+    if (!count) {
+        return 0;
+    }
+
+    // The oldest slot (= second_pos) is the next one that is overwritten -> never read
+    const int32 back = oms_min(oms_min(seconds, count - 1), MAX_STATS_SECOND_HISTORY - 2);
+
+    int32 index = pos - 1 - back;
+    if (index < 0) {
+        index += MAX_STATS_SECOND_HISTORY;
+    }
+
+    *time = _stats_counter->second_times[index];
+
+    return _stats_counter->second_stats[index * DEBUG_COUNTER_SIZE + id];
+}
+
+/**
+ * Change of a stat during the last completed second (e.g. bytes per second)
+ *
+ * Only for stats with a running total (user stats, *_PERSISTENT)
+ *
+ * @param int32 id DebugCounter
+ *
+ * @return int64 0 = less than 2 samples
+ */
+inline
+int64 stats_second_delta(int32 id) NO_EXCEPT
+{
+    uint64 time_newest;
+    uint64 time_previous;
+    const int64 newest = stats_second_total(id, 0, &time_newest);
+    const int64 previous = stats_second_total(id, 1, &time_previous);
+
+    return time_newest != time_previous ? newest - previous : 0;
 }
 
 /**
@@ -522,6 +628,7 @@ void stats_log_to_file() NO_EXCEPT
     #define STATS_MIN_PERSISTENT(a, b) stats_min_persistent((a), (b))
 
     #define STATS_SNAPSHOT() stats_snapshot()
+    #define STATS_SNAPSHOT_SECOND(now) stats_snapshot_second(now)
     #define STATS_SESSION_START() stats_session_start()
     #define STATS_SESSION_END() stats_session_end()
 
@@ -563,6 +670,7 @@ void stats_log_to_file() NO_EXCEPT
     #define STATS_MIN_PERSISTENT(a, b) ((void) 0)
 
     #define STATS_SNAPSHOT() ((void) 0)
+    #define STATS_SNAPSHOT_SECOND(now) ((void) 0)
     #define STATS_SESSION_START() ((void) 0)
     #define STATS_SESSION_END() ((void) 0)
     #define STATS_LOG_TO_FILE() ((void) 0)

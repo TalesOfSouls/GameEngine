@@ -23,7 +23,7 @@ UIButton* ui_button_create(
     UICore* parent = NULL
 ) NO_EXCEPT
 {
-    UIButton* const button = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_BUTTON, UIButton, parent);
+    UIButton* const button = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_BUTTON, UIButton, parent);
     button->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     button->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
 

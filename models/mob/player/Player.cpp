@@ -25,7 +25,10 @@ void make_player(
     mat_identity(ma);
     mat_rotate(mb, 0, 1, 0, rx);
     mat_multiply(ma, mb, ma);
-    mat_rotate(mb, cosf(rx), 0, sinf(rx), -ry);
+    f32 sin_rx;
+    f32 cos_rx;
+    SINCOSF(rx, sin_rx, cos_rx);
+    mat_rotate(mb, cos_rx, 0, sin_rx, -ry);
     mat_multiply(ma, mb, ma);
     mat_apply(data, ma, 36, 3, 10);
     mat_translate(mb, x, y, z);

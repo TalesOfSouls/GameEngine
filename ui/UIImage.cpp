@@ -18,7 +18,7 @@
 inline
 UIImage* ui_image_create(UILayout* const layout, UICore* parent = NULL) NO_EXCEPT
 {
-    UIImage* const image = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_IMAGE, UIImage, parent);
+    UIImage* const image = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_IMAGE, UIImage, parent);
     image->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
 
     return image;

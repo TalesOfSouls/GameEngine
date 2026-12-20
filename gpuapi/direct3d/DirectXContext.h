@@ -51,7 +51,7 @@ struct DirectXBuffer {
     ID3D12Resource* resource;
     uint64 size;
 
-    // Persistently mapped (upload heap)
+    // Persistently mapped (upload heap), NULL = gpu local buffer (directx_ctx_buffer_create_local())
     void* mapped;
 };
 
@@ -211,7 +211,7 @@ void directx_ctx_live_objects_log() NO_EXCEPT
  *
  * @return size_t
  */
-FORCE_INLINE
+CONSTEXPR FORCE_INLINE
 size_t directx_ctx_memory_size(uint32 image_capacity, uint32 frame_count) NO_EXCEPT
 {
     return sizeof(DirectXFrame) * frame_count + sizeof(ID3D12Resource *) * image_capacity;
@@ -1013,6 +1013,56 @@ bool directx_ctx_buffer_create(
     return true;
 }
 
+/**
+ * Creates a gpu local buffer (default heap), written by copies (e.g. from an upload buffer)
+ *
+ * The buffer starts in D3D12_RESOURCE_STATE_COMMON. Buffers decay to COMMON at the end of every
+ * ExecuteCommandLists() -> every command list finds it in COMMON (explicit transitions start from COMMON).
+ *
+ * @param const DirectXContext* ctx     Context
+ * @param DirectXBuffer*        buffer  Output
+ * @param uint64                size    Size in bytes
+ *
+ * @return bool
+ */
+static inline
+bool directx_ctx_buffer_create_local(
+    const DirectXContext* const __restrict ctx,
+    DirectXBuffer* const __restrict buffer,
+    uint64 size
+) NO_EXCEPT
+{
+    *buffer = {};
+
+    D3D12_HEAP_PROPERTIES heap = {};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    D3D12_RESOURCE_DESC desc = {};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = size;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_UNKNOWN;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    const HRESULT hr = ctx->device->CreateCommittedResource(
+        &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, NULL, IID_PPV_ARGS(&buffer->resource)
+    );
+
+    if (FAILED(hr)) {
+        LOG_1("[ERROR] DirectX gpu buffer (%l bytes): %d", (int64) size, (int32) hr);
+        *buffer = {};
+
+        return false;
+    }
+
+    buffer->size = size;
+
+    return true;
+}
+
 static inline
 void directx_ctx_buffer_destroy(DirectXBuffer* const buffer) NO_EXCEPT
 {
@@ -1066,6 +1116,127 @@ void directx_ctx_buffer_write(
 ) NO_EXCEPT
 {
     memcpy((byte *) buffer->mapped + offset, data, (size_t) size);
+}
+
+/**
+ * Starts the creation of a gpu local buffer (default heap) with initial data
+ *
+ * The caller writes the initial data into staging->mapped (upload heap, size bytes), directx_ctx_buffer_create_end()
+ * copies it into the buffer. Lets the caller generate large data directly in the upload memory.
+ *
+ * @param DirectXContext*   ctx     Context
+ * @param DirectXBuffer*    buffer  Output
+ * @param DirectXBuffer*    staging Output: upload memory of the initial data
+ * @param uint64            size    Size in bytes
+ *
+ * @return bool
+ */
+static inline
+bool directx_ctx_buffer_create_begin(
+    DirectXContext* const __restrict ctx,
+    DirectXBuffer* const __restrict buffer,
+    DirectXBuffer* const __restrict staging,
+    uint64 size
+) NO_EXCEPT
+{
+    if (!directx_ctx_buffer_create_local(ctx, buffer, size)) {
+        return false;
+    }
+
+    if (!directx_ctx_buffer_create(ctx, staging, size)) {
+        directx_ctx_buffer_destroy(buffer);
+
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Finishes directx_ctx_buffer_create_begin(): copies the upload memory into the buffer
+ * (own command list, waits for the gpu, releases the upload memory)
+ *
+ * The buffer is in D3D12_RESOURCE_STATE_COMMON afterwards: buffers are promoted implicitly to the read states
+ * (vertex/index buffer, srv) by their first use in a command list.
+ *
+ * @param DirectXContext*   ctx     Context
+ * @param DirectXBuffer*    buffer  Buffer of directx_ctx_buffer_create_begin() (destroyed on failure)
+ * @param DirectXBuffer*    staging Upload memory of directx_ctx_buffer_create_begin()
+ *
+ * @return bool
+ */
+static inline
+bool directx_ctx_buffer_create_end(
+    DirectXContext* const __restrict ctx,
+    DirectXBuffer* const __restrict buffer,
+    DirectXBuffer* const __restrict staging
+) NO_EXCEPT
+{
+    HRESULT hr;
+    ID3D12CommandAllocator* allocator = NULL;
+    ID3D12GraphicsCommandList* cmd = NULL;
+    if (FAILED(hr = ctx->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))
+        || FAILED(hr = ctx->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, NULL, IID_PPV_ARGS(&cmd)))
+    ) {
+        LOG_1("[ERROR] DirectX buffer upload: no command list (%d)", (int32) hr);
+        directx_release(&allocator);
+        directx_ctx_buffer_destroy(staging);
+        directx_ctx_buffer_destroy(buffer);
+
+        return false;
+    }
+
+    // COMMON -> COPY_DEST: implicit promotion (buffer)
+    cmd->CopyBufferRegion(buffer->resource, 0, staging->resource, 0, staging->size);
+
+    hr = cmd->Close();
+    if (SUCCEEDED(hr)) {
+        ID3D12CommandList* const lists[] = { cmd };
+        ctx->queue->ExecuteCommandLists(ARRAY_COUNT(lists), lists);
+        directx_ctx_wait_idle(ctx);
+    }
+
+    cmd->Release();
+    allocator->Release();
+    directx_ctx_buffer_destroy(staging);
+
+    if (FAILED(hr)) {
+        LOG_1("[ERROR] DirectX buffer upload: %d", (int32) hr);
+        directx_ctx_buffer_destroy(buffer);
+
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Creates a gpu local buffer (default heap) with initial data (setup, own command list, waits for the gpu)
+ *
+ * @see directx_ctx_buffer_create_begin()
+ *
+ * @param DirectXContext*   ctx     Context
+ * @param DirectXBuffer*    buffer  Output
+ * @param const void*       data    Data
+ * @param uint64            size    Size in bytes
+ *
+ * @return bool
+ */
+static inline
+bool directx_ctx_buffer_create_data(
+    DirectXContext* const __restrict ctx,
+    DirectXBuffer* const __restrict buffer,
+    const void* const __restrict data, uint64 size
+) NO_EXCEPT
+{
+    DirectXBuffer staging;
+    if (!directx_ctx_buffer_create_begin(ctx, buffer, &staging, size)) {
+        return false;
+    }
+
+    memcpy(staging.mapped, data, (size_t) size);
+
+    return directx_ctx_buffer_create_end(ctx, buffer, &staging);
 }
 
 /**
@@ -1282,12 +1453,53 @@ uint64 directx_ctx_texture_update_size(int32 width, int32 height, int32 pixel_si
         + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
 }
 
+#define DIRECTX_CTX_TRANSFER_TEXTURES_MAX 16
+
 /**
- * Records an update of a region of a texture of directx_ctx_data_texture_create() into the command list of a frame
+ * Transitions textures of directx_ctx_data_texture_create() between their shader state and COPY_DEST
+ * (one ResourceBarrier() call for all)
+ *
+ * @param ID3D12GraphicsCommandList*    cmd         Command list of the frame
+ * @param const DirectXTexture* const*  textures    Textures
+ * @param int32                         count       Number of textures (max. DIRECTX_CTX_TRANSFER_TEXTURES_MAX)
+ * @param bool                          begin       true = writable for the copies, false = readable by the shaders again
+ *
+ * @return void
+ */
+static inline
+void directx_ctx_textures_transfer(
+    ID3D12GraphicsCommandList* const cmd, const DirectXTexture* const* const textures, int32 count, bool begin
+) NO_EXCEPT
+{
+    ASSERT_TRUE(count <= DIRECTX_CTX_TRANSFER_TEXTURES_MAX);
+
+    D3D12_RESOURCE_BARRIER barriers[DIRECTX_CTX_TRANSFER_TEXTURES_MAX];
+    uint32 n = 0;
+    for (int32 i = 0; i < count && n < DIRECTX_CTX_TRANSFER_TEXTURES_MAX; ++i) {
+        if (!textures[i]->resource) {
+            continue;
+        }
+
+        D3D12_RESOURCE_BARRIER* const barrier = &barriers[n++];
+        *barrier = {};
+        barrier->Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier->Transition.pResource = textures[i]->resource;
+        barrier->Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrier->Transition.StateBefore = begin ? DIRECTX_CTX_DATA_TEXTURE_STATE : D3D12_RESOURCE_STATE_COPY_DEST;
+        barrier->Transition.StateAfter = begin ? D3D12_RESOURCE_STATE_COPY_DEST : DIRECTX_CTX_DATA_TEXTURE_STATE;
+    }
+
+    if (n) {
+        cmd->ResourceBarrier(n, barriers);
+    }
+}
+
+/**
+ * Records the copy of a region into a texture of directx_ctx_data_texture_create() (in COPY_DEST,
+ * @see directx_ctx_textures_transfer())
  *
  * The pixels are copied into an upload buffer of the frame at staging_offset (aligned rows), the copy into the
- * texture happens on the gpu. The state transitions order it after the shader reads of the previous frames
- * (same queue) -> no stall on the cpu. The upload memory must stay unchanged until the frame finished.
+ * texture happens on the gpu. The upload memory must stay unchanged until the frame finished.
  *
  * @param ID3D12GraphicsCommandList*    cmd             Command list of the frame
  * @param const DirectXTexture*         texture         Texture
@@ -1304,7 +1516,7 @@ uint64 directx_ctx_texture_update_size(int32 width, int32 height, int32 pixel_si
  * @return uint64 Bytes used in the upload buffer (incl. the alignment), 0 = nothing recorded
  */
 static inline
-uint64 directx_ctx_texture_update_region(
+uint64 directx_ctx_texture_write_region(
     ID3D12GraphicsCommandList* const __restrict cmd,
     const DirectXTexture* const __restrict texture,
     const DirectXBuffer* const __restrict staging, uint64 staging_offset,
@@ -1328,14 +1540,6 @@ uint64 directx_ctx_texture_update_region(
         dst += row_pitch;
     }
 
-    D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = texture->resource;
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = DIRECTX_CTX_DATA_TEXTURE_STATE;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-    cmd->ResourceBarrier(1, &barrier);
-
     D3D12_TEXTURE_COPY_LOCATION copy_dst = {};
     copy_dst.pResource = texture->resource;
     copy_dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -1353,11 +1557,41 @@ uint64 directx_ctx_texture_update_region(
 
     cmd->CopyTextureRegion(&copy_dst, (uint32) x, (uint32) y, 0, &copy_src, NULL);
 
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier.Transition.StateAfter = DIRECTX_CTX_DATA_TEXTURE_STATE;
-    cmd->ResourceBarrier(1, &barrier);
-
     return offset - staging_offset + row_pitch * height;
+}
+
+/**
+ * Records an update of a region of a texture of directx_ctx_data_texture_create() into the command list of a frame
+ * (own transitions, several regions in one frame: directx_ctx_textures_transfer() + directx_ctx_texture_write_region())
+ *
+ * The state transitions order it after the shader reads of the previous frames (same queue) -> no stall on the cpu.
+ *
+ * @see directx_ctx_texture_write_region()
+ *
+ * @return uint64 Bytes used in the upload buffer (incl. the alignment), 0 = nothing recorded
+ */
+static inline
+uint64 directx_ctx_texture_update_region(
+    ID3D12GraphicsCommandList* const __restrict cmd,
+    const DirectXTexture* const __restrict texture,
+    const DirectXBuffer* const __restrict staging, uint64 staging_offset,
+    const void* const __restrict pixels, int32 src_row_pixels,
+    int32 x, int32 y, int32 width, int32 height, int32 pixel_size
+) NO_EXCEPT
+{
+    const uint64 offset = ALIGN_UP(staging_offset, (uint64) D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+    const uint64 row_pitch = ALIGN_UP((uint64) width * pixel_size, (uint64) D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    if (!texture->resource || !width || !height || offset + row_pitch * height > staging->size) {
+        return 0;
+    }
+
+    directx_ctx_textures_transfer(cmd, &texture, 1, true);
+    const uint64 used = directx_ctx_texture_write_region(
+        cmd, texture, staging, staging_offset, pixels, src_row_pixels, x, y, width, height, pixel_size
+    );
+    directx_ctx_textures_transfer(cmd, &texture, 1, false);
+
+    return used;
 }
 
 /**

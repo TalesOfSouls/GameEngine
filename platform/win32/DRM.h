@@ -32,7 +32,7 @@ bool drm_prevent_debugger_attach() NO_EXCEPT
 #define ProcessDebugPort 7
 #define ProcessDebugObjectHandle 0x1E
 #define ProcessDebugFlags 0x1F
-bool drm_debug_object_present() NO_EXCEPT
+bool drm_debug_object_is_present() NO_EXCEPT
 {
     HANDLE self = GetCurrentProcess();
     ULONG_PTR port = 0;
@@ -328,7 +328,7 @@ void drm_process_scan(
 }
 
 // Resolve the module's .text range from its PE headers, hash it.
-bool drm_text_integrity_ok(uint32 expected) NO_EXCEPT
+bool drm_text_integrity_is_ok(uint32 expected) NO_EXCEPT
 {
     const HMODULE mod = GetModuleHandleW(NULL);
     const BYTE* base = (const BYTE *) mod;

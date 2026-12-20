@@ -51,7 +51,7 @@
 #include "../../stdlib/Stdlib.h"
 #include "../../thread/Atomic.h"
 #include "../../thread/ThreadPool.cpp"
-#include "../../system/Allocator.h"
+#include "../../memory/BufferMemory.cpp"
 #include "../../utils/TimeUtils.h"
 
 #define SOFT_TILE_SHIFT 6
@@ -251,8 +251,10 @@ struct SoftRenderer {
     int32 buffer_height;
 
     // BGRA8 sRGB, top-down
+    // Reserved once by soft_init() for pixel_capacity pixels (buffer_width * buffer_height never exceeds it)
     uint32* color;
     f32* depth;
+    size_t pixel_capacity;
 
     int32 tiles_x;
     int32 tiles_y;
@@ -350,11 +352,49 @@ uint32 soft_color_encode(const SoftRenderer* const r, f32 cr, f32 cg, f32 cb) NO
     return 0xFF000000U | (r->srgb_encode[ir] << 16) | (r->srgb_encode[ig] << 8) | r->srgb_encode[ib];
 }
 
+// Per item: covered tiles + 1 (most items only cover a few tiles)
+#define SOFT_OFFSET_CAPACITY(bin_capacity, item_capacity) ((uint32) (bin_capacity) / 2 + (uint32) (item_capacity) * 2)
+
 /**
- * Creates the renderer (no frame buffers yet, see soft_resize())
+ * Memory of soft_init(): frame buffers + per frame arrays (cache line aligned parts)
+ *
+ * @param size_t pixel_capacity Max. pixels of the frame buffers (buffer_width * buffer_height, multiples of SOFT_TILE_SIZE)
+ * @param int32 tri_capacity    Max. setup primitives per frame
+ * @param int32 bin_capacity    Max. primitive tile references per frame
+ * @param int32 item_capacity   Max. geometry items per frame
+ * @param int32 draw_capacity   Max. draws per frame
+ * @param int32 state_capacity  Max. draw states per frame
+ *
+ * @return size_t
+ */
+CONSTEXPR FORCE_INLINE
+size_t soft_memory_size(
+    size_t pixel_capacity,
+    int32 tri_capacity,
+    int32 bin_capacity,
+    int32 item_capacity,
+    int32 draw_capacity,
+    int32 state_capacity
+) NO_EXCEPT
+{
+    return ALIGN_UP(sizeof(uint32) * pixel_capacity, ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(f32) * pixel_capacity, ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(SoftTri) * ALIGN_UP(tri_capacity, SOFT_TRI_BLOCK), ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(uint32) * bin_capacity, ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(uint32) * SOFT_OFFSET_CAPACITY(bin_capacity, item_capacity), ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(SoftItem) * item_capacity, ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(SoftDraw) * draw_capacity, ASSUMED_CACHE_LINE_SIZE)
+        + ALIGN_UP(sizeof(SoftDrawState) * state_capacity, ASSUMED_CACHE_LINE_SIZE);
+}
+
+/**
+ * Creates the renderer (the frame size is set by soft_resize())
  *
  * @param SoftRenderer* r               Renderer
  * @param ThreadPool*   pool            Thread pool for the workers (NULL = only the calling thread renders)
+ * @param BufferMemory* mem             Memory of the frame buffers + per frame arrays (soft_memory_size() bytes are
+ *                                      taken), owned by the caller (stays valid until soft_free())
+ * @param size_t        pixel_capacity  Max. pixels of the frame buffers (larger frames are rendered smaller and stretched)
  * @param int32         tri_capacity    Max. setup primitives per frame
  * @param int32         bin_capacity    Max. primitive tile references per frame
  * @param int32         item_capacity   Max. geometry items per frame (SOFT_ITEM_PRIMITIVES primitives each)
@@ -366,8 +406,10 @@ uint32 soft_color_encode(const SoftRenderer* const r, f32 cr, f32 cg, f32 cb) NO
  */
 static inline
 void soft_init(
-    SoftRenderer* const r,
-    ThreadPool* const pool,
+    SoftRenderer* const __restrict r,
+    ThreadPool* const __restrict pool,
+    BufferMemory* const __restrict mem,
+    size_t pixel_capacity,
     int32 tri_capacity,
     int32 bin_capacity,
     int32 item_capacity,
@@ -380,24 +422,28 @@ void soft_init(
     r->pool = pool;
     r->steps = steps >= 8 ? 8 : 1;
 
+    // At least one tile
+    r->pixel_capacity = oms_max(pixel_capacity, (size_t) (SOFT_TILE_SIZE * SOFT_TILE_SIZE));
+    r->color = (uint32 *) memory_get(mem, sizeof(uint32) * r->pixel_capacity, ASSUMED_CACHE_LINE_SIZE);
+    r->depth = (f32 *) memory_get(mem, sizeof(f32) * r->pixel_capacity, ASSUMED_CACHE_LINE_SIZE);
+
     r->tri_capacity = (uint32) ALIGN_UP(tri_capacity, SOFT_TRI_BLOCK);
-    r->tris = (SoftTri *) platform_alloc_aligned(sizeof(SoftTri) * r->tri_capacity, 0, ASSUMED_CACHE_LINE_SIZE);
+    r->tris = (SoftTri *) memory_get(mem, sizeof(SoftTri) * r->tri_capacity, ASSUMED_CACHE_LINE_SIZE);
 
     r->bin_capacity = (uint32) bin_capacity;
-    r->bins = (uint32 *) platform_alloc_aligned(sizeof(uint32) * r->bin_capacity, 0, ASSUMED_CACHE_LINE_SIZE);
+    r->bins = (uint32 *) memory_get(mem, sizeof(uint32) * r->bin_capacity, ASSUMED_CACHE_LINE_SIZE);
 
-    // Per item: covered tiles + 1 (most items only cover a few tiles)
-    r->offset_capacity = (uint32) bin_capacity / 2 + (uint32) item_capacity * 2;
-    r->offsets = (uint32 *) platform_alloc_aligned(sizeof(uint32) * r->offset_capacity, 0, ASSUMED_CACHE_LINE_SIZE);
+    r->offset_capacity = SOFT_OFFSET_CAPACITY(bin_capacity, item_capacity);
+    r->offsets = (uint32 *) memory_get(mem, sizeof(uint32) * r->offset_capacity, ASSUMED_CACHE_LINE_SIZE);
 
     r->item_capacity = item_capacity;
-    r->items = (SoftItem *) platform_alloc_aligned(sizeof(SoftItem) * item_capacity, 0, ASSUMED_CACHE_LINE_SIZE);
+    r->items = (SoftItem *) memory_get(mem, sizeof(SoftItem) * item_capacity, ASSUMED_CACHE_LINE_SIZE);
 
     r->draw_capacity = draw_capacity;
-    r->draws = (SoftDraw *) platform_alloc_aligned(sizeof(SoftDraw) * draw_capacity, 0, ASSUMED_CACHE_LINE_SIZE);
+    r->draws = (SoftDraw *) memory_get(mem, sizeof(SoftDraw) * draw_capacity, ASSUMED_CACHE_LINE_SIZE);
 
     r->state_capacity = state_capacity;
-    r->states = (SoftDrawState *) platform_alloc_aligned(sizeof(SoftDrawState) * state_capacity, 0, ASSUMED_CACHE_LINE_SIZE);
+    r->states = (SoftDrawState *) memory_get(mem, sizeof(SoftDrawState) * state_capacity, ASSUMED_CACHE_LINE_SIZE);
 
     for (int32 i = 0; i < 256; ++i) {
         const f32 c = (f32) i / 255.0f;
@@ -425,7 +471,7 @@ void soft_wait_idle(SoftRenderer* const r) NO_EXCEPT
 }
 
 /**
- * Releases the memory of the renderer
+ * Stops using the memory of soft_init() (the caller releases it afterwards)
  *
  * @param SoftRenderer* r Renderer
  *
@@ -437,23 +483,24 @@ void soft_free(SoftRenderer* const r) NO_EXCEPT
     // Late workers still check the work counter of the renderer
     soft_wait_idle(r);
 
-    void** const memory[] = {
-        (void **) &r->color, (void **) &r->depth, (void **) &r->tris, (void **) &r->bins,
-        (void **) &r->offsets, (void **) &r->items, (void **) &r->draws, (void **) &r->states
-    };
-
-    for (int32 i = 0; i < ARRAY_COUNT(memory); ++i) {
-        if (*memory[i]) {
-            platform_aligned_free(memory[i]);
-        }
-    }
+    r->color = NULL;
+    r->depth = NULL;
+    r->tris = NULL;
+    r->bins = NULL;
+    r->offsets = NULL;
+    r->items = NULL;
+    r->draws = NULL;
+    r->states = NULL;
 
     r->width = 0;
     r->height = 0;
 }
 
 /**
- * Sets the frame size (re-allocates the frame buffers if the size changed)
+ * Sets the frame size
+ *
+ * If the tile aligned frame doesn't fit into pixel_capacity the frame is reduced with the same aspect ratio
+ * (soft_present() stretches it to the window).
  *
  * @param SoftRenderer* r       Renderer
  * @param int32         width   Width in pixels
@@ -467,13 +514,21 @@ void soft_resize(SoftRenderer* const r, int32 width, int32 height) NO_EXCEPT
     width = oms_clamp(width, 1, 16384);
     height = oms_clamp(height, 1, 16384);
 
-    if (width == r->width && height == r->height) {
-        return;
+    const size_t pixels_requested = (size_t) ALIGN_UP(width, SOFT_TILE_SIZE) * ALIGN_UP(height, SOFT_TILE_SIZE);
+    if (pixels_requested > r->pixel_capacity) {
+        const f32 scale = sqrtf((f32) r->pixel_capacity / (f32) pixels_requested);
+        width = oms_max((int32) ((f32) width * scale), 1);
+        height = oms_max((int32) ((f32) height * scale), 1);
+
+        // The tile alignment can still exceed the capacity
+        while ((size_t) ALIGN_UP(width, SOFT_TILE_SIZE) * ALIGN_UP(height, SOFT_TILE_SIZE) > r->pixel_capacity) {
+            width = oms_max(width - (width >> 6) - 1, 1);
+            height = oms_max(height - (height >> 6) - 1, 1);
+        }
     }
 
-    if (r->color) {
-        platform_aligned_free((void **) &r->color);
-        platform_aligned_free((void **) &r->depth);
+    if (width == r->width && height == r->height) {
+        return;
     }
 
     r->width = width;
@@ -483,10 +538,6 @@ void soft_resize(SoftRenderer* const r, int32 width, int32 height) NO_EXCEPT
     r->tiles_x = r->buffer_width >> SOFT_TILE_SHIFT;
     r->tiles_y = r->buffer_height >> SOFT_TILE_SHIFT;
     r->tile_count = r->tiles_x * r->tiles_y;
-
-    const size_t pixels = (size_t) r->buffer_width * r->buffer_height;
-    r->color = (uint32 *) platform_alloc_aligned(sizeof(uint32) * pixels, 0, ASSUMED_CACHE_LINE_SIZE);
-    r->depth = (f32 *) platform_alloc_aligned(sizeof(f32) * pixels, 0, ASSUMED_CACHE_LINE_SIZE);
 }
 
 /**
@@ -1574,7 +1625,7 @@ static inline
 void soft_frame_render(SoftRenderer* const r) NO_EXCEPT
 {
     // soft_resize() before the first frame
-    ASSERT_TRUE(r->color);
+    ASSERT_TRUE(r->width);
 
     r->tri_used.store(0, memory_order_relaxed);
     r->bin_used.store(0, memory_order_relaxed);

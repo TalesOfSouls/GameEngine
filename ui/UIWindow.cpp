@@ -28,7 +28,7 @@
  */
 UIWindow* ui_window_create(UILayout* const layout, UICore* parent = NULL) NO_EXCEPT
 {
-    UIWindow* const window = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_VIEW_WINDOW, UIWindow, parent);
+    UIWindow* const window = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_VIEW_WINDOW, UIWindow, parent);
 
     // Clicking anywhere on the window focuses it
     window->core.flags = UI_ELEMENT_FLAG_HITBOX;
@@ -84,7 +84,7 @@ UIPanel* ui_window_set_resizable(UILayout* const layout, UIWindow* const window,
         return (UIPanel *) ui_element_get(layout, window->resize_grip);
     }
 
-    UIPanel* const grip = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_VIEW_PANEL, UIPanel, &window->core);
+    UIPanel* const grip = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_VIEW_PANEL, UIPanel, &window->core);
     grip->core.flags = UI_ELEMENT_FLAG_RESIZABLE | UI_ELEMENT_FLAG_HOVERABLE | UI_ELEMENT_FLAG_ALWAYS_ON_TOP;
     grip->core.dimension.align_anchor = UI_ANCHOR_ALIGN_BOTTOM_RIGHT;
     grip->core.dimension.dim_raw = {UI_WINDOW_RESIZE_GRIP_SIZE, UI_WINDOW_RESIZE_GRIP_SIZE};

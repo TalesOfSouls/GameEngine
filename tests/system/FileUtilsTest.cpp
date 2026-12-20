@@ -107,7 +107,7 @@ static void test_file_utils_self_path() {
     TEST_EQUALS(strcmp(directory_cached, directory), 0);
 }
 
-// Utf8 paths with characters outside of the ANSI code page ("ä", "€", "中")
+// Utf8 paths with characters outside of the ANSI code page ("Ã¤", "â‚¬", "ä¸­")
 #define FILE_TEST_UTF8_DIR_LITERAL "./oms_test_files/dir_\xC3\xA4\xE2\x82\xAC\xE4\xB8\xAD"
 #define FILE_TEST_UTF8_NAME_LITERAL "dir_\xC3\xA4\xE2\x82\xAC\xE4\xB8\xAD"
 #define FILE_TEST_UTF8_PATH_LITERAL "./oms_test_files/dir_\xC3\xA4\xE2\x82\xAC\xE4\xB8\xAD/t\xC3\xA4st_\xE4\xB8\xAD.txt"
@@ -126,10 +126,20 @@ static void test_file_utils_utf8_paths() {
     char names[8][64];
     const int32 count = directory_list_subdirectories(parent, (char *) names, 64, 8);
     bool listed = false;
-    for (int32 i = 0; i < count; ++i) {
+    for (int32 i = 0; i < oms_min(count, 8); ++i) {
         listed |= strcmp(names[i], FILE_TEST_UTF8_NAME_LITERAL) == 0;
     }
     TEST_TRUE(listed);
+
+    // Paging: the index of a sub directory is its offset in the list
+    const int32 index = directory_subdirectory_index(parent, FILE_TEST_UTF8_NAME_LITERAL, 64);
+    TEST_TRUE(index >= 0);
+    TEST_EQUALS(directory_subdirectory_index(parent, "does_not_exist", 64), -1);
+
+    char paged[64] = {};
+    TEST_EQUALS(directory_list_subdirectories(parent, paged, 64, 1, index), count);
+    TEST_EQUALS(strcmp(paged, FILE_TEST_UTF8_NAME_LITERAL), 0);
+    TEST_EQUALS(directory_list_subdirectories(parent, NULL, 64, 0), count);
 
     char path[PATH_MAX_LENGTH];
     char moved[PATH_MAX_LENGTH];
@@ -293,7 +303,7 @@ static void test_file_utils_copy_move_delete() {
 #endif
 
 int main() {
-    TEST_INIT(64);
+    TEST_INIT(80);
 
     TEST_RUN(test_file_utils_path_parts);
     TEST_RUN(test_file_utils_self_path);

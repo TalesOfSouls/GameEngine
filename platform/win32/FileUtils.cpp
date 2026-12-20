@@ -71,6 +71,13 @@ static inline DWORD GetFileAttributesWrapper(const char* path) NO_EXCEPT
     return GetFileAttributesW(file_path_wide(wide, path));
 }
 
+static inline bool SetCurrentDirectoryWrapper(const char* path) NO_EXCEPT
+{
+    wchar_t wide[PATH_MAX_LENGTH];
+
+    return SetCurrentDirectoryW(file_path_wide(wide, path));
+}
+
 static inline bool CreateDirectoryWrapper(const char* path, LPSECURITY_ATTRIBUTES lpSecurityAttributes) NO_EXCEPT
 {
     wchar_t wide[PATH_MAX_LENGTH];
@@ -1697,17 +1704,34 @@ bool directory_exists(const char* path) NO_EXCEPT
 }
 
 /**
+ * Sets the working directory of the process
+ *
+ * The file functions resolve "./" paths relative to the executable (relative_to_absolute()), the working directory
+ * is for code that opens relative paths without them (e.g. external libraries)
+ *
+ * @return bool
+ */
+FORCE_INLINE
+bool directory_current_set(const char* path) NO_EXCEPT
+{
+    return SetCurrentDirectoryWrapper(path);
+}
+
+/**
  * Lists the direct sub directories of a directory (not recursive, hidden "." directories are skipped)
  *
  * @param const char*   path        Directory path
  * @param char*         names       Output names (count * name_size chars)
  * @param int32         name_size   Max. size of a name incl. the null terminator (longer names are skipped)
- * @param int32         count       Max. number of names
+ * @param int32         count       Max. number of names that are written (0 = only count, names may be NULL)
+ * @param int32         offset      Sub directories that are skipped before the first written name (paging, the order
+ *                                  is the order of the file system and stays the same as long as the directory
+ *                                  doesn't change)
  *
- * @return int32 Number of names written
+ * @return int32 Number of sub directories (incl. the skipped ones, can be larger than offset + count)
  */
 inline
-int32 directory_list_subdirectories(const char* path, char* names, int32 name_size, int32 count) NO_EXCEPT
+int32 directory_list_subdirectories(const char* path, char* names, int32 name_size, int32 count, int32 offset = 0) NO_EXCEPT
 {
     char search_path[PATH_MAX_LENGTH];
     sprintf_fast(search_path, (int32) sizeof(search_path), "%s/*", path);
@@ -1730,13 +1754,64 @@ int32 directory_list_subdirectories(const char* path, char* names, int32 name_si
             continue;
         }
 
-        memcpy(names + found * name_size, name, name_length + 1);
+        if (found >= offset && found - offset < count) {
+            memcpy(names + (found - offset) * name_size, name, name_length + 1);
+        }
+
         ++found;
-    } while (found < count && FindNextFileW(find, &find_data));
+    } while (FindNextFileW(find, &find_data));
 
     FindClose(find);
 
     return found;
+}
+
+/**
+ * Index of a sub directory in the order of directory_list_subdirectories() (same skipped directories)
+ * -> the index can be used as offset of directory_list_subdirectories()
+ *
+ * @param const char*   path        Directory path
+ * @param const char*   name        Name of the sub directory
+ * @param int32         name_size   Same as in directory_list_subdirectories()
+ *
+ * @return int32 Index or -1 if the sub directory doesn't exist
+ */
+inline
+int32 directory_subdirectory_index(const char* path, const char* name, int32 name_size) NO_EXCEPT
+{
+    char search_path[PATH_MAX_LENGTH];
+    sprintf_fast(search_path, (int32) sizeof(search_path), "%s/*", path);
+
+    WIN32_FIND_DATAW find_data;
+    HANDLE find = FindFirstFileWrapper(search_path, &find_data);
+    if (find == INVALID_HANDLE_VALUE) {
+        return -1;
+    }
+
+    int32 index = -1;
+    int32 found = 0;
+    do {
+        if (!(find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || find_data.cFileName[0] == L'.') {
+            continue;
+        }
+
+        char entry[PATH_MAX_LENGTH];
+        const int32 entry_length = wchar_to_char(entry, find_data.cFileName, (int32) sizeof(entry) - 1);
+        if (entry_length >= name_size) {
+            continue;
+        }
+
+        if (str_compare(entry, name) == 0) {
+            index = found;
+            break;
+        }
+
+        ++found;
+    } while (FindNextFileW(find, &find_data));
+
+    FindClose(find);
+
+    return index;
 }
 
 #endif

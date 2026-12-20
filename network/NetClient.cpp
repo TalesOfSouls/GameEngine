@@ -72,7 +72,133 @@ void net_client_init(NetClient* const __restrict client, BufferMemory* const __r
 }
 
 /**
- * Creates the socket and connects (handshake)
+ * Closes the connection (the socket stays open, the caller closes it)
+ */
+inline
+void net_client_disconnect(NetClient* const client) NO_EXCEPT
+{
+    if (client->conn.state != NET_STATE_CONNECTED) {
+        net_connection_release(&client->conn, &client->pool);
+
+        return;
+    }
+
+    byte packet[NET_MAX_PACKET_SIZE];
+    const int32 size = net_connection_write_disconnect(&client->conn, &client->pool, packet, time_mu());
+    net_connection_release(&client->conn, &client->pool);
+
+    if (size <= 0) {
+        return;
+    }
+
+    // Unreliable -> twice, a lost disconnect only means the server times the connection out
+    socket_send(client->sd, packet, size);
+    socket_send(client->sd, packet, size);
+}
+
+/**
+ * Disconnects and closes the socket
+ */
+inline
+void net_client_close(NetClient* const client) NO_EXCEPT
+{
+    if (client->sd != SOCKET_INVALID) {
+        net_client_disconnect(client);
+    }
+
+    socket_close(&client->sd);
+}
+
+/**
+ * Creates the socket and starts the handshake (first HELLO with the next net_client_open_poll())
+ *
+ * The client must be initialized (net_client_init()). Close it with net_client_close() (also on a timeout).
+ *
+ * @param NetClient*            client          Client
+ * @param const char*           host            Hostname or ip
+ * @param uint16                port            Port
+ * @param const NetSecurity*    security        Static public key of the server and/or pre shared key
+ * @param bool                  non_blocking    true = a receive never waits (ticked clients),
+ *                                              false = a receive waits max. NET_CLIENT_POLL_US (blocking functions)
+ *
+ * @return bool False if the socket couldn't be created (nothing to close)
+ */
+inline
+bool net_client_open_start(
+    NetClient* const __restrict client,
+    const char* const __restrict host,
+    uint16 port,
+    const NetSecurity* const __restrict security,
+    bool non_blocking
+) NO_EXCEPT
+{
+    client->sd = socket_udp_connect(host, port);
+    if (client->sd == SOCKET_INVALID) {
+        return false;
+    }
+
+    const bool configured = non_blocking
+        ? socket_nonblocking_set(client->sd)
+        : socket_receive_timeout_set(client->sd, NET_CLIENT_POLL_US / MILLI_MICRO);
+
+    // A server that isn't running mustn't abort the receive (only Windows: ICMP port unreachable)
+    socket_udp_connreset_ignore(client->sd);
+
+    net_connection_init(&client->conn, false, time_mu());
+
+    if (!configured || !net_client_handshake_begin(&client->conn, security)) {
+        net_connection_release(&client->conn, &client->pool);
+        socket_close(&client->sd);
+
+        return false;
+    }
+
+    client->hello_sent_us = 0;
+    client->hello_pending = true;
+
+    return true;
+}
+
+/**
+ * Continues the handshake: (re-)sends the HELLO and reads the answers of the server
+ *
+ * Non-blocking socket: only handles what already arrived, blocking socket: waits max. NET_CLIENT_POLL_US
+ *
+ * @param NetClient* client Client (net_client_open_start())
+ *
+ * @return bool True once connected
+ */
+inline
+bool net_client_open_poll(NetClient* const client) NO_EXCEPT
+{
+    byte packet[NET_MAX_PACKET_SIZE];
+
+    while (true) {
+        const uint64 now = time_mu();
+        if (client->hello_pending || now >= client->hello_sent_us + NET_CLIENT_HELLO_INTERVAL_US) {
+            socket_send(client->sd, packet, net_client_write_hello(&client->conn, packet));
+            client->hello_sent_us = now;
+            client->hello_pending = false;
+        }
+
+        const int32 received = socket_receive(client->sd, packet, sizeof(packet));
+        if (received <= 0) {
+            return false;
+        }
+
+        const int32 result = net_client_handshake_read(&client->conn, packet, received, time_mu());
+        if (result == NET_HANDSHAKE_CONNECTED) {
+            return true;
+        }
+
+        if (result == NET_HANDSHAKE_COOKIE_RECEIVED) {
+            client->hello_pending = true;
+        }
+    }
+}
+
+/**
+ * Creates the socket and connects (handshake), blocks until connected or timed out
  *
  * The client must be initialized (net_client_init())
  *
@@ -97,59 +223,18 @@ bool net_client_open(
     const void* running_data = NULL
 ) NO_EXCEPT
 {
-    client->sd = socket_udp_connect(host, port);
-    if (client->sd == SOCKET_INVALID) {
+    if (!net_client_open_start(client, host, port, security, false)) {
         return false;
     }
-
-    socket_receive_timeout_set(client->sd, NET_CLIENT_POLL_US / MILLI_MICRO);
-
-    // A server that isn't running mustn't abort the receive (only Windows: ICMP port unreachable)
-    socket_udp_connreset_ignore(client->sd);
 
     const uint64 start = time_mu();
-    net_connection_init(&client->conn, false, start);
-
-    if (!net_client_handshake_begin(&client->conn, security)) {
-        net_connection_release(&client->conn, &client->pool);
-        socket_close(&client->sd);
-
-        return false;
-    }
-
-    byte packet[NET_MAX_PACKET_SIZE];
-    uint64 last_hello = 0;
-    bool send_hello = true;
-
-    while (true) {
-        const uint64 now = time_mu();
-        if (now >= start + timeout_us || (running && !running(running_data))) {
-            break;
-        }
-
-        if (send_hello || now >= last_hello + NET_CLIENT_HELLO_INTERVAL_US) {
-            socket_send(client->sd, packet, net_client_write_hello(&client->conn, packet));
-            last_hello = now;
-            send_hello = false;
-        }
-
-        const int32 received = socket_receive(client->sd, packet, sizeof(packet));
-        if (received <= 0) {
-            continue;
-        }
-
-        const int32 result = net_client_handshake_read(&client->conn, packet, received, time_mu());
-        if (result == NET_HANDSHAKE_CONNECTED) {
+    while (time_mu() < start + timeout_us && (!running || running(running_data))) {
+        if (net_client_open_poll(client)) {
             return true;
         }
-
-        if (result == NET_HANDSHAKE_COOKIE_RECEIVED) {
-            send_hello = true;
-        }
     }
 
-    net_connection_release(&client->conn, &client->pool);
-    socket_close(&client->sd);
+    net_client_close(client);
 
     return false;
 }
@@ -231,7 +316,8 @@ bool net_client_update(NetClient* const client) NO_EXCEPT
  * @param NetClient*    client      Client
  * @param byte*         payload     Output payload (NET_MAX_PAYLOAD_SIZE bytes)
  * @param uint8*        channel     Output channel
- * @param uint32        timeout_us  Max. wait time (0 = one receive, blocks max. the socket timeout)
+ * @param uint32        timeout_us  Max. wait time (0 = one receive: non-blocking socket = returns right away,
+ *                                  blocking socket = waits max. the socket timeout)
  *
  * @return int32 Payload size, NET_READ_NONE on timeout, NET_READ_DISCONNECT or NET_CLIENT_DEAD
  */
@@ -299,6 +385,33 @@ uint32 net_client_next_id(NetClient* const client) NO_EXCEPT
 }
 
 /**
+ * Sends a request message (reliable) without waiting for the response
+ *
+ * The response arrives through net_client_receive() as NET_MESSAGE_RESPONSE with the request id of the request
+ *
+ * @param NetClient*                client  Client
+ * @param const NetRequestPayload*  request Request message (request id + net_message_write())
+ *
+ * @return int32 0 = sent, NET_READ_INVALID (invalid request, too many packets in flight), NET_READ_DISCONNECT
+ */
+inline
+int32 net_client_request_send(NetClient* const __restrict client, const NetRequestPayload* const __restrict request) NO_EXCEPT
+{
+    // 0 = the caller forgot to set the request id, the response could never be matched
+    ASSERT_TRUE(request->request_id);
+
+    if (!request->size || request->size > NET_MAX_PAYLOAD_SIZE) {
+        return NET_READ_INVALID;
+    }
+
+    if (!net_client_send(client, NET_CHANNEL_RELIABLE, request->data, request->size)) {
+        return net_client_is_connected(client) ? NET_READ_INVALID : NET_READ_DISCONNECT;
+    }
+
+    return 0;
+}
+
+/**
  * Sends a request message (reliable) and waits for the response message
  *
  * The caller creates the complete message (request id from net_client_next_id(), then
@@ -346,15 +459,9 @@ int32 net_client_request(
     void* message_data = NULL
 ) NO_EXCEPT
 {
-    // 0 = the caller forgot to set the request id, the response could never be matched
-    ASSERT_TRUE(request->request_id);
-
-    if (!request->size || request->size > NET_MAX_PAYLOAD_SIZE) {
-        return NET_READ_INVALID;
-    }
-
-    if (!net_client_send(client, NET_CHANNEL_RELIABLE, request->data, request->size)) {
-        return net_client_is_connected(client) ? NET_READ_INVALID : NET_READ_DISCONNECT;
+    const int32 sent = net_client_request_send(client, request);
+    if (sent < 0) {
+        return sent;
     }
 
     const uint64 start = time_mu();
@@ -392,44 +499,6 @@ int32 net_client_request(
             on_message(message_data, &header, response + NET_MESSAGE_HEADER_SIZE, available);
         }
     }
-}
-
-/**
- * Closes the connection (the socket stays open, the caller closes it)
- */
-inline
-void net_client_disconnect(NetClient* const client) NO_EXCEPT
-{
-    if (client->conn.state != NET_STATE_CONNECTED) {
-        net_connection_release(&client->conn, &client->pool);
-
-        return;
-    }
-
-    byte packet[NET_MAX_PACKET_SIZE];
-    const int32 size = net_connection_write_disconnect(&client->conn, &client->pool, packet, time_mu());
-    net_connection_release(&client->conn, &client->pool);
-
-    if (size <= 0) {
-        return;
-    }
-
-    // Unreliable -> twice, a lost disconnect only means the server times the connection out
-    socket_send(client->sd, packet, size);
-    socket_send(client->sd, packet, size);
-}
-
-/**
- * Disconnects and closes the socket
- */
-inline
-void net_client_close(NetClient* const client) NO_EXCEPT
-{
-    if (client->sd != SOCKET_INVALID) {
-        net_client_disconnect(client);
-    }
-
-    socket_close(&client->sd);
 }
 
 #endif

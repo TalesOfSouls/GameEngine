@@ -33,9 +33,11 @@ quaternion quat_normalize(const quaternion& q)
 inline
 quaternion quat_axis_angle(const v3_f32& axis, f32 angle_rad)
 {
-    const f32 s = sinf(angle_rad * 0.5f);
+    f32 s;
+    f32 c;
+    SINCOSF(angle_rad * 0.5f, s, c);
 
-    return { axis.x * s, axis.y * s, axis.z * s, cosf(angle_rad * 0.5f) };
+    return { axis.x * s, axis.y * s, axis.z * s, c };
 }
 
 CONSTEXPR inline

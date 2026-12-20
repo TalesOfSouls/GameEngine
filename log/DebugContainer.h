@@ -25,4 +25,36 @@ struct DebugContainer {
     f64 ticks_per_us;
 };
 
+/**
+ * Size of the debug memory of an application at compile time
+ *
+ * Log (always), memory debugger + performance profiler (debug/internal builds), stats counter (LOG_LEVEL > 0).
+ * Every part starts at a cache line.
+ *
+ * @param int32 thread_history_count Threads of the performance profiler history (debug/internal builds)
+ *
+ * @return size_t Size in bytes (multiple of the cache line size)
+ */
+static CONSTEXPR
+size_t debug_memory_size(MAYBE_UNUSED int32 thread_history_count) NO_EXCEPT
+{
+    size_t size = sizeof(LogMemory)
+        + MAX_LOG_LENGTH * MAX_LOG_MESSAGES
+        + ASSUMED_CACHE_LINE_SIZE;
+
+    #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+        size += sizeof(DebugMemoryContainer)
+            + sizeof(PerformanceProfiler*)
+            + sizeof(PerformanceStatHistory)
+            + thread_history_count * sizeof(PerformanceProfileThread)
+            + ASSUMED_CACHE_LINE_SIZE * 5;
+    #endif
+
+    #if LOG_LEVEL > 0
+        size += sizeof(StatCounterHistory) + ASSUMED_CACHE_LINE_SIZE;
+    #endif
+
+    return ALIGN_UP(size, (size_t) ASSUMED_CACHE_LINE_SIZE);
+}
+
 #endif

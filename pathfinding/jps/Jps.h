@@ -446,11 +446,11 @@ void jps_jump_diagonal(JpsSearch* const search, int32 x, int32 y, int32 layer, i
         }
 
         // (cx, cy) is a regular cell -> the plain grid rule is valid for all its moves
-        if (jps_grid_walkable(grid, cx + dx, cy, layer)) {
+        if (jps_grid_is_walkable(grid, cx + dx, cy, layer)) {
             jps_jump_straight(search, cx, cy, layer, d_x, parent, cg);
         }
 
-        if (jps_grid_walkable(grid, cx, cy + dy, layer)) {
+        if (jps_grid_is_walkable(grid, cx, cy + dy, layer)) {
             jps_jump_straight(search, cx, cy, layer, d_y, parent, cg);
         }
 
@@ -607,9 +607,9 @@ int32 jps_find_path(
     search->goal_reached = false;
     search->cost = 0.0f;
 
-    const bool goal_valid = (uint32) goal.z < (uint32) grid->layer_count && jps_grid_walkable(grid, goal.x, goal.y, goal.z);
+    const bool goal_valid = (uint32) goal.z < (uint32) grid->layer_count && jps_grid_is_walkable(grid, goal.x, goal.y, goal.z);
     if ((uint32) start.z >= (uint32) grid->layer_count
-        || !jps_grid_walkable(grid, start.x, start.y, start.z)
+        || !jps_grid_is_walkable(grid, start.x, start.y, start.z)
         || (!goal_valid && !allow_partial)
     ) {
         return 0;

@@ -63,14 +63,45 @@ f64 system_cpu_benchmark(int iterations)
         : 0.0;
 }
 
-uint64 system_private_memory_usage()
+/**
+ * Private memory of the process (/proc/self/statm)
+ *
+ * committed: data + stack pages (Linux has no commit charge per process, reserved pages are included)
+ * resident: resident pages without the shared ones (file mappings, e.g. libraries)
+ *
+ * @param uint64* committed Committed bytes (output)
+ * @param uint64* resident  Resident bytes (output)
+ *
+ * @return void
+ */
+void system_memory_usage(uint64* const __restrict committed, uint64* const __restrict resident) NO_EXCEPT
 {
-    struct rusage usage;
-    if (getrusage(RUSAGE_SELF, &usage) == 0) {
-        return usage.ru_maxrss * 1024;  // Convert from kilobytes to bytes
-    } else {
-        return 0;
+    *committed = 0;
+    *resident = 0;
+
+    FileHandle fp = file_read_handle("/proc/self/statm");
+    char line[256];
+    char internal_buffer[512];
+    ssize_t internal_buffer_size = 0;
+    char* internal_pos = NULL;
+
+    if (file_read_line(fp, line, sizeof(line), internal_buffer, &internal_buffer_size, &internal_pos)) {
+        // Pages: size resident shared text lib data dt (separated by single spaces)
+        int64 fields[6] = {};
+        const char* pos = line;
+        for (int32 i = 0; i < ARRAY_COUNT(fields) && *pos; ++i) {
+            fields[i] = str_to_int(pos, &pos);
+            if (*pos == ' ') {
+                ++pos;
+            }
+        }
+
+        const int64 page_size = (int64) sysconf(_SC_PAGESIZE);
+        *resident = (uint64) oms_max(fields[1] - fields[2], (int64) 0) * page_size;
+        *committed = (uint64) fields[5] * page_size;
     }
+
+    file_close_handle(fp);
 }
 
 inline
@@ -505,7 +536,7 @@ bool monitor_supports_higher_hz() NO_EXCEPT
         return false;
     }
 
-    const bool higher = display_server_higher_hz_available();
+    const bool higher = display_server_has_higher_hz();
 
     display_server_disconnect();
 
@@ -601,7 +632,7 @@ static inline void hardware_id_upper(char* value) NO_EXCEPT
     }
 }
 
-static inline bool hardware_id_ignored(const char* const value) NO_EXCEPT
+static inline bool hardware_id_is_ignored(const char* const value) NO_EXCEPT
 {
     static const char* const ignored[] = {
         "none",
@@ -675,7 +706,7 @@ static inline void hardware_id_read_dmi(
         hardware_id_upper(out);
     }
 
-    if (hardware_id_ignored(out)) {
+    if (hardware_id_is_ignored(out)) {
         out[0] = '\0';
     }
 }
@@ -799,7 +830,7 @@ void hardware_id_get(HardwareId* const __restrict id, const SystemInfo* const __
     hardware_id_gpu_collect(id);
 }
 
-static inline bool hardware_id_known_vm_string(const char* const value) NO_EXCEPT
+static inline bool hardware_id_is_known_vm_string(const char* const value) NO_EXCEPT
 {
     static const char* const markers[] = {
         "vmware",
@@ -851,8 +882,8 @@ bool system_is_virtual_machine(const SystemInfo* const info) NO_EXCEPT
     }
 
     if (info) {
-        if (hardware_id_known_vm_string(info->hardware.system_vendor)
-            || hardware_id_known_vm_string(info->hardware.system_product)
+        if (hardware_id_is_known_vm_string(info->hardware.system_vendor)
+            || hardware_id_is_known_vm_string(info->hardware.system_product)
         ) {
             return true;
         }

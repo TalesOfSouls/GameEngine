@@ -47,33 +47,33 @@ static void test_view_cone_sphere_visible() {
     const ViewCone cone = test_cone();
 
     // In front of the camera
-    TEST_TRUE(view_cone_sphere_visible(&cone, { 0.0f, 0.0f, -10.0f }, 1.0f));
+    TEST_TRUE(view_cone_sphere_is_visible(&cone, { 0.0f, 0.0f, -10.0f }, 1.0f));
 
     // Behind the camera
-    TEST_FALSE(view_cone_sphere_visible(&cone, { 0.0f, 0.0f, 10.0f }, 1.0f));
+    TEST_FALSE(view_cone_sphere_is_visible(&cone, { 0.0f, 0.0f, 10.0f }, 1.0f));
 
     // The camera is inside of the sphere (also behind the camera)
-    TEST_TRUE(view_cone_sphere_visible(&cone, { 0.0f, 0.0f, 1.0f }, 2.0f));
+    TEST_TRUE(view_cone_sphere_is_visible(&cone, { 0.0f, 0.0f, 1.0f }, 2.0f));
 
     // Outside of the cone (80° to the side), but a large sphere reaches into it
-    TEST_FALSE(view_cone_sphere_visible(&cone, { 10.0f, 0.0f, -1.76f }, 1.0f));
-    TEST_TRUE(view_cone_sphere_visible(&cone, { 10.0f, 0.0f, -1.76f }, 6.0f));
+    TEST_FALSE(view_cone_sphere_is_visible(&cone, { 10.0f, 0.0f, -1.76f }, 1.0f));
+    TEST_TRUE(view_cone_sphere_is_visible(&cone, { 10.0f, 0.0f, -1.76f }, 6.0f));
 }
 
 static void test_view_cone_sphere_inside() {
     const ViewCone cone = test_cone();
 
-    TEST_TRUE(view_cone_sphere_inside(&cone, { 0.0f, 0.0f, -10.0f }, 1.0f));
+    TEST_TRUE(view_cone_sphere_is_inside(&cone, { 0.0f, 0.0f, -10.0f }, 1.0f));
 
     // Visible but crossing the cone surface
-    TEST_TRUE(view_cone_sphere_visible(&cone, { 0.0f, 0.0f, -10.0f }, 9.0f));
-    TEST_FALSE(view_cone_sphere_inside(&cone, { 0.0f, 0.0f, -10.0f }, 9.0f));
+    TEST_TRUE(view_cone_sphere_is_visible(&cone, { 0.0f, 0.0f, -10.0f }, 9.0f));
+    TEST_FALSE(view_cone_sphere_is_inside(&cone, { 0.0f, 0.0f, -10.0f }, 9.0f));
 
     // Inside implies visible
     int32 wrong = 0;
     for (int32 i = 0; i < 64; ++i) {
         const v3_f32 center = { (f32) (i % 8) - 4.0f, (f32) (i / 8) - 4.0f, -6.0f };
-        wrong += view_cone_sphere_inside(&cone, center, 0.5f) && !view_cone_sphere_visible(&cone, center, 0.5f);
+        wrong += view_cone_sphere_is_inside(&cone, center, 0.5f) && !view_cone_sphere_is_visible(&cone, center, 0.5f);
     }
     TEST_EQUALS(wrong, 0);
 }

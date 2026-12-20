@@ -11,6 +11,7 @@
 #include "InputConnectionType.h"
 #include "ControllerType.h"
 #include "ControllerInput.h"
+#include "TouchControls.h"
 
 // How many concurrent key/button presses can be handled (per input device)?
 // Realistic worst cases are higher than it seems:
@@ -139,6 +140,15 @@ struct Hotkey {
     //               WARNING: A context bit the application never sets = the hotkey never fires
     // @type InputContext
     byte context;
+};
+
+// Keys that are bound to a hotkey later by hotkey_bind() (e.g. recorded in a settings window, applied by a button)
+struct HotkeyBinding {
+    // Hotkey (1-indexed like the hotkey enums)
+    uint16 hotkey;
+
+    // The device type follows from the first key (controller prefix or not)
+    int16 keys[MAX_HOTKEY_COMBINATION];
 };
 
 // Entry of the hotkey lookup (Input::hotkey_index): a hotkey of a mapping, found by the first key of the hotkey
@@ -355,6 +365,11 @@ struct Input {
     KBMDevice keyboard;
     KBMDevice mouse;
     ControllerDevice controller;
+
+    // On screen controls of the touch screen of this input (TouchControls.h), they create the controller state
+    // Memory + layout (position, size, ControllerButton) of the application, NULL = no touch screen
+    TouchControl* touch_controls;
+    int32 touch_control_count;
 
     f32 cursor_sensitivity;
 

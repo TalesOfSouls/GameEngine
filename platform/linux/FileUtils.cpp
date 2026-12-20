@@ -211,7 +211,6 @@ void relative_to_absolute(char* path) NO_EXCEPT
     relative_to_absolute(rel, path);
 }
 
-// @todo implement relative path support, similar to UtilsWin32
 inline
 size_t file_size(const char* filename) {
     struct stat buffer;
@@ -744,6 +743,22 @@ bool directory_exists(const char* path) NO_EXCEPT
 }
 
 /**
+ * Sets the working directory of the process
+ *
+ * The file functions resolve "./" paths relative to the executable (relative_to_absolute()), the working directory
+ * is for code that opens relative paths without them (e.g. external libraries)
+ *
+ * @return bool
+ */
+inline
+bool directory_current_set(const char* path) NO_EXCEPT
+{
+    char full_path[PATH_MAX_LENGTH];
+
+    return chdir(file_path_resolve(path, full_path)) == 0;
+}
+
+/**
  * Creates a directory including all missing parent directories
  *
  * @return bool true if the directory exists afterwards
@@ -779,12 +794,15 @@ bool directory_tree_create(const char* path) NO_EXCEPT
  * @param const char*   path        Directory path
  * @param char*         names       Output names (count * name_size chars)
  * @param int32         name_size   Max. size of a name incl. the null terminator (longer names are skipped)
- * @param int32         count       Max. number of names
+ * @param int32         count       Max. number of names that are written (0 = only count, names may be NULL)
+ * @param int32         offset      Sub directories that are skipped before the first written name (paging, the order
+ *                                  is the order of the file system and stays the same as long as the directory
+ *                                  doesn't change)
  *
- * @return int32 Number of names written
+ * @return int32 Number of sub directories (incl. the skipped ones, can be larger than offset + count)
  */
 inline
-int32 directory_list_subdirectories(const char* __restrict path, char* __restrict names, int32 name_size, int32 count) NO_EXCEPT
+int32 directory_list_subdirectories(const char* __restrict path, char* __restrict names, int32 name_size, int32 count, int32 offset = 0) NO_EXCEPT
 {
     char full_path[PATH_MAX_LENGTH];
     const char* abs_path = file_path_resolve(path, full_path);
@@ -796,7 +814,7 @@ int32 directory_list_subdirectories(const char* __restrict path, char* __restric
 
     int32 found = 0;
     const dirent* entry;
-    while (found < count && (entry = readdir(dir)) != NULL) {
+    while ((entry = readdir(dir)) != NULL) {
         if (entry->d_name[0] == '.') {
             continue;
         }
@@ -814,13 +832,70 @@ int32 directory_list_subdirectories(const char* __restrict path, char* __restric
             continue;
         }
 
-        memcpy(names + found * name_size, entry->d_name, name_length + 1);
+        if (found >= offset && found - offset < count) {
+            memcpy(names + (found - offset) * name_size, entry->d_name, name_length + 1);
+        }
+
         ++found;
     }
 
     closedir(dir);
 
     return found;
+}
+
+/**
+ * Index of a sub directory in the order of directory_list_subdirectories() (same skipped directories)
+ * -> the index can be used as offset of directory_list_subdirectories()
+ *
+ * @param const char*   path        Directory path
+ * @param const char*   name        Name of the sub directory
+ * @param int32         name_size   Same as in directory_list_subdirectories()
+ *
+ * @return int32 Index or -1 if the sub directory doesn't exist
+ */
+inline
+int32 directory_subdirectory_index(const char* __restrict path, const char* __restrict name, int32 name_size) NO_EXCEPT
+{
+    char full_path[PATH_MAX_LENGTH];
+    const char* abs_path = file_path_resolve(path, full_path);
+
+    DIR* dir = opendir(abs_path);
+    if (!dir) {
+        return -1;
+    }
+
+    int32 index = -1;
+    int32 found = 0;
+    const dirent* entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (entry->d_name[0] == '.') {
+            continue;
+        }
+
+        char entry_path[PATH_MAX_LENGTH];
+        sprintf_fast(entry_path, sizeof(entry_path), "%s/%s", abs_path, entry->d_name);
+
+        struct stat st;
+        if (stat(entry_path, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            continue;
+        }
+
+        if ((int32) str_length(entry->d_name) >= name_size) {
+            continue;
+        }
+
+        if (str_compare(entry->d_name, name) == 0) {
+            index = found;
+            break;
+        }
+
+        ++found;
+    }
+
+    closedir(dir);
+
+    return index;
 }
 
 /////////////////////////////////////////////////////////////////////////

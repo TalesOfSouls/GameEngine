@@ -117,7 +117,7 @@ uint32 triple_buffer_acquire(atomic<uint32>* __restrict middle, uint32* __restri
 
 // is a new index available?
 FORCE_INLINE
-bool triple_buffer_available(const TripleBufferIndex* const buffer) NO_EXCEPT
+bool triple_buffer_is_available(const TripleBufferIndex* const buffer) NO_EXCEPT
 {
     return buffer->middle.load(memory_order_relaxed) & TB_NEW_FLAG;
 }

@@ -308,7 +308,7 @@ UIColorPicker* ui_color_picker_create(
     const uint32* palette = NULL, int32 palette_count = 0
 ) NO_EXCEPT
 {
-    UIColorPicker* const picker = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_COLOR_PICKER, UIColorPicker, parent);
+    UIColorPicker* const picker = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_COLOR_PICKER, UIColorPicker, parent);
     picker->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     picker->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     picker->core.dimension.dim_raw = {40.0f, UI_DEFAULT_ROW_HEIGHT};
@@ -330,7 +330,7 @@ UIColorPicker* ui_color_picker_create(
     UIPanel* const popup = ui_popup_create(layout, &picker->core);
     picker->popup = ui_element_offset(layout, popup);
 
-    UIColorPanel* const panel = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_COLOR_PANEL, UIColorPanel, &popup->core);
+    UIColorPanel* const panel = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_COLOR_PANEL, UIColorPanel, &popup->core);
     panel->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     panel->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     panel->core.dimension.pos_raw = {UI_COLOR_GAP, UI_COLOR_GAP};

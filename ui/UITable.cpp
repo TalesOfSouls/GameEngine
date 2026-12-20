@@ -42,7 +42,7 @@ UITable* ui_table_create(
     int32 cell_capacity = 0
 ) NO_EXCEPT
 {
-    UITable* const table = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_TABLE, UITable, parent);
+    UITable* const table = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_TABLE, UITable, parent);
     table->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     table->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
 
@@ -111,13 +111,28 @@ void ui_table_set_column_width(UILayout* const layout, UITable* const table, int
     layout->dirty |= UI_LAYOUT_DIRTY;
 }
 
-// Offset of a fixed size cell of a dynamic table (row = row_capacity -> footer)
+// Offset of a fixed size cell of a dynamic table
+// The slot is the index in the cached rows (row - row_first, slot = row_capacity -> footer)
 FORCE_INLINE
-int32 ui_table_cell_offset(const UILayout* const __restrict layout, const UITable* const __restrict table, int32 row, int32 column) NO_EXCEPT
+int32 ui_table_cell_offset(const UILayout* const __restrict layout, const UITable* const __restrict table, int32 slot, int32 column) NO_EXCEPT
 {
     const int32* const rows = (const int32 *) (layout->ui_element_buffer.memory + table->rows);
 
-    return rows[0] + (row * table->column_count + column) * table->cell_capacity;
+    return rows[0] + (slot * table->column_count + column) * table->cell_capacity;
+}
+
+// Is the row cached (always true for rows < row_capacity of tables that aren't virtual)
+CONSTEXPR FORCE_INLINE
+bool ui_table_row_is_cached(const UITable* const table, int32 row) NO_EXCEPT
+{
+    return row >= table->row_first && row - table->row_first < table->row_capacity;
+}
+
+// Amount of cached rows starting at row_first (the rows the owner of a virtual table has to fill)
+CONSTEXPR FORCE_INLINE
+int32 ui_table_window_count(const UITable* const table) NO_EXCEPT
+{
+    return oms_clamp(table->row_count - table->row_first, 0, (int32) table->row_capacity);
 }
 
 // Copies the text into a fixed size cell (truncated), returns true if the content changed
@@ -150,6 +165,7 @@ bool ui_table_cell_copy(UILayout* const layout, const UITable* const table, int3
 
 /**
  * Dynamic tables only: changes the text of a cell
+ * The row must be cached (virtual tables: row_first .. row_first + row_capacity - 1)
  * Too long texts are truncated to cell_capacity - 1 bytes
  * Only marks the ui as dirty if the text changed
  *
@@ -166,13 +182,12 @@ bool ui_table_set_cell(
 {
     ASSERT_TRUE(
         table->cell_capacity
-            && row >= 0
-            && row < table->row_capacity
+            && ui_table_row_is_cached(table, row)
             && column >= 0
             && column < table->column_count
     );
 
-    if (!ui_table_cell_copy(layout, table, ui_table_cell_offset(layout, table, row, column), text)) {
+    if (!ui_table_cell_copy(layout, table, ui_table_cell_offset(layout, table, row - table->row_first, column), text)) {
         return false;
     }
 
@@ -198,13 +213,12 @@ bool ui_table_set_cell(
 {
     ASSERT_TRUE(
         table->cell_capacity
-            && row >= 0
-            && row < table->row_capacity
+            && ui_table_row_is_cached(table, row)
             && column >= 0
             && column < table->column_count
     );
 
-    if (!ui_table_cell_copy(layout, table, ui_table_cell_offset(layout, table, row, column), text, length)) {
+    if (!ui_table_cell_copy(layout, table, ui_table_cell_offset(layout, table, row - table->row_first, column), text, length)) {
         return false;
     }
 
@@ -225,17 +239,17 @@ void ui_table_set_row_color(UILayout* const layout, UITable* const table, int32 
 {
     ASSERT_TRUE(
         table->cell_capacity
-            && row >= 0
-            && row < table->row_capacity
+            && ui_table_row_is_cached(table, row)
             && table->row_text_colors
     );
 
     uint32* const colors = (uint32 *) (layout->ui_element_buffer.memory + table->row_text_colors);
-    if (colors[row] == color) {
+    const int32 slot = row - table->row_first;
+    if (colors[slot] == color) {
         return;
     }
 
-    colors[row] = color;
+    colors[slot] = color;
 
     if (row >= table->row_count) {
         return;
@@ -250,7 +264,7 @@ void ui_table_set_row_color(UILayout* const layout, UITable* const table, int32 
  * The values are not rendered -> changing them doesn't mark the table as changed
  * The values of hidden rows are kept (like the cell content)
  *
- * @return int32* int32[row_capacity], NULL for static tables
+ * @return int32* int32[row_capacity] (index = row - row_first), NULL for static tables
  */
 FORCE_INLINE
 int32* ui_table_row_values(UILayout* const layout, const UITable* const table) NO_EXCEPT
@@ -262,18 +276,22 @@ int32* ui_table_row_values(UILayout* const layout, const UITable* const table) N
 
 /**
  * Dynamic tables only: amount of visible rows (the cell content of hidden rows is kept)
+ * count > row_capacity = virtual table (see UITable), the cached rows stay where they are if possible
+ * -> the owner fills the cached rows after changing the count
  */
 inline
 void ui_table_set_row_count(UILayout* const layout, UITable* const table, int32 count) NO_EXCEPT
 {
-    ASSERT_TRUE(table->cell_capacity);
+    ASSERT_TRUE(table->cell_capacity && count >= 0);
 
-    count = oms_clamp(count, 0, (int32) table->row_capacity);
-    if (count == table->row_count) {
+    const int32 row_first = oms_clamp(table->row_first, 0, oms_max(count - (int32) table->row_capacity, 0));
+    if (count == table->row_count && row_first == table->row_first) {
         return;
     }
 
-    table->row_count = (int16) count;
+    table->row_first = row_first;
+
+    table->row_count = count;
     if (table->selected >= count) {
         table->selected = -1;
     }
@@ -347,12 +365,13 @@ const char* ui_table_cell(const UILayout* const __restrict layout, const UITable
     ASSERT_TRUE(
         row >= 0
             && row < table->row_count
+            && ui_table_row_is_cached(table, row)
             && column >= 0
             && column < table->column_count
     );
 
     const int32* const rows = (const int32 *) (layout->ui_element_buffer.memory + table->rows);
-    return ui_table_row_string(layout, table, rows[row], column);
+    return ui_table_row_string(layout, table, rows[row - table->row_first], column);
 }
 
 // Scrollable body (between header and footer), x, y = top left
@@ -454,7 +473,7 @@ bool ui_table_hover(UILayout* const layout, UITable* const table, int32 row) NO_
         return false;
     }
 
-    table->hovered = (int16) row;
+    table->hovered = row;
     table->core.change_type |= UI_ELEMENT_CHANGE_CONTENT;
     layout->dirty |= UI_LAYOUT_DIRTY;
 
@@ -475,7 +494,43 @@ bool ui_table_select(UILayout* const layout, UITable* const table, int32 row) NO
         return false;
     }
 
-    table->selected = (int16) row;
+    table->selected = row;
+    table->core.change_type |= UI_ELEMENT_CHANGE_CONTENT;
+    layout->dirty |= UI_LAYOUT_DIRTY;
+
+    return true;
+}
+
+/**
+ * Virtual tables: moves the cached rows so that the visible rows are cached
+ * (visible rows in the middle -> scrolling a few rows in either direction doesn't need new rows)
+ * Called by the owner every frame after the input and before the ui is cached
+ *
+ * @return bool true if the cached rows moved -> the owner has to fill row_first .. row_first + ui_table_window_count() - 1
+ */
+inline
+bool ui_table_window_update(UILayout* const layout, UITable* const table) NO_EXCEPT
+{
+    int32 first = 0;
+    if (table->row_count > table->row_capacity) {
+        const v4_f32 body = ui_table_body_rect(table);
+        const f32 scroll = ui_scroll_clamp(table->scroll, table->row_height * (f32) table->row_count, body.height);
+        const int32 visible_first = (int32) (scroll / table->row_height);
+        const int32 visible_last = (int32) ((scroll + body.height) / table->row_height);
+
+        first = table->row_first;
+        if (visible_first < first || visible_last >= first + table->row_capacity) {
+            first = visible_first - (table->row_capacity - (visible_last - visible_first + 1)) / 2;
+        }
+
+        first = oms_clamp(first, 0, table->row_count - (int32) table->row_capacity);
+    }
+
+    if (first == table->row_first) {
+        return false;
+    }
+
+    table->row_first = first;
     table->core.change_type |= UI_ELEMENT_CHANGE_CONTENT;
     layout->dirty |= UI_LAYOUT_DIRTY;
 
@@ -483,13 +538,14 @@ bool ui_table_select(UILayout* const layout, UITable* const table, int32 row) NO
 }
 
 // Scrolls the body so that the row is visible
+// Before the first ui_cache() the size of the table is unknown -> the row becomes the first visible row
 inline
 void ui_table_scroll_to_row(UILayout* const layout, UITable* const table, int32 row) NO_EXCEPT
 {
     const f32 view = ui_table_body_rect(table).height;
     const f32 top = (f32) row * table->row_height;
 
-    if (top < table->scroll) {
+    if (top < table->scroll || view <= 0.0f) {
         ui_table_scroll_set(layout, table, top);
     } else if (top + table->row_height > table->scroll + view) {
         ui_table_scroll_set(layout, table, top + table->row_height - view);
@@ -616,11 +672,17 @@ void ui_table_cache(
             : NULL;
 
         for (int32 row = first_row; row <= last_row; ++row) {
+            // Virtual tables: rows that are not cached (yet) stay empty
+            if (!ui_table_row_is_cached(table, row)) {
+                continue;
+            }
+
             const f32 row_y = body.y + scroll - table->row_height * (f32) row;
+            const int32 slot = row - table->row_first;
 
             // Per row text color, e.g. log severity
-            const uint32 color = (text_colors && text_colors[row]) ? text_colors[row] : table->font.color;
-            ui_table_row_vertices(layout, table, rows[row], table->cell_capacity != 0, row_y, width, color, body_clip, *zindex, mem);
+            const uint32 color = (text_colors && text_colors[slot]) ? text_colors[slot] : table->font.color;
+            ui_table_row_vertices(layout, table, rows[slot], table->cell_capacity != 0, row_y, width, color, body_clip, *zindex, mem);
         }
 
         ui_vertices_clip_or_remove(vertices, indices, vertex_start, index_start, body_clip);

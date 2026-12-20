@@ -91,7 +91,6 @@ bool direct_sound_settings_load(
     memset(&buffer_desc2, 0, sizeof(DSBUFFERDESC));
 
     buffer_desc2.dwSize = sizeof(DSBUFFERDESC);
-    // @todo check alternative flags
     buffer_desc2.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLFX | DSBCAPS_CTRLVOLUME | DSBCAPS_GETCURRENTPOSITION2;
     buffer_desc2.dwBufferBytes = setting->buffer_size;
     buffer_desc2.lpwfxFormat = &wf;

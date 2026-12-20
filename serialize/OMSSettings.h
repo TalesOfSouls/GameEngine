@@ -8,6 +8,7 @@
 #define COMS_SERIALIZE_OMSSETTINGS_H
 
 #include "../stdlib/Stdlib.h"
+#include "../utils/StringUtils.h"
 
 struct SettingsMatch {
     const char* name;
@@ -297,17 +298,20 @@ bool settings_array_element(DataType type, DataType* const __restrict element_ty
  * Writes the new version of an existing line of a settings file
  *      "name[2] 5"         -> only this array element is written
  *      "name 5 // comment" -> the comment is kept
- *      "name"              -> stays without value as long as the value is empty/0 (e.g. "not set" settings)
+ *      "name"              -> stays without value as long as the value is empty/0 (e.g. "not set" settings),
+ *                             unless write is set
  *
  * @param const char*   line        Existing line (without line break)
  * @param int32         name_length Length of the name at the beginning of the line
+ * @param bool          write       Always write the value (also 0 into a line without value)
  */
 static inline
 char* settings_save_existing_line(
     const void* const __restrict settings_data,
     const SettingsMatch* const __restrict match, int32 match_index,
     const char* const __restrict line, int32 name_length,
-    char* __restrict out
+    char* __restrict out,
+    bool write = false
 ) NO_EXCEPT
 {
     const SettingsMatch* const setting = &match[match_index];
@@ -354,7 +358,7 @@ char* settings_save_existing_line(
         out = settings_save_line(settings_data, match, match_index, out);
     }
 
-    if (!has_value) {
+    if (!has_value && !write) {
         // Only zeros (or nothing) -> keep the line without value
         const char* value = start + name_length;
         while (*value && *value != ' ') {
@@ -423,9 +427,12 @@ bool settings_file_contains(const char* __restrict in, const char* __restrict na
 /**
  * Creates a new settings file content based on an existing file
  * Comments, empty lines and unknown settings are kept, the values of known settings are replaced
- * Settings that are not in the old file are NOT added
+ * Settings that are not in the old file are NOT added, unless write is set for them
  *
- * @param const char* in Content of the existing file (NULL or "" = empty file)
+ * @param const char*   in      Content of the existing file (NULL or "" = empty file)
+ * @param const bool*   write   Per match entry: always write the value (also 0 into a line without value)
+ *                              + append the setting if the file doesn't contain it (NULL = none)
+ *                              The appended lines use the line break of the file (\r\n or \n)
  *
  * @return size_t Length of the output
  */
@@ -434,7 +441,8 @@ size_t settings_save(
     const char* __restrict in,
     char* __restrict out, size_t out_length,
     const SettingsMatch* const __restrict match,
-    int32 match_count
+    int32 match_count,
+    const bool* const __restrict write = NULL
 )  NO_EXCEPT
 {
     char line[2048];
@@ -444,6 +452,8 @@ size_t settings_save(
     if (!in) {
         in = "";
     }
+
+    const char* const in_start = in;
 
     int32 offset;
     while (*in && out_length - (out - start) > sizeof(line) + 128) {
@@ -478,7 +488,7 @@ size_t settings_save(
                 && str_compare(line, match[i].name, name_length) == 0
                 && match[i].name[name_length] == '\0'
             ) {
-                out = settings_save_existing_line(settings_data, match, i, line, name_length, out);
+                out = settings_save_existing_line(settings_data, match, i, line, name_length, out, write && write[i]);
 
                 found = true;
                 break;
@@ -491,6 +501,33 @@ size_t settings_save(
 
         // Couldn't find any match -> just copy old values
         out += str_copy_to_eol(line, out);
+    }
+
+    // Settings that must be written but are not in the file yet (e.g. older files)
+    if (write) {
+        const bool crlf = str_contains(in_start, "\r\n");
+
+        for (int32 i = 0; i < match_count && out_length - (out - start) > sizeof(line) + 128; ++i) {
+            if (!write[i] || settings_file_contains(in_start, match[i].name)) {
+                continue;
+            }
+
+            if (out > start && out[-1] != '\n') {
+                if (crlf) {
+                    *out++ = '\r';
+                }
+
+                *out++ = '\n';
+            }
+
+            out = settings_save_line(settings_data, match, i, out);
+
+            if (crlf) {
+                *out++ = '\r';
+            }
+
+            *out++ = '\n';
+        }
     }
 
     *out = '\0';

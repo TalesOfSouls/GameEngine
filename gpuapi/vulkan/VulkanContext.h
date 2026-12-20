@@ -29,7 +29,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../log/Log.h"
-#include "../../system/Allocator.h"
+#include "../../memory/BufferMemory.cpp"
 #include "../../utils/StringUtils.h"
 
 #if __ANDROID__
@@ -128,6 +128,10 @@ struct VulkanContext {
     // doesn't always catch it (the writes may get lost later) -> always on for this driver
     bool mapped_memory_unreliable;
 
+    // multiDrawIndirect + drawIndirectFirstInstance are enabled: vkCmdDrawIndirect() with many draws
+    // (otherwise one vkCmdDraw() per draw command)
+    bool multi_draw_indirect;
+
     // The window still belongs to another gpu api (VK_ERROR_NATIVE_WINDOW_IN_USE_KHR)
     // Win32: the pixel format of opengl stays on the window after its context is destroyed
     // -> vulkan can only use the window after a restart (or with a new window)
@@ -158,7 +162,7 @@ struct VulkanContext {
  *
  * @return size_t
  */
-FORCE_INLINE
+CONSTEXPR FORCE_INLINE
 size_t vulkan_ctx_memory_size(uint32 image_capacity, uint32 frame_count) NO_EXCEPT
 {
     return (sizeof(VkImage) + sizeof(VkImageView) + sizeof(VkFramebuffer) + sizeof(VkSemaphore)) * image_capacity
@@ -316,20 +320,28 @@ void vulkan_ctx_surface_destroy(VulkanContext* const ctx) NO_EXCEPT
 /**
  * Does the physical device support the swapchain extension?
  *
- * @param VkPhysicalDevice physical_device Physical device
+ * @param VkPhysicalDevice    physical_device Physical device
+ * @param BufferMemory*       scratch         Temporary memory (the head doesn't move)
  *
- * @return bool
+ * @return bool false also if the extension list doesn't fit into scratch
  */
 static inline
-bool vulkan_ctx_device_swapchain_support(VkPhysicalDevice physical_device) NO_EXCEPT
+bool vulkan_ctx_device_swapchain_support(VkPhysicalDevice physical_device, BufferMemory* const scratch) NO_EXCEPT
 {
     uint32 count = 0;
     if (vkEnumerateDeviceExtensionProperties(physical_device, NULL, &count, NULL) != VK_SUCCESS || !count) {
         return false;
     }
 
-    VkExtensionProperties* properties = (VkExtensionProperties *) platform_alloc_aligned(
-        sizeof(VkExtensionProperties) * count, 0, ASSUMED_CACHE_LINE_SIZE
+    const size_t size = sizeof(VkExtensionProperties) * count;
+    if (!buffer_has_space(scratch, size, alignof(VkExtensionProperties))) {
+        LOG_1("[ERROR] Vulkan: %d device extensions don't fit into the scratch memory", (int32) count);
+
+        return false;
+    }
+
+    VkExtensionProperties* const properties = (VkExtensionProperties *) memory_get_temp(
+        scratch, size, alignof(VkExtensionProperties)
     );
     vkEnumerateDeviceExtensionProperties(physical_device, NULL, &count, properties);
 
@@ -340,8 +352,6 @@ bool vulkan_ctx_device_swapchain_support(VkPhysicalDevice physical_device) NO_EX
             break;
         }
     }
-
-    platform_aligned_free((void **) &properties);
 
     return found;
 }
@@ -413,17 +423,42 @@ int32 vulkan_ctx_graphics_queue_family(VkPhysicalDevice physical_device) NO_EXCE
 }
 
 /**
+ * Optional device features that are enabled if the device supports them (sets the flags of the context)
+ *
+ * @param VulkanContext*            ctx         Context (physical_device must be set)
+ * @param VkPhysicalDeviceFeatures* features    Features to enable (output)
+ *
+ * @return void
+ */
+static inline
+void vulkan_ctx_device_features(VulkanContext* const __restrict ctx, VkPhysicalDeviceFeatures* const __restrict features) NO_EXCEPT
+{
+    VkPhysicalDeviceFeatures supported;
+    vkGetPhysicalDeviceFeatures(ctx->physical_device, &supported);
+
+    *features = {};
+
+    // Many draw commands from a buffer with one call (e.g. not on older mobile gpus)
+    ctx->multi_draw_indirect = supported.multiDrawIndirect && supported.drawIndirectFirstInstance;
+    if (ctx->multi_draw_indirect) {
+        features->multiDrawIndirect = VK_TRUE;
+        features->drawIndirectFirstInstance = VK_TRUE;
+    }
+}
+
+/**
  * Picks the physical device + queue family (graphics + present of the surface) and creates the device,
  * the queue and the command pool
  *
  * The surface must exist.
  *
- * @param VulkanContext* ctx Context
+ * @param VulkanContext*  ctx     Context
+ * @param BufferMemory*   scratch Temporary memory (the head doesn't move)
  *
  * @return bool
  */
 static inline
-bool vulkan_ctx_device_create(VulkanContext* const ctx) NO_EXCEPT
+bool vulkan_ctx_device_create(VulkanContext* const __restrict ctx, BufferMemory* const __restrict scratch) NO_EXCEPT
 {
     VkPhysicalDevice devices[VULKAN_CTX_MAX_DEVICES];
     uint32 device_count = ARRAY_COUNT(devices);
@@ -452,7 +487,7 @@ bool vulkan_ctx_device_create(VulkanContext* const ctx) NO_EXCEPT
             }
         }
 
-        if (family < 0 || !vulkan_ctx_device_swapchain_support(devices[d])) {
+        if (family < 0 || !vulkan_ctx_device_swapchain_support(devices[d], scratch)) {
             continue;
         }
 
@@ -484,7 +519,8 @@ bool vulkan_ctx_device_create(VulkanContext* const ctx) NO_EXCEPT
     queue_info.pQueuePriorities = &priority;
 
     const char* extensions[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
-    VkPhysicalDeviceFeatures features = {};
+    VkPhysicalDeviceFeatures features;
+    vulkan_ctx_device_features(ctx, &features);
 
     VkDeviceCreateInfo create_info = {};
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -1475,6 +1511,61 @@ bool vulkan_ctx_command_once_submit(const VulkanContext* const ctx, VkCommandBuf
 }
 
 /**
+ * Creates a device local buffer with initial data (setup, waits for the queue)
+ *
+ * The data is recorded into a command buffer (vkCmdUpdateBuffer, no staging memory) -> meant for small constant data
+ * (e.g. index buffers). size must be a multiple of 4.
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param VulkanBuffer*         buffer  Output
+ * @param const void*           data    Data
+ * @param VkDeviceSize          size    Size in bytes
+ * @param VkBufferUsageFlags    usage   Usage (TRANSFER_DST is added)
+ *
+ * @return bool
+ */
+static inline
+bool vulkan_ctx_buffer_create_data(
+    const VulkanContext* const __restrict ctx,
+    VulkanBuffer* const __restrict buffer,
+    const void* const __restrict data, VkDeviceSize size, VkBufferUsageFlags usage
+) NO_EXCEPT
+{
+    ASSERT_TRUE((size & 3) == 0);
+
+    if (!vulkan_ctx_buffer_create(ctx, buffer, size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false)) {
+        return false;
+    }
+
+    const VkCommandBuffer cmd = vulkan_ctx_command_once_begin(ctx);
+    if (!cmd) {
+        vulkan_ctx_buffer_destroy(ctx, buffer);
+
+        return false;
+    }
+
+    // vkCmdUpdateBuffer limit
+    const VkDeviceSize max_size = 65536;
+
+    const byte* src = (const byte *) data;
+    VkDeviceSize offset = 0;
+    while (offset < size) {
+        const VkDeviceSize chunk = size - offset < max_size ? size - offset : max_size;
+        vkCmdUpdateBuffer(cmd, buffer->buffer, offset, chunk, src + offset);
+        offset += chunk;
+    }
+
+    // The queue waits for the copy (vulkan_ctx_command_once_submit()) -> no barrier for later command buffers
+    if (!vulkan_ctx_command_once_submit(ctx, cmd)) {
+        vulkan_ctx_buffer_destroy(ctx, buffer);
+
+        return false;
+    }
+
+    return true;
+}
+
+/**
  * Writes data into a host visible buffer (vulkan_ctx_buffer_create(..., true))
  *
  * Normally a copy into the mapped memory. If the gpu doesn't see these writes (ctx->mapped_memory_unreliable)
@@ -2024,16 +2115,113 @@ void vulkan_ctx_target_pass_begin(VkCommandBuffer cmd, VkRenderPass render_pass,
 }
 
 /**
- * Records an update of a region of a texture of vulkan_ctx_data_texture_create() into the command buffer of a frame
+ * Makes textures of vulkan_ctx_data_texture_create() writable for the copies of the frame (one barrier for all)
+ *
+ * Waits for the shader reads of the previous frames (same queue, no stall on the cpu).
+ * Must be recorded outside of a render pass, vulkan_ctx_textures_transfer_end() follows the copies.
+ *
+ * @param VkCommandBuffer               cmd         Command buffer of the frame
+ * @param const VulkanTexture* const*   textures    Textures
+ * @param int32                         count       Number of textures (max. VULKAN_CTX_TRANSFER_TEXTURES_MAX)
+ *
+ * @return void
+ */
+#define VULKAN_CTX_TRANSFER_TEXTURES_MAX 16
+
+static inline
+void vulkan_ctx_textures_transfer_begin(VkCommandBuffer cmd, const VulkanTexture* const* const textures, int32 count) NO_EXCEPT
+{
+    ASSERT_TRUE(count <= VULKAN_CTX_TRANSFER_TEXTURES_MAX);
+
+    VkImageMemoryBarrier barriers[VULKAN_CTX_TRANSFER_TEXTURES_MAX];
+    int32 n = 0;
+    for (int32 i = 0; i < count && n < VULKAN_CTX_TRANSFER_TEXTURES_MAX; ++i) {
+        if (!textures[i]->image) {
+            continue;
+        }
+
+        VkImageMemoryBarrier* const barrier = &barriers[n++];
+        *barrier = {};
+        barrier->sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier->oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier->newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier->srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier->dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier->image = textures[i]->image;
+        barrier->subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier->subresourceRange.levelCount = 1;
+        barrier->subresourceRange.layerCount = 1;
+        barrier->srcAccessMask = 0;
+        barrier->dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    }
+
+    if (!n) {
+        return;
+    }
+
+    // Write after read: the previous frames sampled the textures
+    vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, NULL, 0, NULL, (uint32) n, barriers
+    );
+}
+
+/**
+ * The shaders of the frame see the copies into the textures of vulkan_ctx_textures_transfer_begin()
+ *
+ * @param VkCommandBuffer               cmd         Command buffer of the frame
+ * @param const VulkanTexture* const*   textures    Same textures as vulkan_ctx_textures_transfer_begin()
+ * @param int32                         count       Number of textures
+ *
+ * @return void
+ */
+static inline
+void vulkan_ctx_textures_transfer_end(VkCommandBuffer cmd, const VulkanTexture* const* const textures, int32 count) NO_EXCEPT
+{
+    ASSERT_TRUE(count <= VULKAN_CTX_TRANSFER_TEXTURES_MAX);
+
+    VkImageMemoryBarrier barriers[VULKAN_CTX_TRANSFER_TEXTURES_MAX];
+    int32 n = 0;
+    for (int32 i = 0; i < count && n < VULKAN_CTX_TRANSFER_TEXTURES_MAX; ++i) {
+        if (!textures[i]->image) {
+            continue;
+        }
+
+        VkImageMemoryBarrier* const barrier = &barriers[n++];
+        *barrier = {};
+        barrier->sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier->oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier->newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier->srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier->dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier->image = textures[i]->image;
+        barrier->subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier->subresourceRange.levelCount = 1;
+        barrier->subresourceRange.layerCount = 1;
+        barrier->srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier->dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    }
+
+    if (!n) {
+        return;
+    }
+
+    vkCmdPipelineBarrier(
+        cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0, 0, NULL, 0, NULL, (uint32) n, barriers
+    );
+}
+
+/**
+ * Records the copy of a region into a texture between vulkan_ctx_textures_transfer_begin() and _end()
  *
  * The pixels are copied into a staging buffer of the frame (host visible, VK_BUFFER_USAGE_TRANSFER_SRC_BIT) at
- * staging_offset (tightly packed), the copy into the image happens on the gpu. Must be recorded outside of a
- * render pass. The barriers wait for the shader reads of the previous frames (same queue) -> no stall on the cpu.
+ * staging_offset (tightly packed), the copy into the image happens on the gpu.
  * The staging memory must stay unchanged until the frame finished (one staging buffer per frame in flight).
  *
  * @param const VulkanContext*  ctx             Context
  * @param VkCommandBuffer       cmd             Command buffer of the frame
- * @param const VulkanTexture*  texture         Texture
+ * @param const VulkanTexture*  texture         Texture (VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
  * @param const VulkanBuffer*   staging         Staging buffer of the frame
  * @param VkDeviceSize          staging_offset  Offset in the staging buffer (multiple of the pixel size and of 4)
  * @param const void*           pixels          First pixel of the region in the source
@@ -2047,7 +2235,7 @@ void vulkan_ctx_target_pass_begin(VkCommandBuffer cmd, VkRenderPass render_pass,
  * @return VkDeviceSize Bytes used in the staging buffer (0 = nothing recorded)
  */
 static inline
-VkDeviceSize vulkan_ctx_texture_update_region(
+VkDeviceSize vulkan_ctx_texture_write_region(
     const VulkanContext* const __restrict ctx, VkCommandBuffer cmd,
     const VulkanTexture* const __restrict texture,
     const VulkanBuffer* const __restrict staging, VkDeviceSize staging_offset,
@@ -2071,26 +2259,8 @@ VkDeviceSize vulkan_ctx_texture_update_region(
         }
     }
 
+    // Only recorded if the writes are commands (unreliable mapped memory)
     vulkan_ctx_buffer_write_barrier(ctx, cmd);
-
-    VkImageMemoryBarrier barrier = {};
-    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    barrier.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = texture->image;
-    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    barrier.subresourceRange.levelCount = 1;
-    barrier.subresourceRange.layerCount = 1;
-    barrier.srcAccessMask = 0;
-    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-
-    // Write after read: the previous frames sampled the texture
-    vkCmdPipelineBarrier(
-        cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0, 0, NULL, 0, NULL, 1, &barrier
-    );
 
     VkBufferImageCopy region = {};
     region.bufferOffset = staging_offset;
@@ -2101,15 +2271,35 @@ VkDeviceSize vulkan_ctx_texture_update_region(
 
     vkCmdCopyBufferToImage(cmd, staging->buffer, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    return size;
+}
 
-    vkCmdPipelineBarrier(
-        cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        0, 0, NULL, 0, NULL, 1, &barrier
+/**
+ * Records an update of a region of a texture of vulkan_ctx_data_texture_create() into the command buffer of a frame
+ * (own barriers, several regions in one frame: vulkan_ctx_textures_transfer_begin() + vulkan_ctx_texture_write_region())
+ *
+ * @see vulkan_ctx_texture_write_region()
+ *
+ * @return VkDeviceSize Bytes used in the staging buffer (0 = nothing recorded)
+ */
+static inline
+VkDeviceSize vulkan_ctx_texture_update_region(
+    const VulkanContext* const __restrict ctx, VkCommandBuffer cmd,
+    const VulkanTexture* const __restrict texture,
+    const VulkanBuffer* const __restrict staging, VkDeviceSize staging_offset,
+    const void* const __restrict pixels, int32 src_row_pixels,
+    int32 x, int32 y, int32 width, int32 height, int32 pixel_size
+) NO_EXCEPT
+{
+    if (!texture->image || !width || !height || staging_offset + (VkDeviceSize) width * pixel_size * height > staging->size) {
+        return 0;
+    }
+
+    vulkan_ctx_textures_transfer_begin(cmd, &texture, 1);
+    const VkDeviceSize size = vulkan_ctx_texture_write_region(
+        ctx, cmd, texture, staging, staging_offset, pixels, src_row_pixels, x, y, width, height, pixel_size
     );
+    vulkan_ctx_textures_transfer_end(cmd, &texture, 1);
 
     return size;
 }

@@ -21,9 +21,9 @@
 #include "ThreadDefines.h"
 #include "Atomic.h"
 #include "../../../log/PerformanceProfiler.h"
+#include "../../../memory/BufferMemory.h"
 
-// Only in the signature of coms_pthreads_running() (same signature as win32, the memory isn't needed on Linux)
-struct BufferMemory;
+// Only in the signature of coms_pthreads_are_running() (same signature as win32, the memory isn't needed on Linux)
 
 // mask = bit per cpu (same as win32 SetThreadAffinityMask)
 inline
@@ -185,17 +185,17 @@ int32 coms_pthread_detach(coms_pthread_t& thread) NO_EXCEPT
 }
 
 FORCE_INLINE
-bool coms_pthread_running(const coms_pthread_t& thread) NO_EXCEPT
+bool coms_pthread_is_running(const coms_pthread_t& thread) NO_EXCEPT
 {
     return thread.state && thread.state->running.load(memory_order_acquire);
 }
 
 // All threads are still running (same as win32)
 FORCE_INLINE
-bool coms_pthreads_running(const coms_pthread_t* threads, int count, BufferMemory*) NO_EXCEPT
+bool coms_pthreads_are_running(const coms_pthread_t* threads, int count, BufferMemory*) NO_EXCEPT
 {
     for (int i = 0; i < count; ++i) {
-        if (!coms_pthread_running(threads[i])) {
+        if (!coms_pthread_is_running(threads[i])) {
             return false;
         }
     }

@@ -14,7 +14,7 @@
 #include "../../system/FileUtils.cpp"
 #include "../../html/template/HtmlTemplateInterpreter.h"
 
-bool html_template_in_control_structure(const char* __restrict str, const char** __restrict controls, int32 control_length) {
+bool html_template_is_in_control_structure(const char* __restrict str, const char** __restrict controls, int32 control_length) {
     for (int32 i = 0; i < control_length; ++i) {
         if (str_compare(controls[i], str) == 0) {
             return true;
@@ -64,11 +64,11 @@ void html_template_build(const FileBody* in, FileBody* out) {
         }
 
         if (!in_control_structure
-            && html_template_in_control_structure(str, CONTROL_STRUCTURE_START, ARRAY_COUNT(CONTROL_STRUCTURE_START))
+            && html_template_is_in_control_structure(str, CONTROL_STRUCTURE_START, ARRAY_COUNT(CONTROL_STRUCTURE_START))
         ) {
             ++in_control_structure;
         } else if (in_control_structure
-            && html_template_in_control_structure(str, CONTROL_STRUCTURE_END, ARRAY_COUNT(CONTROL_STRUCTURE_END))
+            && html_template_is_in_control_structure(str, CONTROL_STRUCTURE_END, ARRAY_COUNT(CONTROL_STRUCTURE_END))
         ) {
             --in_control_structure;
         }

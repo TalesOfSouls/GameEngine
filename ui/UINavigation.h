@@ -63,7 +63,7 @@ struct UIInputFrame {
 
 // Pointer button is down (pressed or held, a press + release within one tick is not down)
 CONSTEXPR FORCE_INLINE
-bool ui_input_frame_down(byte state) NO_EXCEPT
+bool ui_input_frame_is_down(byte state) NO_EXCEPT
 {
     // Branchless: held or (pressed and not released)
     return ((state & KEY_PRESS_TYPE_HELD) != 0)

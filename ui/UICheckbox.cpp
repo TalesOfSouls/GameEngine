@@ -29,7 +29,7 @@ UICheckbox* ui_checkbox_create(
     UIElementType type = UI_ELEMENT_TYPE_CHECKBOX
 ) NO_EXCEPT
 {
-    UICheckbox* const checkbox = UI_ELEMENT_ALLOC(layout, type, UICheckbox, parent);
+    UICheckbox* const checkbox = UI_ELEMENT_RESERVE(layout, type, UICheckbox, parent);
     checkbox->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE;
     checkbox->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
 

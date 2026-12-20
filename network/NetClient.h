@@ -16,9 +16,14 @@
 /**
  * Client side of the network envelope over a connected UDP socket
  *
- * net_client_open() creates a connected UDP socket with a short receive timeout
- * (NET_CLIENT_POLL_US), the functions use it as their polling interval for
- * re-sends.
+ * Blocking: net_client_open() creates a connected UDP socket with a short receive timeout
+ * (NET_CLIENT_POLL_US), the functions use it as their polling interval for re-sends.
+ *
+ * Non-blocking (e.g. a client that is ticked by a thread that does other work as well):
+ *      net_client_open_start(..., true)        socket without receive wait + first HELLO
+ *      net_client_open_poll() every tick       until it returns true (the caller handles the timeout)
+ *      net_client_request_send()               request without waiting, the response arrives through
+ *      net_client_receive(..., 0) every tick   (matched by NetMessageHeader::request_id)
  *
  * The socket library must be initialized by the caller (socket_init() / socket_cleanup()).
  *
@@ -57,6 +62,10 @@ struct NetClient {
     uint32 next_request_id;
 
     NetConnection conn;
+
+    // Handshake (net_client_open_poll()): time of the last HELLO, a cookie requests the next HELLO right away
+    uint64 hello_sent_us;
+    bool hello_pending;
 
     // Resend buffers of the reliable packets in flight (owned by the caller)
     NetResendPool pool;

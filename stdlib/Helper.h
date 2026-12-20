@@ -210,8 +210,9 @@ CONSTEXPR int32_t array_count_helper(const T (&)[N]) {
 #define MEMSET_ZERO_64(ptr) (*(uint64 *)(ptr) = 0ULL)
 #define MEMSET_ZERO(ptr) (*(size_t *)(ptr) = 0)
 
-// In theory we could use this in places where a string literal is available
+// In theory we can use this in places where a string literal is available
 // and a function requires a string and it's length
+// This is only a performance improvement in debug builds (MSVC) over simple_string_literal
 #define C_STR_LEN(str) str, (int32) sizeof(str) - 1
 
 // Rounds to next pow2 value

@@ -175,9 +175,13 @@ void rand_hash_direction(uint32 seed, f32* const result) NO_EXCEPT
     const f32 phi = rand_hash_percent(rand_hash(seed ^ 0x2C1B3C6DU)) * OMS_TWO_PI_F32;
     const f32 r = sqrtf(oms_max(1.0f - z * z, 0.0f));
 
-    result[0] = r * cosf(phi);
+    f32 sin_phi;
+    f32 cos_phi;
+    SINCOSF(phi, sin_phi, cos_phi);
+
+    result[0] = r * cos_phi;
     result[1] = z;
-    result[2] = r * sinf(phi);
+    result[2] = r * sin_phi;
 }
 
 /**

@@ -163,7 +163,7 @@ static f32 jps_test_reference_cost(const JpsGrid* const grid, v3_int32 start, v3
 /**
  * Checks a path: start/end, every step is a link or a special edge, cost = sum of the steps
  */
-static bool jps_test_path_valid(
+static bool jps_test_path_is_valid(
     const JpsGrid* const grid,
     const v3_int32* const points, int32 count,
     v3_int32 start, v3_int32 end,
@@ -248,7 +248,7 @@ static void test_jps_open_grid() {
     // Diagonal + straight (pruned intermediate jump point -> still 2 points)
     count = jps_find_path(&ctx.search, &ctx.grid, {0, 0, 0}, {150, 40, 0}, path, ARRAY_COUNT(path));
     TEST_EQUALS(count, 2);
-    TEST_TRUE(jps_test_path_valid(&ctx.grid, path, count, {0, 0, 0}, {150, 40, 0}, ctx.search.cost));
+    TEST_TRUE(jps_test_path_is_valid(&ctx.grid, path, count, {0, 0, 0}, {150, 40, 0}, ctx.search.cost));
     TEST_EQUALS_WITH_DELTA(ctx.search.cost, jps_octile(150, 40), 0.001f);
 
     // Start == goal
@@ -319,7 +319,7 @@ static void test_jps_capacity() {
     v3_int32 path[64];
     const int32 count = jps_find_path(&ctx.search, &ctx.grid, {0, 0, 0}, {23, 0, 0}, path, ARRAY_COUNT(path));
     TEST_GREATER_THAN(count, 2);
-    TEST_TRUE(jps_test_path_valid(&ctx.grid, path, count, {0, 0, 0}, {23, 0, 0}, ctx.search.cost));
+    TEST_TRUE(jps_test_path_is_valid(&ctx.grid, path, count, {0, 0, 0}, {23, 0, 0}, ctx.search.cost));
 
     // Too small -> nothing is written, the required capacity is returned
     v3_int32 small_path[2] = { {-7, -7, -7}, {-7, -7, -7} };
@@ -380,7 +380,7 @@ static void test_jps_random_plain() {
 
         ++found;
         errors += count == 0
-            || !jps_test_path_valid(&ctx.grid, _jps_test_points, count, start, goal, ctx.search.cost)
+            || !jps_test_path_is_valid(&ctx.grid, _jps_test_points, count, start, goal, ctx.search.cost)
             || !jps_test_cost_equal(ctx.search.cost, reference);
     }
 
@@ -497,7 +497,7 @@ static void test_jps_random_heightfield() {
                     (int32) (jps_test_random(&seed) % height),
                     (int32) (jps_test_random(&seed) % 2)
                 };
-            } while (!jps_grid_walkable(&ctx.grid, points[p].x, points[p].y, points[p].z));
+            } while (!jps_grid_is_walkable(&ctx.grid, points[p].x, points[p].y, points[p].z));
         }
 
         const int32 count = jps_find_path(&ctx.search, &ctx.grid, points[0], points[1], _jps_test_points, ARRAY_COUNT(_jps_test_points));
@@ -510,7 +510,7 @@ static void test_jps_random_heightfield() {
 
         ++found;
         errors += count == 0
-            || !jps_test_path_valid(&ctx.grid, _jps_test_points, count, points[0], points[1], ctx.search.cost)
+            || !jps_test_path_is_valid(&ctx.grid, _jps_test_points, count, points[0], points[1], ctx.search.cost)
             || !jps_test_cost_equal(ctx.search.cost, reference);
     }
 
@@ -613,7 +613,7 @@ static void test_jps_partial() {
     TEST_GREATER_THAN(count, 0);
     TEST_FALSE(ctx.search.goal_reached);
     TEST_LESSER_THAN(jps_octile(30 - path[count - 1].x, 30 - path[count - 1].y), 9.0f);
-    TEST_TRUE(jps_test_path_valid(&ctx.grid, path, count, {0, 0, 0}, path[count - 1], ctx.search.cost));
+    TEST_TRUE(jps_test_path_is_valid(&ctx.grid, path, count, {0, 0, 0}, path[count - 1], ctx.search.cost));
 
     // Goal outside of the region (e.g. in the next region of a large world): clamped to the region border
     count = jps_find_path(&ctx.search, &ctx.grid, {0, 0, 0}, {39, 10, 0}, path, ARRAY_COUNT(path), true);
@@ -646,7 +646,7 @@ static void test_jps_generation_wrap() {
     ctx.search.generation = 0xFFFF;
     const int32 count = jps_find_path(&ctx.search, &ctx.grid, {0, 0, 0}, {20, 3, 0}, path, ARRAY_COUNT(path));
     TEST_EQUALS(ctx.search.generation, 1);
-    TEST_TRUE(jps_test_path_valid(&ctx.grid, path, count, {0, 0, 0}, {20, 3, 0}, ctx.search.cost));
+    TEST_TRUE(jps_test_path_is_valid(&ctx.grid, path, count, {0, 0, 0}, {20, 3, 0}, ctx.search.cost));
     TEST_EQUALS_WITH_DELTA(ctx.search.cost, jps_octile(20, 3), 0.001f);
 
     buffer_free(&ctx.mem);

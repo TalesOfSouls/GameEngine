@@ -134,6 +134,38 @@ void thrd_buffer_free(BufferMemory* const buf) NO_EXCEPT
     buffer_free(buf);
 }
 
+/**
+ * Changes the committed size of a buffer (buffer_alloc() with max_size > size, the address stays the same)
+ *
+ * The content up to the smaller size is kept, the head is reset (the caller lays out the memory again).
+ * Newly committed pages are zero, the memory that stays committed keeps its content.
+ *
+ * @param BufferMemory* buf     Buffer
+ * @param size_t        size    New size (<= max_size of buffer_alloc())
+ *
+ * @return bool false if the memory can't be committed (the buffer is unchanged)
+ */
+inline
+bool buffer_resize(BufferMemory* const buf, size_t size) NO_EXCEPT
+{
+    ASSERT_TRUE(size);
+    size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
+
+    if (!platform_alloc_aligned_resize(buf->memory, size)) {
+        return false;
+    }
+
+    // The head is reset (same as buffer_reset), the debug region follows the committed size
+    DEBUG_MEMORY_DELETE((uintptr_t) buf->memory, buf->head - buf->memory);
+    DEBUG_MEMORY_RESIZE((uintptr_t) buf->memory, size);
+
+    buf->size = size;
+    buf->end = buf->memory + size;
+    buf->head = buf->memory;
+
+    return true;
+}
+
 inline
 void buffer_free(BufferMemory* const buf, MemoryArena* const mem) NO_EXCEPT
 {
@@ -173,6 +205,23 @@ void thrd_buffer_reset(BufferMemory* const buf) NO_EXCEPT
 {
     SpinlockGuard _guard(&buf->lock, 0);
     buffer_reset(buf);
+}
+
+/**
+ * Does a request fit into the remaining memory (e.g. sizes that come from a driver/runtime)?
+ *
+ * @param const BufferMemory*   buf         Buffer
+ * @param size_t                size        Size of the request
+ * @param int32                 alignment   Alignment of the request
+ *
+ * @return bool
+ */
+FORCE_INLINE
+bool buffer_has_space(const BufferMemory* const buf, size_t size, int32 alignment = sizeof(size_t)) NO_EXCEPT
+{
+    const uintptr_t head = ALIGN_UP((uintptr_t) buf->head, (uintptr_t) alignment);
+
+    return head + ALIGN_UP(size, (size_t) alignment) <= (uintptr_t) buf->end;
 }
 
 inline HOT_CODE

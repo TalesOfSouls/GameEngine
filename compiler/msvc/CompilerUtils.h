@@ -377,7 +377,9 @@ void compiler_memset_aligned_4(void* const dst, int value, size_t size) NO_EXCEP
     #define SWAP_ENDIAN_BIG_64(val) (val)
 #endif
 
-#define SINCOSF(x, s, c) s = sinf(x); c = cosf(x)
-#define SINCOS(x, s, c) s = sin(x); c = cos(x)
+// The MSVC CRT has no sincos -> 2 calls
+// One statement (safe in an if without braces), x is evaluated only once
+#define SINCOSF(x, s, c) do { const f32 sincos_x_ = (x); (s) = sinf(sincos_x_); (c) = cosf(sincos_x_); } while (0)
+#define SINCOS(x, s, c) do { const f64 sincos_x_ = (x); (s) = sin(sincos_x_); (c) = cos(sincos_x_); } while (0)
 
 #endif

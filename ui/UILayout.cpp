@@ -268,7 +268,7 @@ int32 layout_from_data(
  *      textarea:   same as input
  *      select:     options search multi selected on_change background_color border_color border_color_hover option_hover_color check_color font_size font_color
  *      tab:        tabs orientation(horizontal|vertical) active on_change header_size tab_size header_color tab_color tab_color_hover tab_color_active page_color border_color font_size font_color, $page <index>
- *      table:      columns row_capacity cell_capacity widths row footer on_change row_height header_color row_color row_color_alt row_color_hover row_color_selected footer_color border_color font_size font_color
+ *      table:      columns row_capacity(default: dynamic tables 3x visible rows) cell_capacity widths row footer on_change on_range row_height header_color row_color row_color_alt row_color_hover row_color_selected footer_color border_color font_size font_color
  *      colorpicker: type(gradient|palette) color on_change border_color border_color_hover
  *      tooltip:    font_size (only top level)
  *
@@ -624,6 +624,57 @@ char* ui_txt_value_get(
 }
 
 /**
+ * Default cached rows of a dynamic table: UI_TABLE_ROW_CACHE_FACTOR * visible rows
+ * Only the own properties of the node are known when the table is created (no styles, no parent size)
+ * -> a relative height or a height from a style uses UI_TABLE_ROW_CAPACITY_DEFAULT (set row_capacity instead)
+ *
+ * @param char* buffer Value buffer (UI_TXT_VALUE_LENGTH)
+ *
+ * @return int32 Rows
+ */
+static
+int32 ui_txt_table_row_cache(
+    const UILayoutTxtContext* const ctx,
+    const UIDocument* const doc,
+    const UIDocumentNode* const node,
+    char* const buffer
+) NO_EXCEPT
+{
+    f32 height = 0.0f;
+    bool relative = false;
+    if (ui_txt_value_get(ctx, doc, node, "size", buffer, UI_TXT_VALUE_LENGTH)) {
+        const char* pos = buffer;
+        f32 width = 0.0f;
+        if (!ui_txt_number(&pos, &width) || !ui_txt_number(&pos, &height, &relative)) {
+            height = 0.0f;
+        }
+    }
+
+    // Negative = parent height minus the value, relative = fraction of the parent -> unknown
+    if (relative || height <= 0.0f) {
+        LOG_1("[WARNING] UI layout: table in line %d has no absolute height, row_capacity should be defined", (int32) node->line);
+
+        return UI_TABLE_ROW_CAPACITY_DEFAULT;
+    }
+
+    f32 row_height = UI_DEFAULT_ROW_HEIGHT;
+    if (ui_txt_value_get(ctx, doc, node, "row_height", buffer, UI_TXT_VALUE_LENGTH)) {
+        const char* pos = buffer;
+        if (!ui_txt_number(&pos, &row_height) || row_height <= 0.0f) {
+            row_height = UI_DEFAULT_ROW_HEIGHT;
+        }
+    }
+
+    // Body rows (height - header) rounded up + 1 partially visible row while scrolling = height / row_height rounded up
+    int32 visible = (int32) (height / row_height);
+    if ((f32) visible * row_height < height) {
+        ++visible;
+    }
+
+    return oms_clamp(visible * UI_TABLE_ROW_CACHE_FACTOR, 1, (int32) INT16_MAX);
+}
+
+/**
  * Anchor/align points "left|center|right top|center|bottom"
  *
  * @param bool align true = element point (UI_ALIGN_*), false = parent point (UI_ANCHOR_*)
@@ -881,6 +932,7 @@ static const UITxtField UI_TXT_FIELDS_TABLE[] = {
     UI_TXT_FONT_FIELDS(UITable, font),
     UI_TXT_FIELD("row_height", UI_TXT_FIELD_F32, UITable, row_height),
     UI_TXT_FIELD("on_change", UI_TXT_FIELD_ACTION, UITable, on_change),
+    UI_TXT_FIELD("on_range", UI_TXT_FIELD_ACTION, UITable, on_range),
 };
 
 static const UITxtField UI_TXT_FIELDS_COLOR_PICKER[] = {
@@ -1739,13 +1791,13 @@ UICore* ui_txt_element_create(
         } break;
         case UI_ELEMENT_TYPE_TABLE: {
             char number[16];
-            const int32 row_capacity = ui_txt_value_get(ctx, doc, node, "row_capacity", number, sizeof(number))
-                ? (int32) str_to_int(number)
-                : 32;
-
             const int32 cell_capacity = ui_txt_value_get(ctx, doc, node, "cell_capacity", number, sizeof(number))
                 ? (int32) str_to_int(number)
                 : 0;
+
+            const int32 row_capacity = ui_txt_value_get(ctx, doc, node, "row_capacity", number, sizeof(number))
+                ? (int32) str_to_int(number)
+                : (cell_capacity > 0 ? ui_txt_table_row_cache(ctx, doc, node, value) : UI_TABLE_ROW_CAPACITY_DEFAULT);
 
             int32 count = 0;
             if (ui_txt_value_get(ctx, doc, node, "columns", value, UI_TXT_VALUE_LENGTH)) {
@@ -2175,7 +2227,7 @@ const byte* ui_layout_bin_string_read(const byte* in, UIDocumentString* const st
 }
 
 CONSTEXPR FORCE_INLINE
-bool ui_layout_bin_string_valid(UIDocumentString str, int32 pool_size) NO_EXCEPT
+bool ui_layout_bin_string_is_valid(UIDocumentString str, int32 pool_size) NO_EXCEPT
 {
     return str.offset >= 0 && str.length >= 0 && str.offset + str.length <= pool_size;
 }
@@ -2222,8 +2274,8 @@ bool ui_layout_bin_document_read(
         in = read_le(in, &node->last_child);
         in = read_le(in, &node->next_sibling);
 
-        if (!ui_layout_bin_string_valid(node->type, header->pool_size)
-            || !ui_layout_bin_string_valid(node->name, header->pool_size)
+        if (!ui_layout_bin_string_is_valid(node->type, header->pool_size)
+            || !ui_layout_bin_string_is_valid(node->name, header->pool_size)
             || (uint32) node->first_property >= (uint32) header->property_count
             || (uint32) node->last_property >= (uint32) header->property_count
             || (uint32) node->first_child >= (uint32) header->node_count
@@ -2241,8 +2293,8 @@ bool ui_layout_bin_document_read(
         in = read_le(in, &property->next);
         in = read_le(in, &property->line);
 
-        if (!ui_layout_bin_string_valid(property->key, header->pool_size)
-            || !ui_layout_bin_string_valid(property->value, header->pool_size)
+        if (!ui_layout_bin_string_is_valid(property->key, header->pool_size)
+            || !ui_layout_bin_string_is_valid(property->value, header->pool_size)
             || (uint32) property->next >= (uint32) header->property_count
         ) {
             return false;

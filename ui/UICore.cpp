@@ -42,17 +42,6 @@ UICore* ui_element_get(const UILayout* const __restrict layout, const char* __re
 }
 
 /**
- * SimpleString version, the length is known
- * A string literal uses the (name, length) version: ui_element_get(layout, C_STR_LEN("name"))
- * The const char* version has to calculate the length on every call
- */
-FORCE_INLINE
-UICore* ui_element_get(const UILayout* const layout, SimpleString<const char> str) NO_EXCEPT
-{
-    return ui_element_get(layout, str.str, str.length);
-}
-
-/**
  * Element by name with a caller owned cached position of its offset (for elements that are needed every tick)
  * The cache MUST be reset (= 0) if the layout is rebuilt (the offsets change)
  *
@@ -87,12 +76,6 @@ int32 ui_element_offset(const UILayout* const layout, const char* name, int32 le
 }
 
 FORCE_INLINE
-int32 ui_element_offset(const UILayout* const layout, SimpleString<const char> name) NO_EXCEPT
-{
-    return ui_element_offset(layout, name.str, name.length);
-}
-
-FORCE_INLINE
 UICore* ui_element_cached_get(UILayout* const layout, int32* const cache, SimpleString<const char> str) NO_EXCEPT
 {
     if (!*cache) {
@@ -121,19 +104,21 @@ UICore* ui_element_parent(const UILayout* const __restrict layout, const UICore*
  *          In such situations you must implement your own visibility function
  *
  * @param UILayout* layout  UI layout
- * @param int32     offset  Element offset
+ * @param int32     offset  Element offset (0 = no element, nothing happens)
  * @param bool      visible Visibility
  *
- * @return void
+ * @return bool true if the visibility changed
  */
 inline
-void ui_element_visibility(UILayout* const layout, int32 offset, bool visible) NO_EXCEPT
+bool ui_element_visibility_set(UILayout* const layout, int32 offset, bool visible) NO_EXCEPT
 {
-    ASSERT_TRUE(offset);
+    if (!offset) {
+        return false;
+    }
 
     UICore* const core = ui_element_get(layout, offset);
     if (((core->state & UI_STATE_HIDDEN) == 0) == visible) {
-        return;
+        return false;
     }
 
     if (visible) {
@@ -144,6 +129,8 @@ void ui_element_visibility(UILayout* const layout, int32 offset, bool visible) N
 
     core->change_type |= UI_ELEMENT_CHANGE_CONTENT;
     layout->dirty |= UI_LAYOUT_DIRTY;
+
+    return true;
 }
 
 CONSTEXPR inline
@@ -304,12 +291,12 @@ void ui_element_link(
 }
 
 /**
- * Allocates a zeroed element and links it as the last child of parent
+ * Reserves a zeroed element in the element buffer of the layout and links it as the last child of parent
  *
  * @param UICore* parent NULL = root
  */
 static inline
-UICore* ui_element_alloc(
+UICore* ui_element_reserve(
     UILayout* const __restrict layout,
     UIElementType type,
     int32 size,
@@ -334,8 +321,8 @@ UICore* ui_element_alloc(
     return element;
 }
 
-#define UI_ELEMENT_ALLOC(layout, type_enum, struct_type, parent) \
-    ((struct_type *) ui_element_alloc((layout), (type_enum), (int32) sizeof(struct_type), (int32) alignof(struct_type), (UICore *) (parent)))
+#define UI_ELEMENT_RESERVE(layout, type_enum, struct_type, parent) \
+    ((struct_type *) ui_element_reserve((layout), (type_enum), (int32) sizeof(struct_type), (int32) alignof(struct_type), (UICore *) (parent)))
 
 /**
  * Moves the element (incl. its subtree) to the end of its siblings -> it is drawn on top of them
@@ -417,7 +404,7 @@ UICore* ui_custom_create(
     UICore* parent = NULL
 ) NO_EXCEPT
 {
-    UICore* const element = ui_element_alloc(
+    UICore* const element = ui_element_reserve(
         layout, UI_ELEMENT_TYPE_CUSTOM,
         (int32) sizeof(UICore), (int32) alignof(UICore),
         parent

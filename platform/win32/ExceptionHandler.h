@@ -16,16 +16,12 @@
 
 #include "libs/dbghelp.h"
 
-// The dbghelp functions are loaded at runtime (dbghelp_init), they are NULL if the library couldn't be loaded
-#if defined(COMS_IMPLICIT_LINKING) && COMS_IMPLICIT_LINKING
-    #define DBGHELP_LOADED(f) true
-#else
-    #define DBGHELP_LOADED(f) ((f) != NULL)
-#endif
+// False if dbghelp.dll couldn't be loaded in exception_handling_init() (no stack traces + minidumps then)
+static bool _exception_has_dbghelp = false;
 
 void create_minidump(EXCEPTION_POINTERS* exception_pointers) NO_EXCEPT
 {
-    if (!DBGHELP_LOADED(DBGHELP_MiniDumpWriteDump)) {
+    if (!_exception_has_dbghelp) {
         return;
     }
 
@@ -56,7 +52,7 @@ void create_minidump(EXCEPTION_POINTERS* exception_pointers) NO_EXCEPT
 
 void log_stack_trace(CONTEXT* context) NO_EXCEPT
 {
-    if (!DBGHELP_LOADED(DBGHELP_StackWalk64) || !DBGHELP_LOADED(DBGHELP_SymInitialize)) {
+    if (!_exception_has_dbghelp) {
         LOG_1("Stack trace: dbghelp.dll not available");
         return;
     }
@@ -140,6 +136,10 @@ void log_stack_trace(CONTEXT* context) NO_EXCEPT
 
 void print_stack_trace(CONTEXT* context) NO_EXCEPT
 {
+    if (!_exception_has_dbghelp) {
+        return;
+    }
+
     HANDLE process = GetCurrentProcess();
     HANDLE thread = GetCurrentThread();
 
@@ -236,10 +236,9 @@ void exception_file_write(HANDLE file, const char* const text) NO_EXCEPT
 }
 
 static inline
-bool exception_dbghelp_available() NO_EXCEPT
+bool exception_dbghelp_is_available() NO_EXCEPT
 {
-    return DBGHELP_LOADED(DBGHELP_StackWalk64) && DBGHELP_LOADED(DBGHELP_SymInitialize) && DBGHELP_LOADED(DBGHELP_SymFromAddr)
-        && DBGHELP_LOADED(DBGHELP_SymFunctionTableAccess64) && DBGHELP_LOADED(DBGHELP_SymGetModuleBase64);
+    return _exception_has_dbghelp;
 }
 
 /**
@@ -253,7 +252,7 @@ bool exception_dbghelp_available() NO_EXCEPT
 static inline
 int32 exception_stack_collect(HANDLE thread, CONTEXT* const __restrict context, DWORD64* const __restrict addresses, int32 capacity) NO_EXCEPT
 {
-    if (!exception_dbghelp_available()) {
+    if (!exception_dbghelp_is_available()) {
         return 0;
     }
 
@@ -318,7 +317,7 @@ void exception_stack_write(HANDLE file, const DWORD64* const addresses, int32 co
         IMAGEHLP_MODULE64 module_info = {};
         module_info.SizeOfStruct = sizeof(IMAGEHLP_MODULE64);
         const char* module = "?";
-        if (DBGHELP_LOADED(DBGHELP_SymGetModuleInfo64) && DBGHELP_SymGetModuleInfo64(process, address, &module_info)) {
+        if (DBGHELP_SymGetModuleInfo64(process, address, &module_info)) {
             module = module_info.ModuleName;
         }
 
@@ -327,7 +326,7 @@ void exception_stack_write(HANDLE file, const DWORD64* const addresses, int32 co
         DWORD displacement = 0;
 
         char text[1024];
-        if (DBGHELP_LOADED(DBGHELP_SymGetLineFromAddr64) && DBGHELP_SymGetLineFromAddr64(process, address, &displacement, &line)) {
+        if (DBGHELP_SymGetLineFromAddr64(process, address, &displacement, &line)) {
             snprintf(
                 text, sizeof(text), "    %2d %s!%s + 0x%llx    %s:%lu\r\n",
                 i, module, name, (unsigned long long) offset, line.FileName, (unsigned long) line.LineNumber
@@ -347,7 +346,7 @@ void exception_stack_write(HANDLE file, const DWORD64* const addresses, int32 co
 static inline
 void exception_minidump_write(const wchar_t* const __restrict path, EXCEPTION_POINTERS* const __restrict exception_pointers, DWORD thread_id) NO_EXCEPT
 {
-    if (!DBGHELP_LOADED(DBGHELP_MiniDumpWriteDump)) {
+    if (!_exception_has_dbghelp) {
         return;
     }
 
@@ -427,11 +426,9 @@ LONG WINAPI exception_handler_crash_report(EXCEPTION_POINTERS* exception_pointer
 
         DWORD64 addresses[64];
         int32 count = 0;
-        if (exception_dbghelp_available()) {
+        if (exception_dbghelp_is_available()) {
             DBGHELP_SymInitialize(GetCurrentProcess(), NULL, TRUE);
-            if (DBGHELP_LOADED(DBGHELP_SymSetOptions)) {
-                DBGHELP_SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
-            }
+            DBGHELP_SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
 
             CONTEXT context = *exception_pointers->ContextRecord;
             count = exception_stack_collect(GetCurrentThread(), &context, addresses, (int32) ARRAY_COUNT(addresses));
@@ -466,16 +463,16 @@ LONG WINAPI exception_handler_crash_report(EXCEPTION_POINTERS* exception_pointer
 static inline
 bool exception_handling_init() NO_EXCEPT
 {
-    bool has_dbghelp = true;
-
     // The stack traces + minidumps need dbghelp.dll
-    #if !(defined(COMS_IMPLICIT_LINKING) && COMS_IMPLICIT_LINKING)
-        has_dbghelp = dbghelp_init();
+    #if defined(COMS_IMPLICIT_LINKING) && COMS_IMPLICIT_LINKING
+        _exception_has_dbghelp = true;
+    #else
+        _exception_has_dbghelp = dbghelp_init();
     #endif
 
     SetUnhandledExceptionFilter(exception_handler_crash_report);
 
-    return has_dbghelp;
+    return _exception_has_dbghelp;
 }
 
 #endif

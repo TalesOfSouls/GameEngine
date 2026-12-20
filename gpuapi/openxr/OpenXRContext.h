@@ -34,7 +34,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../log/Log.h"
-#include "../../system/Allocator.h"
+#include "../../memory/BufferMemory.cpp"
 #include "../../utils/StringUtils.h"
 #include "../../math/matrix/Matrix.h"
 #include "../vulkan/VulkanContext.h"
@@ -135,7 +135,7 @@ struct OpenXRContext {
  *
  * @return size_t
  */
-FORCE_INLINE
+CONSTEXPR FORCE_INLINE
 size_t openxr_ctx_memory_size(uint32 image_capacity) NO_EXCEPT
 {
     return (sizeof(VkImage) + sizeof(VkImageView) + sizeof(VkFramebuffer)) * image_capacity * OPENXR_SWAPCHAIN_SIZE;
@@ -172,12 +172,13 @@ void openxr_ctx_memory_set(OpenXRContext* const __restrict ctx, byte* __restrict
 /**
  * Is an instance extension supported by the runtime?
  *
- * @param const char* name Extension name
+ * @param const char*     name        Extension name
+ * @param BufferMemory*   scratch     Temporary memory (the head doesn't move)
  *
- * @return bool false also if there is no runtime
+ * @return bool false also if there is no runtime or the extension list doesn't fit into scratch
  */
 static inline
-bool openxr_ctx_extension_supported(const char* const name) NO_EXCEPT
+bool openxr_ctx_extension_is_supported(const char* const __restrict name, BufferMemory* const __restrict scratch) NO_EXCEPT
 {
     uint32 count = 0;
     XrResult result = xrEnumerateInstanceExtensionProperties(NULL, 0, &count, NULL);
@@ -187,8 +188,15 @@ bool openxr_ctx_extension_supported(const char* const name) NO_EXCEPT
         return false;
     }
 
-    XrExtensionProperties* properties = (XrExtensionProperties *) platform_alloc_aligned(
-        sizeof(XrExtensionProperties) * count, 0, ASSUMED_CACHE_LINE_SIZE
+    const size_t size = sizeof(XrExtensionProperties) * count;
+    if (!buffer_has_space(scratch, size, alignof(XrExtensionProperties))) {
+        LOG_1("[ERROR] OpenXR: %d extensions don't fit into the scratch memory", (int32) count);
+
+        return false;
+    }
+
+    XrExtensionProperties* const properties = (XrExtensionProperties *) memory_get_temp(
+        scratch, size, alignof(XrExtensionProperties)
     );
 
     for (uint32 i = 0; i < count; ++i) {
@@ -205,8 +213,6 @@ bool openxr_ctx_extension_supported(const char* const name) NO_EXCEPT
             break;
         }
     }
-
-    platform_aligned_free((void **) &properties);
 
     return found;
 }
@@ -235,13 +241,18 @@ bool openxr_ctx_function_get(XrInstance instance, const char* const name, PFN_xr
  *
  * @param OpenXRContext*    ctx         Context
  * @param const char*       app_name    Application name
+ * @param BufferMemory*     scratch     Temporary memory (the head doesn't move)
  *
  * @return bool false = no runtime, no vulkan support of the runtime or no headset
  */
 static inline
-bool openxr_ctx_instance_create(OpenXRContext* const __restrict ctx, const char* const __restrict app_name) NO_EXCEPT
+bool openxr_ctx_instance_create(
+    OpenXRContext* const __restrict ctx,
+    const char* const __restrict app_name,
+    BufferMemory* const __restrict scratch
+) NO_EXCEPT
 {
-    if (!openxr_ctx_extension_supported(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME)) {
+    if (!openxr_ctx_extension_is_supported(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME, scratch)) {
         LOG_1("[WARNING] OpenXR: the runtime doesn't support %s", XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME);
 
         return false;
@@ -406,7 +417,8 @@ bool openxr_ctx_vulkan_create(
     queue_info.queueCount = 1;
     queue_info.pQueuePriorities = &priority;
 
-    VkPhysicalDeviceFeatures features = {};
+    VkPhysicalDeviceFeatures features;
+    vulkan_ctx_device_features(vk, &features);
 
     VkDeviceCreateInfo device_info = {};
     device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -540,6 +552,7 @@ void openxr_ctx_swapchain_destroy(
  * @param OpenXRSwapchainType   type    Swapchain
  * @param uint32                width   Width in pixels
  * @param uint32                height  Height in pixels
+ * @param BufferMemory*         scratch Temporary memory (the head doesn't move)
  *
  * @return bool
  */
@@ -548,7 +561,8 @@ bool openxr_ctx_swapchain_create(
     OpenXRContext* const __restrict ctx,
     const VulkanContext* const __restrict vk,
     OpenXRSwapchainType type,
-    uint32 width, uint32 height
+    uint32 width, uint32 height,
+    BufferMemory* const __restrict scratch
 ) NO_EXCEPT
 {
     openxr_ctx_swapchain_destroy(ctx, vk, type);
@@ -589,8 +603,9 @@ bool openxr_ctx_swapchain_create(
         return false;
     }
 
-    XrSwapchainImageVulkan2KHR* xr_images = (XrSwapchainImageVulkan2KHR *) platform_alloc_aligned(
-        sizeof(XrSwapchainImageVulkan2KHR) * image_count, 0, ASSUMED_CACHE_LINE_SIZE
+    // image_count <= image_capacity -> the size is bounded by the context
+    XrSwapchainImageVulkan2KHR* const xr_images = (XrSwapchainImageVulkan2KHR *) memory_get_temp(
+        scratch, sizeof(XrSwapchainImageVulkan2KHR) * image_count, alignof(XrSwapchainImageVulkan2KHR)
     );
 
     for (uint32 i = 0; i < image_count; ++i) {
@@ -607,8 +622,6 @@ bool openxr_ctx_swapchain_create(
             swapchain->images[i] = xr_images[i].image;
         }
     }
-
-    platform_aligned_free((void **) &xr_images);
 
     if (XR_FAILED(result)) {
         LOG_1("[ERROR] OpenXR swapchain images %d: %d", (int32) type, (int32) result);
@@ -681,6 +694,7 @@ bool openxr_ctx_swapchain_create(
  * @param VulkanContext*    vk              Vulkan context
  * @param uint32            quad_width      Width of the quad swapchain in pixels (e.g. the window)
  * @param uint32            quad_height     Height of the quad swapchain in pixels
+ * @param BufferMemory*     scratch         Temporary memory (the head doesn't move)
  *
  * @return bool
  */
@@ -688,7 +702,8 @@ static inline
 bool openxr_ctx_swapchains_create(
     OpenXRContext* const __restrict ctx,
     VulkanContext* const __restrict vk,
-    uint32 quad_width, uint32 quad_height
+    uint32 quad_width, uint32 quad_height,
+    BufferMemory* const __restrict scratch
 ) NO_EXCEPT
 {
     // Color format: sRGB if possible (the shaders write linear colors), the list is ordered by the runtime preference
@@ -756,14 +771,14 @@ bool openxr_ctx_swapchains_create(
     for (int32 i = 0; i < OPENXR_VIEW_COUNT; ++i) {
         if (!openxr_ctx_swapchain_create(
                 ctx, vk, (OpenXRSwapchainType) (OPENXR_SWAPCHAIN_EYE_LEFT + i),
-                view_configs[i].recommendedImageRectWidth, view_configs[i].recommendedImageRectHeight
+                view_configs[i].recommendedImageRectWidth, view_configs[i].recommendedImageRectHeight, scratch
             )
         ) {
             return false;
         }
     }
 
-    if (!openxr_ctx_swapchain_create(ctx, vk, OPENXR_SWAPCHAIN_QUAD, quad_width, quad_height)) {
+    if (!openxr_ctx_swapchain_create(ctx, vk, OPENXR_SWAPCHAIN_QUAD, quad_width, quad_height, scratch)) {
         return false;
     }
 
@@ -781,13 +796,20 @@ bool openxr_ctx_swapchains_create(
  *
  * Waits for the gpu if the swapchain is re-created.
  *
+ * @param OpenXRContext*        ctx     Context
+ * @param const VulkanContext*  vk      Vulkan context
+ * @param uint32                width   Width in pixels
+ * @param uint32                height  Height in pixels
+ * @param BufferMemory*         scratch Temporary memory (the head doesn't move)
+ *
  * @return bool
  */
 static inline
 bool openxr_ctx_quad_resize(
     OpenXRContext* const __restrict ctx,
     const VulkanContext* const __restrict vk,
-    uint32 width, uint32 height
+    uint32 width, uint32 height,
+    BufferMemory* const __restrict scratch
 ) NO_EXCEPT
 {
     const OpenXRSwapchain* const swapchain = &ctx->swapchains[OPENXR_SWAPCHAIN_QUAD];
@@ -799,7 +821,7 @@ bool openxr_ctx_quad_resize(
 
     vkDeviceWaitIdle(vk->device);
 
-    return openxr_ctx_swapchain_create(ctx, vk, OPENXR_SWAPCHAIN_QUAD, width, height);
+    return openxr_ctx_swapchain_create(ctx, vk, OPENXR_SWAPCHAIN_QUAD, width, height, scratch);
 }
 
 /**

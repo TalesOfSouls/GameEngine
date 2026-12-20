@@ -32,7 +32,7 @@ void soft_present(const SoftRenderer* const r, HDC hdc, int32 width, int32 heigh
     ASSERT_TRUE(hdc);
 
     // soft_resize() before the first frame
-    ASSERT_TRUE(r->color);
+    ASSERT_TRUE(r->width);
 
     BITMAPINFO info = {};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);

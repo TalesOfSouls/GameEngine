@@ -69,14 +69,28 @@ f64 system_cpu_benchmark(int iterations)
         : 0.0;
 }
 
+/**
+ * Private memory of the process
+ *
+ * committed: commit charge (PrivateUsage, "Commit size" in the details of the task manager), includes committed pages
+ *      that were never touched (e.g. pre-committed buffers that are only partially used)
+ * resident: private working set (pages in RAM, "Memory" in the processes of the task manager), before Windows 10 21H1
+ *      the working set incl. shared pages (e.g. dlls)
+ *
+ * @param uint64* committed Committed bytes (output)
+ * @param uint64* resident  Resident bytes (output)
+ *
+ * @return void
+ */
 FORCE_INLINE
-uint64 system_private_memory_usage() NO_EXCEPT
+void system_memory_usage(uint64* const __restrict committed, uint64* const __restrict resident) NO_EXCEPT
 {
     PROFILE_DEBUG(PROFILE_SYS_CALL);
 
     // The debug overlay asks for this every frame but the value only changes slowly,
     // so one query per 250 ms is plenty and saves the syscall on all other frames
-    static thread_local uint64 cached_usage = 0;
+    static thread_local uint64 cached_committed = 0;
+    static thread_local uint64 cached_resident = 0;
     static thread_local LONGLONG next_query = 0;
     static thread_local LONGLONG query_interval = 0;
 
@@ -90,15 +104,20 @@ uint64 system_private_memory_usage() NO_EXCEPT
             query_interval = frequency.QuadPart / 4;
         }
 
-        PROCESS_MEMORY_COUNTERS_EX pmc = {};
-        if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *) &pmc, sizeof(pmc))) {
-            cached_usage = pmc.PrivateUsage;
+        // EX2: private working set (Windows 10 21H1+), older versions reject the size or leave the field empty
+        PROCESS_MEMORY_COUNTERS_EX2 pmc = {};
+        if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *) &pmc, sizeof(pmc))
+            || GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *) &pmc, sizeof(PROCESS_MEMORY_COUNTERS_EX))
+        ) {
+            cached_committed = pmc.PrivateUsage;
+            cached_resident = pmc.PrivateWorkingSetSize ? pmc.PrivateWorkingSetSize : pmc.WorkingSetSize;
         }
 
         next_query = now.QuadPart + query_interval;
     }
 
-    return cached_usage;
+    *committed = cached_committed;
+    *resident = cached_resident;
 }
 
 FORCE_INLINE
@@ -1072,7 +1091,7 @@ bool hardware_id_equal_ci(const char* __restrict lhs, const char* __restrict rhs
 }
 
 static inline
-bool hardware_id_ignored(const char* value) NO_EXCEPT
+bool hardware_id_is_ignored(const char* value) NO_EXCEPT
 {
     static const char* const ignored[] = {
         "none",
@@ -1149,7 +1168,7 @@ void hardware_id_copy(
 
     dst[length] = '\0';
 
-    if (hardware_id_ignored(dst)) {
+    if (hardware_id_is_ignored(dst)) {
         dst[0] = '\0';
     }
 }
@@ -1520,7 +1539,7 @@ bool hardware_id_contains_ci(const char* const __restrict value, const char* con
 }
 
 static inline
-bool hardware_id_known_vm_string(const char* const value) NO_EXCEPT
+bool hardware_id_is_known_vm_string(const char* const value) NO_EXCEPT
 {
     static const char* const markers[] = {
         "vmware",
@@ -1570,14 +1589,14 @@ bool system_is_virtual_machine(const SystemInfo* const info) NO_EXCEPT
     memcpy(vendor + 8, &regs[2], 4);
     vendor[12] = '\0';
 
-    if (hardware_id_known_vm_string(vendor)) {
+    if (hardware_id_is_known_vm_string(vendor)) {
         return true;
     }
 #endif
 
     if (info) {
-        if (hardware_id_known_vm_string(info->hardware.system_vendor)
-            || hardware_id_known_vm_string(info->hardware.system_product)
+        if (hardware_id_is_known_vm_string(info->hardware.system_vendor)
+            || hardware_id_is_known_vm_string(info->hardware.system_product)
         ) {
             return true;
         }

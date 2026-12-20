@@ -69,7 +69,7 @@ int32 coms_pthread_join(coms_pthread_t& thread, void**) NO_EXCEPT
 }
 
 FORCE_INLINE
-bool coms_pthreads_running(const coms_pthread_t* threads, int count, BufferMemory* mem) NO_EXCEPT
+bool coms_pthreads_are_running(const coms_pthread_t* threads, int count, BufferMemory* mem) NO_EXCEPT
 {
     HANDLE* h_temp;
     BUFFER_STACK_MEMORY(mem, (byte **) &h_temp, count * sizeof(HANDLE), alignof(HANDLE));
@@ -84,7 +84,7 @@ bool coms_pthreads_running(const coms_pthread_t* threads, int count, BufferMemor
 }
 
 FORCE_INLINE
-bool coms_pthread_running(const coms_pthread_t& thread) NO_EXCEPT
+bool coms_pthread_is_running(const coms_pthread_t& thread) NO_EXCEPT
 {
     DWORD result = WaitForSingleObject(thread.h, 0);
     return result == WAIT_TIMEOUT;

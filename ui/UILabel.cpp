@@ -305,7 +305,7 @@ UILabel* ui_label_create(
     UICore* parent = NULL
 ) NO_EXCEPT
 {
-    UILabel* const label = UI_ELEMENT_ALLOC(layout, UI_ELEMENT_TYPE_LABEL, UILabel, parent);
+    UILabel* const label = UI_ELEMENT_RESERVE(layout, UI_ELEMENT_TYPE_LABEL, UILabel, parent);
     label->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     label->char_type = char_type;
     label->font.size = UI_LABEL_DEFAULT_FONT_SIZE;

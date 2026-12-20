@@ -69,4 +69,113 @@
     #define ASSERT_STRICT(a) ((void)0)
 #endif
 
+// TODO system that automatically fails compilation for todos older than N days
+////////////////////////////////////////////////////////////////////////////////
+
+// Maximum TODO age in days
+#ifndef TODO_DEADLINE
+    #define TODO_DEADLINE 30
+#endif
+
+// Current date (compiler build date), __DATE__ = "Mmm dd yyyy" (day is space padded)
+#define TODO_CURRENT_YEAR                \
+    ((__DATE__[7] - '0') * 1000          \
+     + (__DATE__[8] - '0') * 100         \
+     + (__DATE__[9] - '0') * 10          \
+     + (__DATE__[10] - '0'))
+
+#define TODO_CURRENT_MONTH                                                     \
+    (__DATE__[0] == 'J' && __DATE__[1] == 'a' ? 1                              \
+    : __DATE__[0] == 'F' ? 2                                                   \
+    : __DATE__[0] == 'M' && __DATE__[2] == 'r' ? 3                             \
+    : __DATE__[0] == 'A' && __DATE__[1] == 'p' ? 4                             \
+    : __DATE__[0] == 'M' ? 5                                                   \
+    : __DATE__[0] == 'J' && __DATE__[2] == 'n' ? 6                             \
+    : __DATE__[0] == 'J' ? 7                                                   \
+    : __DATE__[0] == 'A' ? 8                                                   \
+    : __DATE__[0] == 'S' ? 9                                                   \
+    : __DATE__[0] == 'O' ? 10                                                  \
+    : __DATE__[0] == 'N' ? 11                                                  \
+    : 12)
+
+#define TODO_CURRENT_DAY \
+    ((__DATE__[4] == ' ' ? 0 : (__DATE__[4] - '0') * 10) + (__DATE__[5] - '0'))
+
+// Days since epoch (March based year, so leap days fall at the end of the year)
+#define TODO_DAYS_FROM_DATE_YEAR(y, m) ((y) - ((m) <= 2))
+#define TODO_DAYS_FROM_DATE(y, m, d)                                           \
+    (TODO_DAYS_FROM_DATE_YEAR(y, m) * 365                                      \
+     + TODO_DAYS_FROM_DATE_YEAR(y, m) / 4                                      \
+     - TODO_DAYS_FROM_DATE_YEAR(y, m) / 100                                    \
+     + TODO_DAYS_FROM_DATE_YEAR(y, m) / 400                                    \
+     + ((((m) + 9) % 12) * 306 + 5) / 10                                       \
+     + (d))
+
+enum TodoType {
+    TODO_TYPE_TODO,
+    TODO_TYPE_ERROR,
+    TODO_TYPE_WARNING,
+    TODO_TYPE_QUESTION,
+    TODO_TYPE_SECURITY
+};
+
+// Date string "yyyy-mm-dd" (string literal)
+#define TODO_DATE_IS_VALID(date) \
+    (sizeof(date) == 11 && (date)[4] == '-' && (date)[7] == '-')
+
+#define TODO_DATE_YEAR(date)             \
+    (((date)[0] - '0') * 1000            \
+     + ((date)[1] - '0') * 100           \
+     + ((date)[2] - '0') * 10            \
+     + ((date)[3] - '0'))
+
+#define TODO_DATE_MONTH(date) (((date)[5] - '0') * 10 + ((date)[6] - '0'))
+#define TODO_DATE_DAY(date) (((date)[8] - '0') * 10 + ((date)[9] - '0'))
+
+// Compiler output of every TODO during compilation (once per translation unit that includes it)
+// Only if compiled with TODO_PRINT_ENABLED=1
+// Two levels, so that macro arguments (e.g. __LINE__) are expanded before the stringification
+#define TODO_STRINGIFY_IMPL(x) #x
+#define TODO_STRINGIFY(x) TODO_STRINGIFY_IMPL(x)
+
+#if !defined(TODO_PRINT_ENABLED) || !TODO_PRINT_ENABLED
+    #define TODO_PRINT(type, msg, date)
+#elif defined(_MSC_VER)
+    // "file(line): " makes the output clickable in IDEs
+    #define TODO_PRINT(type, msg, date) \
+        __pragma(message(__FILE__ "(" TODO_STRINGIFY(__LINE__) "): " #type " " date ": " msg))
+#elif defined(__GNUC__)
+    // GCC/Clang report the location of the _Pragma in this file -> location of the TODO in the message
+    #define TODO_PRINT(type, msg, date) \
+        _Pragma(TODO_STRINGIFY(message(__FILE__ "(" TODO_STRINGIFY(__LINE__) "): " #type " " date ": " msg)))
+#else
+    #define TODO_PRINT(type, msg, date)
+#endif
+
+#if !defined(TODO_PRINT_ENABLED) || !TODO_PRINT_ENABLED
+    // Example use case:
+    //      TODO(TODO_TYPE_TODO, "check alternative flags", "2026-11-01");
+    #define TODO_TYPE(type, msg, date) \
+        TODO_PRINT(type, msg, date) \
+        static_assert(TODO_DATE_IS_VALID(date), "TODO date must be \"yyyy-mm-dd\": " msg); \
+        static_assert( \
+            TODO_DAYS_FROM_DATE(TODO_DATE_YEAR(date), TODO_DATE_MONTH(date), TODO_DATE_DAY(date)) + TODO_DEADLINE >= \
+            TODO_DAYS_FROM_DATE(TODO_CURRENT_YEAR, TODO_CURRENT_MONTH, TODO_CURRENT_DAY), \
+            "TODO deadline exceeded: " msg \
+        )
+
+    #define TODO(msg, date) TODO_TYPE(TODO_TYPE_TODO, msg, date)
+    #define QUESTION(msg, date) TODO_TYPE(TODO_TYPE_QUESTION, msg, date)
+    #define WARNING(msg, date) TODO_TYPE(TODO_TYPE_WARNING, msg, date)
+    #define SECURITY(msg, date) TODO_TYPE(TODO_TYPE_SECURITY, msg, date)
+    #define ERROR(msg, date) TODO_TYPE(TODO_TYPE_ERROR, msg, date)
+#else
+    #define TODO_TYPE(type, msg, date)
+    #define TODO(msg, date)
+    #define QUESTION(msg, date)
+    #define WARNING(msg, date)
+    #define SECURITY(msg, date)
+    #define ERROR(msg, date)
+#endif
+
 #endif

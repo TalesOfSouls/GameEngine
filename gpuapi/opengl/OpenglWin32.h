@@ -473,6 +473,7 @@ GL_FUNC_DEFINE(void*, glMapBufferRange, (GLuint buffer, GLintptr offset, GLsizei
 GL_FUNC_DEFINE(void*, glMapNamedBufferRange, (GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access));
 GL_FUNC_DEFINE(void*, glBindBufferRange, (GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size));
 GL_FUNC_DEFINE(void, glCopyBufferSubData, (GLenum readtarget, GLenum writetarget, GLintptr readoffset, GLintptr writeoffset, GLsizeiptr size));
+GL_FUNC_DEFINE(void, glCopyNamedBufferSubData, (GLuint readBuffer, GLuint writeBuffer, GLintptr readOffset, GLintptr writeOffset, GLsizeiptr size));
 GL_FUNC_DEFINE(void, glUnmapBuffer, (GLenum target));
 GL_FUNC_DEFINE(GLboolean, glUnmapNamedBuffer, (GLuint buffer));
 GL_FUNC_DEFINE(void, glFlushMappedBufferRange, (GLenum target, GLintptr offset, GLsizeiptr length));
@@ -917,6 +918,7 @@ void opengl_init_gl() NO_EXCEPT
     glMapNamedBufferRange = (type_glMapNamedBufferRange *) wglGetProcAddress("glMapNamedBufferRange");
     glBindBufferRange = (type_glBindBufferRange *) wglGetProcAddress("glBindBufferRange");
     glCopyBufferSubData = (type_glCopyBufferSubData *) wglGetProcAddress("glCopyBufferSubData");
+    glCopyNamedBufferSubData = (type_glCopyNamedBufferSubData *) wglGetProcAddress("glCopyNamedBufferSubData");
     glUnmapBuffer = (type_glUnmapBuffer *) wglGetProcAddress("glUnmapBuffer");
     glUnmapNamedBuffer = (type_glUnmapNamedBuffer *) wglGetProcAddress("glUnmapNamedBuffer");
     glFlushMappedBufferRange = (type_glFlushMappedBufferRange *) wglGetProcAddress("glFlushMappedBufferRange");

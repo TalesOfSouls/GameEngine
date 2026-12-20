@@ -37,7 +37,7 @@ UIInput* ui_input_create(
     UIElementType type = UI_ELEMENT_TYPE_INPUT
 ) NO_EXCEPT
 {
-    UIInput* const input = UI_ELEMENT_ALLOC(layout, type, UIInput, parent);
+    UIInput* const input = UI_ELEMENT_RESERVE(layout, type, UIInput, parent);
     input->core.flags = UI_ELEMENT_FLAG_INTERACTABLE | UI_ELEMENT_FLAG_HOVERABLE | UI_ELEMENT_FLAG_SELECTABLE;
     input->core.dimension.align_anchor = UI_ANCHOR_ALIGN_TOP_LEFT;
     input->core.dimension.dim_raw = {200.0f, type == UI_ELEMENT_TYPE_TEXTAREA ? 100.0f : 24.0f};

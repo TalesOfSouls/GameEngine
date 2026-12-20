@@ -128,6 +128,31 @@ void debug_memory_init(uintptr_t start, size_t size) NO_EXCEPT
         return;
     }
 
+    // Slot of a released region (debug_memory_release(), e.g. memory of a gpu api that was switched)
+    // Only regions that are created + released at runtime are released -> no concurrent init at this point
+    const uint32 count = _dmc->memory_element_idx.load();
+    for (uint32 i = 0; i < count; ++i) {
+        DebugMemory* const released = _dmc->memory_stats[i];
+        if (_dmc->regions[i].start || !released) {
+            continue;
+        }
+
+        released->start = start;
+        released->size = size;
+        released->name = NULL;
+        released->usage.store(0);
+        released->max_usage.store(0);
+        released->action_idx.store(0);
+        released->persistent_action_idx.store(0);
+        memset(released->last_action, 0, sizeof(released->last_action));
+        memset(released->persistent_action, 0, sizeof(released->persistent_action));
+
+        // Region last (debug_memory_find() only returns completely initialized stats)
+        _dmc->regions[i] = { start, start + size };
+
+        return;
+    }
+
     // @performance Can we get rid of this calloc?
     DebugMemory* const new_stats = (DebugMemory *) calloc(1, sizeof(DebugMemory));
     if (!new_stats) {
@@ -163,6 +188,41 @@ void debug_memory_init(uintptr_t start, size_t size) NO_EXCEPT
 }
 
 /**
+ * Stops logging a memory region (the memory gets freed, the slot is reused by the next debug_memory_init())
+ *
+ * The stats stay allocated (the memory overlay may still read them), shown with size 0 until the slot is reused.
+ *
+ * @param uintptr_t start Start of the region (same as debug_memory_init())
+ *
+ * @return void
+ */
+void debug_memory_release(uintptr_t start) NO_EXCEPT
+{
+    if (!start || !_dmc) {
+        return;
+    }
+
+    const uint32 count = _dmc->memory_element_idx.load();
+    for (uint32 i = 0; i < count; ++i) {
+        if (_dmc->regions[i].start != start) {
+            continue;
+        }
+
+        // Region first: debug_memory_find() no longer returns the stats
+        _dmc->regions[i] = { 0, 0 };
+
+        DebugMemory* const mem = _dmc->memory_stats[i];
+        mem->size = 0;
+        mem->usage.store(0);
+        mem->max_usage.store(0);
+
+        return;
+    }
+
+    ASSERT_TRUE(false);
+}
+
+/**
  * Names a memory range by a memory in the memory range
  */
 void debug_memory_name(const char* __restrict name, const void* const __restrict addr) NO_EXCEPT
@@ -193,13 +253,28 @@ void debug_memory_name(const char* __restrict name, const void* const __restrict
 HOT_CODE
 void debug_memory_log(uintptr_t start, size_t size, MemoryDebugType type, const char* const function) NO_EXCEPT
 {
-    if (!start || !_dmc || !_dmc->is_active.load()) {
+    if (!start || !_dmc) {
+        return;
+    }
+
+    // Inactive (memory overlay hidden): no action history, but the usage stays correct
+    // (otherwise every allocation made before the overlay is opened would be missing)
+    const bool is_active = _dmc->is_active.load() != 0;
+    if (!is_active && type == MEMORY_DEBUG_TYPE_READ) {
         return;
     }
 
     DebugMemory* const mem = debug_memory_find(start);
     if (!mem) {
         ASSERT_TRUE(mem);
+        return;
+    }
+
+    const int64 delta = (int64) size * type;
+    const int64 usage = oms_clamp(mem->usage.fetch_add(delta) + delta, (int64) 0, (int64) mem->size);
+    mem->max_usage.store(oms_max(usage, mem->max_usage.load()));
+
+    if (!is_active) {
         return;
     }
 
@@ -215,12 +290,42 @@ void debug_memory_log(uintptr_t start, size_t size, MemoryDebugType type, const 
     dmr->time = intrin_timestamp_counter();
     dmr->function_name = function;
     ASSERT_TRUE(dmr->start + dmr->size <= mem->size);
+}
 
-    const int64 usage = oms_min(mem->usage.load() + size * type, mem->size);
-    mem->usage.store(usage);
-    mem->max_usage.store(oms_max(usage, mem->max_usage.load()));
+/**
+ * Changes the size of a memory region (e.g. the committed part of a buffer grows/shrinks, the start stays the same)
+ *
+ * Not bound to is_active: the region must have the right size when the memory overlay gets opened.
+ *
+ * @param uintptr_t start   Start of the memory region
+ * @param size_t    size    New size
+ *
+ * @return void
+ */
+void debug_memory_resize(uintptr_t start, size_t size) NO_EXCEPT
+{
+    ASSERT_TRUE(size > 0);
 
-    ASSERT_TRUE(usage <= (int64) mem->size);
+    if (!start || !_dmc) {
+        return;
+    }
+
+    const uint32 memory_element_idx = _dmc->memory_element_idx.load();
+    for (uint32 i = 0; i < memory_element_idx; ++i) {
+        if (_dmc->regions[i].start != start) {
+            continue;
+        }
+
+        DebugMemory* const mem = _dmc->memory_stats[i];
+        mem->size = size;
+        _dmc->regions[i].end = start + size;
+
+        // A shrunk region can't use more than its size
+        mem->usage.store(oms_min(mem->usage.load(), (int64) size));
+        mem->max_usage.store(oms_min(mem->max_usage.load(), (int64) size));
+
+        return;
+    }
 }
 
 /**
@@ -315,6 +420,8 @@ void debug_memory_reset(uintptr_t start) NO_EXCEPT
 
 #if defined(DEBUG) && DEBUG
     #define DEBUG_MEMORY_INIT(start, size) debug_memory_init((start), (size))
+    #define DEBUG_MEMORY_RESIZE(start, size) debug_memory_resize((start), (size))
+    #define DEBUG_MEMORY_RELEASE(start) debug_memory_release((start))
     #define DEBUG_MEMORY_NAME(name, addr) debug_memory_name((name), (addr))
     #define DEBUG_MEMORY_READ(start, size) debug_memory_log((start), (size), MEMORY_DEBUG_TYPE_READ, __func__)
     #define DEBUG_MEMORY_WRITE(start, size) debug_memory_log((start), (size), MEMORY_DEBUG_TYPE_WRITE, __func__)
@@ -325,6 +432,8 @@ void debug_memory_reset(uintptr_t start) NO_EXCEPT
     #define DEBUG_MEMORY_RESET(start) debug_memory_reset((start))
 #else
     #define DEBUG_MEMORY_INIT(start, size) ((void) 0)
+    #define DEBUG_MEMORY_RESIZE(start, size) ((void) 0)
+    #define DEBUG_MEMORY_RELEASE(start) ((void) 0)
     #define DEBUG_MEMORY_NAME(name, addr) ((void) 0)
     #define DEBUG_MEMORY_READ(start, size) ((void) 0)
     #define DEBUG_MEMORY_WRITE(start, size) ((void) 0)

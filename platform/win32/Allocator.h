@@ -192,8 +192,8 @@ bool platform_alloc_aligned_grow(void* aligned_ptr, size_t new_user_size) NO_EXC
         return false;
     }
 
-    // Calculate new committed size including header and alignment
-    const size_t new_committed = ALIGN_UP(new_user_size + sizeof(platform_alloc_header) + sizeof(void*), _page_size);
+    // The user memory starts behind the header + the alignment padding of the aligned pointer
+    const size_t new_committed = ALIGN_UP(((uintptr_t) aligned_ptr - (uintptr_t) base) + new_user_size, _page_size);
 
     ASSERT_TRUE(new_committed > hdr->committed_size);
     ASSERT_TRUE(new_committed <= hdr->reserved_size);
@@ -233,7 +233,8 @@ bool platform_alloc_aligned_shrink(void* aligned_ptr, size_t new_user_size) NO_E
         return true;
     }
 
-    const size_t new_committed = ALIGN_UP(new_user_size + sizeof(platform_alloc_header) + sizeof(void*), _page_size);
+    // The user memory starts behind the header + the alignment padding of the aligned pointer
+    const size_t new_committed = ALIGN_UP(((uintptr_t) aligned_ptr - (uintptr_t) base) + new_user_size, _page_size);
 
     ASSERT_TRUE(new_committed < hdr->committed_size);
 
@@ -262,8 +263,8 @@ bool platform_alloc_aligned_resize(void* aligned_ptr, size_t new_user_size) NO_E
     void* base = ((void**)aligned_ptr)[-1];
     platform_alloc_header* hdr = (platform_alloc_header *) base;
 
-    // Calculate new committed size including header and alignment
-    const size_t new_committed = ALIGN_UP(new_user_size + sizeof(platform_alloc_header) + sizeof(void*), _page_size);
+    // The user memory starts behind the header + the alignment padding of the aligned pointer
+    const size_t new_committed = ALIGN_UP(((uintptr_t) aligned_ptr - (uintptr_t) base) + new_user_size, _page_size);
 
     if (new_committed == hdr->committed_size) {
         return true;

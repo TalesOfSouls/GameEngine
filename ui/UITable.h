@@ -6,6 +6,13 @@
 #include "attribute/UIAttributeFont.h"
 #include "UICore.h"
 
+// Rows of a table without row_capacity in the layout file
+#define UI_TABLE_ROW_CAPACITY_DEFAULT 32
+
+// Default cached rows of a dynamic table without row_capacity = visible rows * factor
+// (the rows before + after the visible rows are cached for scrolling, see virtual tables)
+#define UI_TABLE_ROW_CACHE_FACTOR 3
+
 // Table with a header row, a scrollable body and an optional footer row
 //
 // The table renders all cells itself (no element per cell/row) and only creates vertices for the visible rows.
@@ -21,7 +28,15 @@
 //      -> the content can be changed at any time without using more memory (ui_table_set_cell, ui_table_set_row_count)
 //      e.g. profiler, log output, stats that change every frame
 //
-// 156 bytes
+// Virtual tables (dynamic table with row_count > row_capacity, e.g. a list with thousands of entries):
+//      Only row_capacity rows are cached (row_first .. row_first + row_capacity - 1), every other row is empty.
+//      All row indices of the api are rows of the whole table (selected, hovered, ui_table_set_cell(), ...)
+//      Scrolling by the input moves the cached rows once the visible rows leave them and calls on_range
+//      -> the owner fills row_first .. row_first + ui_table_window_count() - 1 again.
+//      Changes of the owner (row count, scroll_to_row, ...) call ui_table_window_update() + fill the rows directly.
+//      row_capacity must be larger than the amount of visible rows.
+//
+// 172 bytes
 struct UITable {
     UICore core;
 
@@ -54,21 +69,29 @@ struct UITable {
     // 1-indexed action that is called when the selected row changes (layout->on_actions, 0 = none)
     int32 on_change;
 
+    // 1-indexed action that is called when scrolling moved the cached rows of a virtual table (0 = none)
+    // The action fills the new cached rows
+    int32 on_range;
+
     // Height of every row incl. header and footer
     f32 row_height;
 
     // Vertical scroll offset of the body in px
     f32 scroll;
 
-    int16 column_count;
-    int16 row_count;
+    int32 row_count;
 
-    // Max rows that can be added (memory for the row offsets is reserved at creation)
-    int16 row_capacity;
+    // First cached row (always 0 unless the table is virtual)
+    int32 row_first;
 
     // -1 = none
-    int16 selected;
-    int16 hovered;
+    int32 selected;
+    int32 hovered;
+
+    int16 column_count;
+
+    // Max rows that can be added/cached (memory for the row offsets is reserved at creation)
+    int16 row_capacity;
 
     // Bytes per cell incl. \0 (0 = static table)
     int16 cell_capacity;

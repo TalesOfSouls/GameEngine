@@ -16,11 +16,10 @@
 #define COMS_ASSET_AUDIO_LOAD_H
 
 #include "../stdlib/Stdlib.h"
-
-struct Asset;
-struct AssetArchive;
-struct AssetManagementSystem;
-struct ThrdChunkMemory;
+#include "../memory/ThrdChunkMemory.h"
+#include "Asset.h"
+#include "AssetArchive.h"
+#include "AssetManagementSystem.h"
 
 // AssetAudioLoadRequest::state
 enum AssetAudioLoadState : uint32 {

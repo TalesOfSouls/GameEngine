@@ -137,7 +137,7 @@ const DisplayServerOutput* display_server_output_at(int32 x, int32 y) NO_EXCEPT
 }
 
 static inline
-bool display_server_higher_hz_available() NO_EXCEPT
+bool display_server_has_higher_hz() NO_EXCEPT
 {
     return false;
 }

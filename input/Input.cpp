@@ -357,6 +357,31 @@ void input_mapping_reset(Input* const input) NO_EXCEPT
 }
 
 /**
+ * Hotkey mapping of a device type
+ * Mouse + keyboard use input_mappings[0], the controller uses input_mappings[1] if the input also has
+ * mouse + keyboard hotkeys, otherwise input_mappings[0]
+ *
+ * @param Input*    input       Input state
+ * @param byte      types       Device types the hotkeys were set up for (InputType)
+ * @param bool      controller  Controller or mouse + keyboard mapping
+ *
+ * @return Hotkey* NULL if the input has no hotkeys for this device type
+ */
+FORCE_INLINE
+Hotkey* input_hotkey_mapping(Input* const input, byte types, bool controller) NO_EXCEPT
+{
+    if (!controller) {
+        return (types & INPUT_TYPE_MOUSE_KEYBOARD) ? input->input_mappings[0] : NULL;
+    } else if (!(types & INPUT_TYPE_CONTROLLER)) {
+        return NULL;
+    }
+
+    return (types & INPUT_TYPE_MOUSE_KEYBOARD)
+        ? input->input_mappings[1]
+        : input->input_mappings[0];
+}
+
+/**
  * Removes keys from the active keys
  *
  *      KEY_PRESS_TYPE_RELEASED = keys that were released (incl. PRESSED | RELEASED),
@@ -427,7 +452,7 @@ bool input_action_exists(
 }
 
 CONSTEXPR FORCE_INLINE
-bool input_action_processed(const InputKey* const active_keys, int16 key) NO_EXCEPT
+bool input_action_is_processed(const InputKey* const active_keys, int16 key) NO_EXCEPT
 {
     for (int32 i = 0; i < MAX_KEY_PRESSES; ++i) {
         if (active_keys[i].scan_code == (uint16) key
@@ -713,7 +738,7 @@ bool hotkey_keys_are_active(
 }
 
 CONSTEXPR inline HOT_CODE
-bool hotkey_keys_already_processed(
+bool hotkey_keys_are_processed(
     const InputKey* const __restrict active_keys,
     const Hotkey* const __restrict mapping,
     uint16 hotkey
@@ -734,9 +759,9 @@ bool hotkey_keys_already_processed(
     const int16 key2 = key->scan_codes[2];
 
     return (key0 || key1 || key2)
-        && input_action_processed(active_keys, key0)
-        && (!key1 || input_action_processed(active_keys, key1))
-        && (!key2 || input_action_processed(active_keys, key2));
+        && input_action_is_processed(active_keys, key0)
+        && (!key1 || input_action_is_processed(active_keys, key1))
+        && (!key2 || input_action_is_processed(active_keys, key2));
 }
 
 inline HOT_CODE
@@ -1267,7 +1292,7 @@ int32 input_hotkey_state_update(Input* const input, uint64 /* time */ = 0) NO_EX
             continue;
         }
 
-        if (!hotkey_keys_already_processed(state->active_keys, mapping, hotkey_idx)
+        if (!hotkey_keys_are_processed(state->active_keys, mapping, hotkey_idx)
             && !hotkey_is_active(state->active_hotkeys, hotkey_idx)
         ) {
             state->active_hotkeys[active_hotkeys++] = hotkey_idx;
@@ -1514,6 +1539,68 @@ void hotkey_bind(Hotkey* const __restrict mapping, int32 count, int32 index, con
     // A hotkey that was never bound has no key state -> it would never fire
     if (!target->key_state) {
         target->key_state = KEY_PRESS_TYPE_PRESSED;
+    }
+}
+
+/**
+ * The binding is for the controller mapping (controller prefix of the first key)
+ *
+ * @param const HotkeyBinding* binding Binding
+ *
+ * @return bool
+ */
+CONSTEXPR FORCE_INLINE
+bool hotkey_binding_is_controller(const HotkeyBinding* const binding) NO_EXCEPT
+{
+    return ((uint16) binding->keys[0] & INPUT_CONTROLLER_PREFIX) != 0;
+}
+
+/**
+ * Keys of a hotkey as if the bindings were applied in their order by hotkey_bind() (the mapping isn't changed)
+ * Only the bindings of the device type of the mapping are used
+ *
+ * @param const Hotkey*         mapping     Hotkeys of a device type (index = hotkey - 1), NULL = no hotkeys
+ * @param uint16                hotkey      Hotkey (1-indexed)
+ * @param bool                  controller  Device type of the mapping
+ * @param const HotkeyBinding*  bindings    Bindings that are not applied yet
+ * @param int32                 count       Amount of bindings
+ * @param int16*                keys        Keys (output, MAX_HOTKEY_COMBINATION, all 0 = not bound)
+ *
+ * @return void
+ */
+inline
+void hotkey_keys_with_bindings(
+    const Hotkey* const mapping,
+    uint16 hotkey, bool controller,
+    const HotkeyBinding* const bindings, int32 count,
+    int16* const keys
+) NO_EXCEPT
+{
+    memset(keys, 0, sizeof(int16) * MAX_HOTKEY_COMBINATION);
+    if (!mapping) {
+        return;
+    }
+
+    memcpy(keys, mapping[hotkey - 1].scan_codes, sizeof(int16) * MAX_HOTKEY_COMBINATION);
+    const byte context = mapping[hotkey - 1].context;
+
+    for (int32 i = 0; i < count; ++i) {
+        const HotkeyBinding* const binding = &bindings[i];
+        if (hotkey_binding_is_controller(binding) != controller) {
+            continue;
+        }
+
+        if (binding->hotkey == hotkey) {
+            memcpy(keys, binding->keys, sizeof(int16) * MAX_HOTKEY_COMBINATION);
+
+            continue;
+        }
+
+        if (hotkey_keys_equal(keys, binding->keys)
+            && hotkey_contexts_collide(context, mapping[binding->hotkey - 1].context)
+        ) {
+            memset(keys, 0, sizeof(int16) * MAX_HOTKEY_COMBINATION);
+        }
     }
 }
 

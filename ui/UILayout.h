@@ -15,6 +15,7 @@
 #include "UIDocument.h"
 #include "UITheme.h"
 #include "UIData.h"
+#include "UICursor.h"
 
 #define UI_LAYOUT_VERSION 10
 
@@ -76,7 +77,6 @@
 // ============================
 
 typedef struct UILayout UILayout;
-struct UICursor;
 
 typedef void *(*UIUpdateFunc)(
     void* user_data,

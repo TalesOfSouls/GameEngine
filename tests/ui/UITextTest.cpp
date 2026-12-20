@@ -97,6 +97,52 @@ static void test_ui_table_row_values() {
     ui_text_test_free(&layout);
 }
 
+// Virtual table: more rows than cached rows, only the visible rows are cached
+static void test_ui_table_virtual_rows() {
+    UILayout layout;
+    ui_text_test_alloc(&layout);
+
+    const SimpleString<const char> titles[] = { simple_string_literal<const char>("a"), simple_string_literal<const char>("b") };
+    UITable* const table = ui_table_create(&layout, titles, 2, 8, NULL, 16);
+
+    // Header + 4 visible rows
+    table->core.dimension.dim = {100.0f, table->row_height * 5.0f};
+
+    ui_table_set_row_count(&layout, table, 1000);
+    TEST_EQUALS(table->row_count, 1000);
+    TEST_EQUALS(table->row_first, 0);
+    TEST_EQUALS(ui_table_window_count(table), 8);
+
+    // The first rows are already cached
+    TEST_FALSE(ui_table_window_update(&layout, table));
+
+    // Scrolled to row 500 -> the cached rows move, the visible rows are in the middle
+    ui_table_scroll_set(&layout, table, table->row_height * 500.0f);
+    TEST_TRUE(ui_table_window_update(&layout, table));
+    TEST_TRUE(ui_table_row_is_cached(table, 500));
+    TEST_TRUE(ui_table_row_is_cached(table, 504));
+    TEST_TRUE(table->row_first > 496);
+    TEST_FALSE(ui_table_window_update(&layout, table));
+
+    // The api uses the rows of the whole table
+    ui_table_set_cell(&layout, table, 500, 0, "row_500", 7);
+    TEST_EQUALS(strcmp(ui_table_cell(&layout, table, 500, 0), "row_500"), 0);
+
+    TEST_TRUE(ui_table_select(&layout, table, 999));
+    TEST_EQUALS(table->selected, 999);
+
+    // Less rows -> the cached rows stay inside of the table
+    ui_table_set_row_count(&layout, table, 10);
+    TEST_EQUALS(table->row_first, 2);
+    TEST_EQUALS(table->selected, -1);
+
+    ui_table_set_row_count(&layout, table, 4);
+    TEST_EQUALS(table->row_first, 0);
+    TEST_EQUALS(ui_table_window_count(table), 4);
+
+    ui_text_test_free(&layout);
+}
+
 static void test_ui_string_reserve() {
     UILayout layout;
     ui_text_test_alloc(&layout);
@@ -408,9 +454,10 @@ static void test_input_key_names() {
 #endif
 
 int main() {
-    TEST_INIT(100);
+    TEST_INIT(120);
 
     TEST_RUN(test_ui_table_row_values);
+    TEST_RUN(test_ui_table_virtual_rows);
     TEST_RUN(test_ui_string_reserve);
     TEST_RUN(test_ui_label_text_length);
     TEST_RUN(test_ui_label_text_fixed);

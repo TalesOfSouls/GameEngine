@@ -11,8 +11,9 @@
  * The controls own the pointers that start on them (multi touch: e.g. left thumb = movement stick,
  * right thumb = camera stick) -> the platform only emulates the mouse with the other pointers (ui, camera drag)
  *
- * The application owns the controls (pointer + count) and sets their position/size (e.g. from ui elements)
- * in window pixels (y down), disabled controls ignore new pointers.
+ * The controls belong to the input of the touch screen (Input::touch_controls, memory of the application),
+ * the application sets their position/size (e.g. from ui elements) in window pixels (y down),
+ * disabled controls ignore new pointers.
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -97,6 +98,17 @@ void touch_control_value(TouchControl* const control, f32 x, f32 y) NO_EXCEPT
 }
 
 /**
+ * Releases a control (its pointer becomes a normal pointer again only with the next pointer down)
+ */
+FORCE_INLINE
+void touch_control_release(TouchControl* const control) NO_EXCEPT
+{
+    control->pointer = 0;
+    control->value_x = 0.0f;
+    control->value_y = 0.0f;
+}
+
+/**
  * A pointer went down, the first enabled control at the position takes it
  *
  * @param TouchControl* controls    Controls
@@ -175,9 +187,7 @@ bool touch_controls_pointer_up(TouchControl* const controls, int32 count, int32 
     for (int32 i = 0; i < count; ++i) {
         TouchControl* const control = &controls[i];
         if (control->pointer == pointer_id + 1) {
-            control->pointer = 0;
-            control->value_x = 0.0f;
-            control->value_y = 0.0f;
+            touch_control_release(control);
 
             return true;
         }
@@ -193,9 +203,7 @@ static inline
 void touch_controls_release(TouchControl* const controls, int32 count) NO_EXCEPT
 {
     for (int32 i = 0; i < count; ++i) {
-        controls[i].pointer = 0;
-        controls[i].value_x = 0.0f;
-        controls[i].value_y = 0.0f;
+        touch_control_release(&controls[i]);
     }
 }
 
@@ -203,7 +211,7 @@ void touch_controls_release(TouchControl* const controls, int32 count) NO_EXCEPT
  * Is any control touched?
  */
 static inline
-bool touch_controls_active(const TouchControl* const controls, int32 count) NO_EXCEPT
+bool touch_controls_are_active(const TouchControl* const controls, int32 count) NO_EXCEPT
 {
     for (int32 i = 0; i < count; ++i) {
         if (controls[i].pointer) {
