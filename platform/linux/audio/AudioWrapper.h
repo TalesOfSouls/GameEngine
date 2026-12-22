@@ -1,5 +1,5 @@
 /**
- * Linux audio APIs (@see audio/AudioWrapper.h)
+ * Linux audio APIs, included by audio/AudioWrapper.h
  *
  * @copyright Jingga
  * @license   OMS License 2.0

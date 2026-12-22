@@ -463,7 +463,8 @@ FORCE_INLINE f32 atomic_compare_exchange_strong_acquire_release(f32* value, f32 
     ASSERT_STRICT(((uintptr_t) value % 4) == 0);
 
     _atomic_32* value_as_union = (_atomic_32*)value;
-    _atomic_32 expected_as_union = (_atomic_32)expected;
+    _atomic_32 expected_as_union;
+    expected_as_union.f = expected;
     _atomic_32 desired_as_union;
     desired_as_union.f = desired;
 
@@ -478,7 +479,8 @@ FORCE_INLINE f64 atomic_compare_exchange_strong_acquire_release(f64* value, f64 
     ASSERT_STRICT(((uintptr_t) value % 8) == 0);
 
     _atomic_64* value_as_union = (_atomic_64*)value;
-    _atomic_64 expected_as_union = (_atomic_64)expected;
+    _atomic_64 expected_as_union;
+    expected_as_union.f = expected;
     _atomic_64 desired_as_union;
     desired_as_union.f = desired;
 

@@ -25,11 +25,7 @@
 #include "X11.h"
 #include "Wayland.h"
 #include "DisplayServer.h"
-
-static DisplayServer _display_server = {};
-
-// Last X11 error (Xlib terminates the application on errors without an error handler)
-static int32 _x11_error_code = 0;
+#include "input/WindowInput.h"
 
 /**
  * Copies a name into a fixed size buffer (cut if too long)
@@ -44,9 +40,9 @@ void display_server_name_copy(char* const __restrict dst, int32 dst_size, const 
 static inline
 DisplayServerOutput* display_server_wl_output_find(const void* const wl_output) NO_EXCEPT
 {
-    for (int32 i = 0; i < _display_server.output_count; ++i) {
-        if (_display_server.outputs[i].wl_output == wl_output) {
-            return &_display_server.outputs[i];
+    for (int32 i = 0; i < _display_server->output_count; ++i) {
+        if (_display_server->outputs[i].wl_output == wl_output) {
+            return &_display_server->outputs[i];
         }
     }
 
@@ -102,41 +98,14 @@ static const WlOutputListener _wl_output_listener = {
     wl_output_handle_description,
 };
 
-static void wl_pointer_handle_enter(void*, void*, uint32, void*, int32, int32) NO_EXCEPT {}
-static void wl_pointer_handle_leave(void*, void*, uint32, void*) NO_EXCEPT {}
-static void wl_pointer_handle_motion(void*, void*, uint32, int32, int32) NO_EXCEPT {}
-static void wl_pointer_handle_button(void*, void*, uint32, uint32, uint32, uint32) NO_EXCEPT {}
-static void wl_pointer_handle_axis(void*, void*, uint32, uint32, int32) NO_EXCEPT {}
-
-// The pointer is only needed for the pointer confinement (window_mouse_clip), the input is handled elsewhere
-static const WlPointerListener _wl_pointer_listener = {
-    wl_pointer_handle_enter,
-    wl_pointer_handle_leave,
-    wl_pointer_handle_motion,
-    wl_pointer_handle_button,
-    wl_pointer_handle_axis,
-};
-
-static void wl_seat_handle_capabilities(void*, void* seat, uint32 capabilities) NO_EXCEPT
+static void wl_buffer_handle_release(void* data, void*) NO_EXCEPT
 {
-    if ((capabilities & WL_SEAT_CAPABILITY_POINTER) && !_display_server.wl_pointer) {
-        _display_server.wl_pointer = wl_seat_get_pointer(seat);
-        if (_display_server.wl_pointer) {
-            wl_listener_add(_display_server.wl_pointer, &_wl_pointer_listener, NULL);
-        }
-    } else if (!(capabilities & WL_SEAT_CAPABILITY_POINTER) && _display_server.wl_pointer) {
-        wl_proxy_release(_display_server.wl_pointer);
-        _display_server.wl_pointer = NULL;
-    }
+    // DisplayServer::wl_buffer_used
+    ((atomic<uint32> *) data)->store(0, memory_order_release);
 }
 
-static void wl_seat_handle_name(void*, void*, const char*) NO_EXCEPT
-{
-}
-
-static const WlSeatListener _wl_seat_listener = {
-    wl_seat_handle_capabilities,
-    wl_seat_handle_name,
+static const WlBufferListener _wl_buffer_listener = {
+    wl_buffer_handle_release,
 };
 
 static void xdg_wm_base_handle_ping(void*, void* wm_base, uint32 serial) NO_EXCEPT
@@ -151,7 +120,7 @@ static const XdgWmBaseListener _xdg_wm_base_listener = {
 
 static void wl_registry_handle_global(void*, void* registry, uint32 name, const char* interface_name, uint32 version) NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     if (str_compare(interface_name, "wl_compositor") == 0) {
         server->wl_compositor_version = oms_min(version, (uint32) WL_COMPOSITOR_VERSION);
@@ -165,9 +134,18 @@ static void wl_registry_handle_global(void*, void* registry, uint32 name, const 
         server->decoration_manager = wl_registry_bind(registry, name, &_zxdg_decoration_manager_v1_interface, 1);
     } else if (str_compare(interface_name, "zwp_pointer_constraints_v1") == 0) {
         server->pointer_constraints = wl_registry_bind(registry, name, &_zwp_pointer_constraints_v1_interface, 1);
+    } else if (str_compare(interface_name, "zwp_relative_pointer_manager_v1") == 0) {
+        server->relative_pointer_manager = wl_registry_bind(registry, name, &_zwp_relative_pointer_manager_v1_interface, 1);
+    } else if (str_compare(interface_name, "wp_cursor_shape_manager_v1") == 0) {
+        server->cursor_shape_manager = wl_registry_bind(registry, name, &_wp_cursor_shape_manager_v1_interface, 1);
+    } else if (str_compare(interface_name, "wl_data_device_manager") == 0) {
+        server->wl_data_device_manager = wl_registry_bind(registry, name, _wl_data_device_manager_interface, WL_DATA_DEVICE_MANAGER_VERSION);
+    } else if (str_compare(interface_name, "wl_shm") == 0) {
+        server->wl_shm = wl_registry_bind(registry, name, _wl_shm_interface, WL_SHM_VERSION);
     } else if (str_compare(interface_name, "wl_seat") == 0 && !server->wl_seat) {
-        // We only use the first seat (pointer confinement)
-        server->wl_seat = wl_registry_bind(registry, name, _wl_seat_interface, oms_min(version, (uint32) WL_SEAT_VERSION));
+        // We only use the first seat
+        server->wl_seat_version = oms_min(version, (uint32) WL_SEAT_VERSION);
+        server->wl_seat = wl_registry_bind(registry, name, _wl_seat_interface, server->wl_seat_version);
         if (server->wl_seat) {
             wl_listener_add(server->wl_seat, &_wl_seat_listener, NULL);
         }
@@ -196,7 +174,7 @@ static void wl_registry_handle_global(void*, void* registry, uint32 name, const 
 
 static void wl_registry_handle_global_remove(void*, void*, uint32 name) NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     for (int32 i = 0; i < server->output_count; ++i) {
         if (server->outputs[i].wl_name != name) {
@@ -223,7 +201,7 @@ static const WlRegistryListener _wl_registry_listener = {
 static inline
 void display_server_wayland_disconnect() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     for (int32 i = 0; i < server->output_count; ++i) {
         if (server->outputs[i].wl_output) {
@@ -233,12 +211,26 @@ void display_server_wayland_disconnect() NO_EXCEPT
 
     server->output_count = 0;
 
-    if (server->wl_pointer) {
-        wl_proxy_release(server->wl_pointer);
-    }
+    wl_input_shutdown(server);
 
     if (server->wl_seat) {
         wl_proxy_release(server->wl_seat);
+    }
+
+    if (server->wl_shm) {
+        wl_proxy_release(server->wl_shm);
+    }
+
+    if (server->wl_data_device_manager) {
+        wl_proxy_release(server->wl_data_device_manager);
+    }
+
+    if (server->cursor_shape_manager) {
+        wl_global_destroy(server->cursor_shape_manager);
+    }
+
+    if (server->relative_pointer_manager) {
+        wl_global_destroy(server->relative_pointer_manager);
     }
 
     if (server->pointer_constraints) {
@@ -265,8 +257,12 @@ void display_server_wayland_disconnect() NO_EXCEPT
         pWlDisplayDisconnect(server->wl_display);
     }
 
-    server->wl_pointer = NULL;
     server->wl_seat = NULL;
+    server->wl_shm = NULL;
+    server->wl_data_device_manager = NULL;
+    server->cursor_shape_manager = NULL;
+    server->relative_pointer_manager = NULL;
+    server->wl_buffer_listener = NULL;
     server->pointer_constraints = NULL;
     server->decoration_manager = NULL;
     server->xdg_wm_base = NULL;
@@ -280,7 +276,7 @@ void display_server_wayland_disconnect() NO_EXCEPT
 static inline
 bool display_server_wayland_connect() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     if (!wayland_lib_load()) {
         return false;
@@ -301,6 +297,8 @@ bool display_server_wayland_connect() NO_EXCEPT
         return false;
     }
 
+    server->wl_buffer_listener = &_wl_buffer_listener;
+    wl_input_init(server);
     wl_listener_add(server->wl_registry, &_wl_registry_listener, NULL);
 
     // 1. roundtrip: globals, 2. roundtrip: events of the bound globals (outputs, seat)
@@ -314,6 +312,11 @@ bool display_server_wayland_connect() NO_EXCEPT
         return false;
     }
 
+    wl_input_objects_update(server);
+
+    server->libs[0] = _wayland_lib;
+    server->libs[1] = _xkb_lib;
+    server->libs[2] = _wayland_cursor_lib;
     server->type = DISPLAY_SERVER_TYPE_WAYLAND;
 
     return true;
@@ -325,7 +328,7 @@ bool display_server_wayland_connect() NO_EXCEPT
 static inline
 void display_server_wayland_dispatch() NO_EXCEPT
 {
-    void* const display = _display_server.wl_display;
+    void* const display = _display_server->wl_display;
 
     // Events that were already read (e.g. by a roundtrip) must be dispatched before we can read
     while (pWlDisplayPrepareRead(display) != 0) {
@@ -353,7 +356,7 @@ static int x11_error_handler(void*, X11ErrorEvent* event) NO_EXCEPT
 {
     // E.g. BadMatch/BadWindow if the window manager destroyed/changed something in the meantime
     // The default handler would terminate the application
-    _x11_error_code = event->error_code;
+    _display_server->x11_error_code.store(event->error_code);
 
     return 0;
 }
@@ -361,7 +364,7 @@ static int x11_error_handler(void*, X11ErrorEvent* event) NO_EXCEPT
 static inline
 void display_server_x11_outputs_update() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
     server->output_count = 0;
 
     if (server->xrandr) {
@@ -446,12 +449,16 @@ void display_server_x11_outputs_update() NO_EXCEPT
 static inline
 void display_server_x11_disconnect() NO_EXCEPT
 {
-    if (_display_server.x11_display) {
-        pXCloseDisplay(_display_server.x11_display);
-        _display_server.x11_display = NULL;
+    if (_display_server->x11_display) {
+        // Also closes the input method + cursor
+        pXCloseDisplay(_display_server->x11_display);
+        _display_server->x11_display = NULL;
+        _display_server->x11_im = NULL;
+        _display_server->x11_cursor_hidden = 0;
+        _display_server->x11_input_window = 0;
     }
 
-    _display_server.output_count = 0;
+    _display_server->output_count = 0;
 
     x11_lib_unload();
 }
@@ -459,7 +466,7 @@ void display_server_x11_disconnect() NO_EXCEPT
 static inline
 bool display_server_x11_connect() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     if (!x11_lib_load()) {
         return false;
@@ -490,6 +497,12 @@ bool display_server_x11_connect() NO_EXCEPT
     server->atom_net_active_window = pXInternAtom(server->x11_display, "_NET_ACTIVE_WINDOW", 0);
     server->atom_net_frame_extents = pXInternAtom(server->x11_display, "_NET_FRAME_EXTENTS", 0);
     server->atom_motif_wm_hints = pXInternAtom(server->x11_display, "_MOTIF_WM_HINTS", 0);
+    server->atom_clipboard = pXInternAtom(server->x11_display, "CLIPBOARD", 0);
+    server->atom_clipboard_data = pXInternAtom(server->x11_display, "OMS_CLIPBOARD", 0);
+    server->atom_targets = pXInternAtom(server->x11_display, "TARGETS", 0);
+    server->atom_text_utf8 = pXInternAtom(server->x11_display, "text/plain;charset=utf-8", 0);
+
+    x11_input_method_open(server);
 
     int32 event_base = 0;
     int32 error_base = 0;
@@ -497,6 +510,9 @@ bool display_server_x11_connect() NO_EXCEPT
 
     display_server_x11_outputs_update();
 
+    server->libs[0] = _x11_lib;
+    server->libs[1] = _xrandr_lib;
+    server->libs[2] = _xext_lib;
     server->type = DISPLAY_SERVER_TYPE_X11;
 
     return true;
@@ -509,8 +525,8 @@ static inline
 DisplayServerSavedMode* display_server_saved_mode(const char* const name) NO_EXCEPT
 {
     for (int32 i = 0; i < DISPLAY_SERVER_MAX_SAVED_MODES; ++i) {
-        if (_display_server.saved_modes[i].name[0] && str_compare(_display_server.saved_modes[i].name, name) == 0) {
-            return &_display_server.saved_modes[i];
+        if (_display_server->saved_modes[i].name[0] && str_compare(_display_server->saved_modes[i].name, name) == 0) {
+            return &_display_server->saved_modes[i];
         }
     }
 
@@ -520,7 +536,7 @@ DisplayServerSavedMode* display_server_saved_mode(const char* const name) NO_EXC
 static inline
 bool display_server_x11_resolution_set(const char* const name, int32 width, int32 height) NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
     if (!server->xrandr) {
         return false;
     }
@@ -624,7 +640,7 @@ bool display_server_x11_resolution_set(const char* const name, int32 width, int3
 static inline
 void display_server_x11_resolution_restore(const char* const name) NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     DisplayServerSavedMode* const saved = display_server_saved_mode(name);
     if (!saved || !server->xrandr) {
@@ -653,7 +669,7 @@ void display_server_x11_resolution_restore(const char* const name) NO_EXCEPT
 static inline
 uint32 display_server_x11_dpi() NO_EXCEPT
 {
-    const char* const resources = pXResourceManagerString(_display_server.x11_display);
+    const char* const resources = pXResourceManagerString(_display_server->x11_display);
     if (!resources) {
         return 96;
     }
@@ -681,7 +697,7 @@ uint32 display_server_x11_dpi() NO_EXCEPT
  */
 bool display_server_connect() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
     if (server->ref_count > 0) {
         ++server->ref_count;
 
@@ -717,7 +733,7 @@ bool display_server_connect() NO_EXCEPT
 
 void display_server_disconnect() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
     if (server->ref_count > 1) {
         --server->ref_count;
 
@@ -743,6 +759,45 @@ void display_server_disconnect() NO_EXCEPT
 
     server->type = DISPLAY_SERVER_TYPE_NONE;
     server->ref_count = 0;
+    server->clipboard_owned = false;
+    server->clipboard_publish = false;
+}
+
+/**
+ * Uses the connection of another module of the application (e.g. the connection of the executable in a library)
+ *
+ * Must be called by every library before it uses a window (again after a hot reload), doesn't change the ref_count.
+ *
+ * @param DisplayServer* server Connection (WindowPlatform::display_server), NULL = no window
+ *
+ * @return bool True if the connection can be used
+ */
+static inline
+bool display_server_bind(DisplayServer* const server) NO_EXCEPT
+{
+    if (!server) {
+        return false;
+    }
+
+    if (server == _display_server) {
+        return true;
+    }
+
+    // This module has its own connection (e.g. it asked for the monitors before) -> would never be closed
+    ASSERT_TRUE(!_display_server_memory.ref_count);
+
+    bool success = false;
+    if (server->type == DISPLAY_SERVER_TYPE_X11) {
+        success = x11_lib_bind(server->libs[0], server->libs[1], server->libs[2]);
+    } else if (server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        success = wayland_lib_bind(server->libs[0], server->libs[1], server->libs[2]);
+    }
+
+    if (success) {
+        _display_server = server;
+    }
+
+    return success;
 }
 
 /**
@@ -751,10 +806,10 @@ void display_server_disconnect() NO_EXCEPT
 static inline
 void display_server_outputs_update() NO_EXCEPT
 {
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         display_server_x11_outputs_update();
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
-        pWlDisplayRoundtrip(_display_server.wl_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        pWlDisplayRoundtrip(_display_server->wl_display);
     }
 }
 
@@ -769,8 +824,8 @@ static inline
 const DisplayServerOutput* display_server_output_get(int32 index) NO_EXCEPT
 {
     int32 i = 0;
-    for (int32 j = 0; j < _display_server.output_count; ++j) {
-        const DisplayServerOutput* const output = &_display_server.outputs[j];
+    for (int32 j = 0; j < _display_server->output_count; ++j) {
+        const DisplayServerOutput* const output = &_display_server->outputs[j];
         if (output->width <= 0 || output->height <= 0) {
             // Removed wayland output (or no mode yet)
             continue;
@@ -790,8 +845,8 @@ const DisplayServerOutput* display_server_output_get(int32 index) NO_EXCEPT
 static inline
 const DisplayServerOutput* display_server_output_by_name(const char* const name) NO_EXCEPT
 {
-    for (int32 i = 0; i < _display_server.output_count; ++i) {
-        const DisplayServerOutput* const output = &_display_server.outputs[i];
+    for (int32 i = 0; i < _display_server->output_count; ++i) {
+        const DisplayServerOutput* const output = &_display_server->outputs[i];
         if (output->width > 0 && output->height > 0 && str_compare(output->name, name) == 0) {
             return output;
         }
@@ -806,8 +861,8 @@ const DisplayServerOutput* display_server_output_by_name(const char* const name)
 static inline
 const DisplayServerOutput* display_server_output_at(int32 x, int32 y) NO_EXCEPT
 {
-    for (int32 i = 0; i < _display_server.output_count; ++i) {
-        const DisplayServerOutput* const output = &_display_server.outputs[i];
+    for (int32 i = 0; i < _display_server->output_count; ++i) {
+        const DisplayServerOutput* const output = &_display_server->outputs[i];
         if (output->width > 0 && output->height > 0
             && x >= output->x && x < output->x + output->width
             && y >= output->y && y < output->y + output->height
@@ -825,7 +880,7 @@ const DisplayServerOutput* display_server_output_at(int32 x, int32 y) NO_EXCEPT
 static inline
 bool display_server_has_higher_hz() NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     // Wayland only reports the current mode (and clients can't change it)
     if (server->type != DISPLAY_SERVER_TYPE_X11 || !server->xrandr) {

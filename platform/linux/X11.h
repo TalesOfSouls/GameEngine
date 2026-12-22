@@ -1,8 +1,8 @@
 /**
- * X11 (Xlib) + XRandR, loaded at runtime
+ * X11 (Xlib) + XRandR + XShm, loaded at runtime
  *
- * Only the types/constants/functions we need are declared here (same values/layouts as X11/Xlib.h and
- * X11/extensions/Xrandr.h, LP64) -> no dependency on the X11 headers and no link dependency.
+ * Only the types/constants/functions we need are declared here (same values/layouts as X11/Xlib.h,
+ * X11/extensions/Xrandr.h and X11/extensions/XShm.h, LP64) -> no dependency on the X11 headers and no link dependency.
  * The names are prefixed (X11Window, ...) since X11's "Window" would collide with our Window struct.
  *
  * @copyright Jingga
@@ -33,6 +33,11 @@ typedef int X11Status;
 
 // Event types
 #define X11_KEY_PRESS 2
+#define X11_KEY_RELEASE 3
+#define X11_BUTTON_PRESS 4
+#define X11_BUTTON_RELEASE 5
+#define X11_MOTION_NOTIFY 6
+#define X11_ENTER_NOTIFY 7
 #define X11_FOCUS_IN 9
 #define X11_FOCUS_OUT 10
 #define X11_EXPOSE 12
@@ -41,7 +46,11 @@ typedef int X11Status;
 #define X11_MAP_NOTIFY 19
 #define X11_CONFIGURE_NOTIFY 22
 #define X11_PROPERTY_NOTIFY 28
+#define X11_SELECTION_CLEAR 29
+#define X11_SELECTION_REQUEST 30
+#define X11_SELECTION_NOTIFY 31
 #define X11_CLIENT_MESSAGE 33
+#define X11_MAPPING_NOTIFY 34
 
 // Event masks
 #define X11_KEY_PRESS_MASK (1L << 0)
@@ -72,8 +81,21 @@ typedef int X11Status;
 
 #define X11_PROP_MODE_REPLACE 0
 
+// Modifiers of the key/button events
+#define X11_SHIFT_MASK (1 << 0)
+#define X11_CONTROL_MASK (1 << 2)
+
+#define X11_ANY_PROPERTY_TYPE 0L
+
+#define X11_Z_PIXMAP 2
+
+// XCreateIC: no preedit/status window, only dead keys + compose sequences
+#define X11_IM_PREEDIT_NOTHING 0x0008L
+#define X11_IM_STATUS_NOTHING 0x0400L
+
 #define X11_XA_ATOM 4
 #define X11_XA_CARDINAL 6
+#define X11_XA_STRING 31
 
 // XSizeHints::flags
 #define X11_US_POSITION (1L << 0)
@@ -151,6 +173,71 @@ struct X11MapEvent {
     X11Bool override_redirect;
 };
 
+struct X11KeyEvent {
+    int type;
+    unsigned long serial;
+    X11Bool send_event;
+    void* display;
+    X11Window window;
+    X11Window root;
+    X11Window subwindow;
+    X11Time time;
+    int x;
+    int y;
+    int x_root;
+    int y_root;
+    unsigned int state;
+
+    // Key event: key code, button event: button, motion event: is_hint (char)
+    unsigned int keycode;
+    X11Bool same_screen;
+};
+
+struct X11CrossingEvent {
+    int type;
+    unsigned long serial;
+    X11Bool send_event;
+    void* display;
+    X11Window window;
+    X11Window root;
+    X11Window subwindow;
+    X11Time time;
+    int x;
+    int y;
+    int x_root;
+    int y_root;
+    int mode;
+    int detail;
+    X11Bool same_screen;
+    X11Bool focus;
+    unsigned int state;
+};
+
+struct X11SelectionRequestEvent {
+    int type;
+    unsigned long serial;
+    X11Bool send_event;
+    void* display;
+    X11Window owner;
+    X11Window requestor;
+    X11Atom selection;
+    X11Atom target;
+    X11Atom property;
+    X11Time time;
+};
+
+struct X11SelectionEvent {
+    int type;
+    unsigned long serial;
+    X11Bool send_event;
+    void* display;
+    X11Window requestor;
+    X11Atom selection;
+    X11Atom target;
+    X11Atom property;
+    X11Time time;
+};
+
 union X11Event {
     int type;
     X11AnyEvent xany;
@@ -159,6 +246,10 @@ union X11Event {
     X11ClientMessageEvent xclient;
     X11PropertyEvent xproperty;
     X11MapEvent xmap;
+    X11KeyEvent xkey;
+    X11CrossingEvent xcrossing;
+    X11SelectionRequestEvent xselectionrequest;
+    X11SelectionEvent xselection;
 
     // Size of XEvent
     long pad[24];
@@ -191,6 +282,31 @@ struct X11SizeHints {
     int base_width;
     int base_height;
     int win_gravity;
+};
+
+struct X11Color {
+    unsigned long pixel;
+    unsigned short red;
+    unsigned short green;
+    unsigned short blue;
+    char flags;
+    char pad;
+};
+
+// XImage without the function pointers at the end (created by XCreateImage/XShmCreateImage, never by us)
+struct X11Image {
+    int width;
+    int height;
+    int xoffset;
+    int format;
+    char* data;
+    int byte_order;
+    int bitmap_unit;
+    int bitmap_bit_order;
+    int bitmap_pad;
+    int depth;
+    int bytes_per_line;
+    int bits_per_pixel;
 };
 
 typedef int (*X11ErrorHandler)(void*, X11ErrorEvent*);
@@ -270,6 +386,15 @@ struct X11RRCrtcInfo {
 };
 // END: X11/extensions/Xrandr.h
 
+// BEGIN: X11/extensions/XShm.h
+struct X11ShmSegmentInfo {
+    unsigned long shmseg;
+    int shmid;
+    char* shmaddr;
+    X11Bool read_only;
+};
+// END: X11/extensions/XShm.h
+
 // BEGIN: Dynamically load X11
 typedef X11Status (*XInitThreads_t)();
 typedef void* (*XOpenDisplay_t)(const char*);
@@ -305,6 +430,36 @@ typedef int (*XGrabPointer_t)(void*, X11Window, X11Bool, unsigned int, int, int,
 typedef int (*XUngrabPointer_t)(void*, X11Time);
 typedef X11ErrorHandler (*XSetErrorHandler_t)(X11ErrorHandler);
 typedef char* (*XResourceManagerString_t)(void*);
+typedef int (*XWarpPointer_t)(void*, X11Window, X11Window, int, int, unsigned int, unsigned int, int, int);
+typedef X11Bool (*XQueryPointer_t)(void*, X11Window, X11Window*, X11Window*, int*, int*, int*, int*, unsigned int*);
+typedef X11Xid (*XCreateBitmapFromData_t)(void*, X11Window, const char*, unsigned int, unsigned int);
+typedef X11Cursor (*XCreatePixmapCursor_t)(void*, X11Xid, X11Xid, X11Color*, X11Color*, unsigned int, unsigned int);
+typedef int (*XFreePixmap_t)(void*, X11Xid);
+typedef int (*XDefineCursor_t)(void*, X11Window, X11Cursor);
+typedef int (*XUndefineCursor_t)(void*, X11Window);
+typedef int (*XLookupString_t)(X11KeyEvent*, char*, int, unsigned long*, void*);
+typedef unsigned long (*XkbKeycodeToKeysym_t)(void*, unsigned char, int, int);
+typedef X11Bool (*XkbSetDetectableAutoRepeat_t)(void*, X11Bool, X11Bool*);
+typedef int (*XRefreshKeyboardMapping_t)(X11Event*);
+typedef char* (*XSetLocaleModifiers_t)(const char*);
+typedef void* (*XOpenIM_t)(void*, void*, char*, char*);
+typedef void* (*XCreateIC_t)(void*, ...);
+typedef void (*XDestroyIC_t)(void*);
+typedef void (*XSetICFocus_t)(void*);
+typedef X11Bool (*XFilterEvent_t)(X11Event*, X11Window);
+typedef int (*Xutf8LookupString_t)(void*, X11KeyEvent*, char*, int, unsigned long*, X11Status*);
+typedef int (*XSetSelectionOwner_t)(void*, X11Atom, X11Window, X11Time);
+typedef X11Window (*XGetSelectionOwner_t)(void*, X11Atom);
+typedef int (*XConvertSelection_t)(void*, X11Atom, X11Atom, X11Atom, X11Window, X11Time);
+typedef X11Bool (*XCheckTypedWindowEvent_t)(void*, X11Window, int, X11Event*);
+typedef int (*XDeleteProperty_t)(void*, X11Window, X11Atom);
+typedef void* (*XDefaultVisual_t)(void*, int);
+typedef int (*XDefaultDepth_t)(void*, int);
+typedef unsigned long (*XVisualIDFromVisual_t)(void*);
+typedef void* (*XCreateGC_t)(void*, X11Xid, unsigned long, void*);
+typedef int (*XFreeGC_t)(void*, void*);
+typedef X11Image* (*XCreateImage_t)(void*, void*, unsigned int, int, int, char*, unsigned int, unsigned int, int, int);
+typedef int (*XPutImage_t)(void*, X11Xid, void*, X11Image*, int, int, int, int, unsigned int, unsigned int);
 
 static XInitThreads_t pXInitThreads = NULL;
 static XOpenDisplay_t pXOpenDisplay = NULL;
@@ -338,6 +493,36 @@ static XGrabPointer_t pXGrabPointer = NULL;
 static XUngrabPointer_t pXUngrabPointer = NULL;
 static XSetErrorHandler_t pXSetErrorHandler = NULL;
 static XResourceManagerString_t pXResourceManagerString = NULL;
+static XWarpPointer_t pXWarpPointer = NULL;
+static XQueryPointer_t pXQueryPointer = NULL;
+static XCreateBitmapFromData_t pXCreateBitmapFromData = NULL;
+static XCreatePixmapCursor_t pXCreatePixmapCursor = NULL;
+static XFreePixmap_t pXFreePixmap = NULL;
+static XDefineCursor_t pXDefineCursor = NULL;
+static XUndefineCursor_t pXUndefineCursor = NULL;
+static XLookupString_t pXLookupString = NULL;
+static XkbKeycodeToKeysym_t pXkbKeycodeToKeysym = NULL;
+static XkbSetDetectableAutoRepeat_t pXkbSetDetectableAutoRepeat = NULL;
+static XRefreshKeyboardMapping_t pXRefreshKeyboardMapping = NULL;
+static XSetLocaleModifiers_t pXSetLocaleModifiers = NULL;
+static XOpenIM_t pXOpenIM = NULL;
+static XCreateIC_t pXCreateIC = NULL;
+static XDestroyIC_t pXDestroyIC = NULL;
+static XSetICFocus_t pXSetICFocus = NULL;
+static XFilterEvent_t pXFilterEvent = NULL;
+static Xutf8LookupString_t pXutf8LookupString = NULL;
+static XSetSelectionOwner_t pXSetSelectionOwner = NULL;
+static XGetSelectionOwner_t pXGetSelectionOwner = NULL;
+static XConvertSelection_t pXConvertSelection = NULL;
+static XCheckTypedWindowEvent_t pXCheckTypedWindowEvent = NULL;
+static XDeleteProperty_t pXDeleteProperty = NULL;
+static XDefaultVisual_t pXDefaultVisual = NULL;
+static XDefaultDepth_t pXDefaultDepth = NULL;
+static XVisualIDFromVisual_t pXVisualIDFromVisual = NULL;
+static XCreateGC_t pXCreateGC = NULL;
+static XFreeGC_t pXFreeGC = NULL;
+static XCreateImage_t pXCreateImage = NULL;
+static XPutImage_t pXPutImage = NULL;
 
 static LibraryHandle _x11_lib;
 // END: Dynamically load X11
@@ -366,9 +551,32 @@ static XRRSetCrtcConfig_t pXRRSetCrtcConfig = NULL;
 static LibraryHandle _xrandr_lib;
 // END: Dynamically load XRandR
 
+// BEGIN: Dynamically load XShm (optional, used by the software renderer)
+typedef X11Bool (*XShmQueryExtension_t)(void*);
+typedef X11Image* (*XShmCreateImage_t)(void*, void*, unsigned int, int, char*, X11ShmSegmentInfo*, unsigned int, unsigned int);
+typedef X11Status (*XShmAttach_t)(void*, X11ShmSegmentInfo*);
+typedef X11Status (*XShmDetach_t)(void*, X11ShmSegmentInfo*);
+typedef X11Status (*XShmPutImage_t)(void*, X11Xid, void*, X11Image*, int, int, int, int, unsigned int, unsigned int, X11Bool);
+
+static XShmQueryExtension_t pXShmQueryExtension = NULL;
+static XShmCreateImage_t pXShmCreateImage = NULL;
+static XShmAttach_t pXShmAttach = NULL;
+static XShmDetach_t pXShmDetach = NULL;
+static XShmPutImage_t pXShmPutImage = NULL;
+
+static LibraryHandle _xext_lib;
+// END: Dynamically load XShm
+
 static inline
 void x11_lib_unload() NO_EXCEPT
 {
+    library_dyn_unload(&_xext_lib);
+    pXShmQueryExtension = NULL;
+    pXShmCreateImage = NULL;
+    pXShmAttach = NULL;
+    pXShmDetach = NULL;
+    pXShmPutImage = NULL;
+
     library_dyn_unload(&_xrandr_lib);
     pXRRQueryExtension = NULL;
     pXRRGetScreenResourcesCurrent = NULL;
@@ -413,22 +621,49 @@ void x11_lib_unload() NO_EXCEPT
     pXUngrabPointer = NULL;
     pXSetErrorHandler = NULL;
     pXResourceManagerString = NULL;
+    pXWarpPointer = NULL;
+    pXQueryPointer = NULL;
+    pXCreateBitmapFromData = NULL;
+    pXCreatePixmapCursor = NULL;
+    pXFreePixmap = NULL;
+    pXDefineCursor = NULL;
+    pXUndefineCursor = NULL;
+    pXLookupString = NULL;
+    pXkbKeycodeToKeysym = NULL;
+    pXkbSetDetectableAutoRepeat = NULL;
+    pXRefreshKeyboardMapping = NULL;
+    pXSetLocaleModifiers = NULL;
+    pXOpenIM = NULL;
+    pXCreateIC = NULL;
+    pXDestroyIC = NULL;
+    pXSetICFocus = NULL;
+    pXFilterEvent = NULL;
+    pXutf8LookupString = NULL;
+    pXSetSelectionOwner = NULL;
+    pXGetSelectionOwner = NULL;
+    pXConvertSelection = NULL;
+    pXCheckTypedWindowEvent = NULL;
+    pXDeleteProperty = NULL;
+    pXDefaultVisual = NULL;
+    pXDefaultDepth = NULL;
+    pXVisualIDFromVisual = NULL;
+    pXCreateGC = NULL;
+    pXFreeGC = NULL;
+    pXCreateImage = NULL;
+    pXPutImage = NULL;
 }
 
 /**
- * Loads libX11 (required) and libXrandr (optional)
+ * Binds the functions of the loaded libraries (_x11_lib, _xrandr_lib, _xext_lib)
  *
- * @return bool True if libX11 could be loaded
+ * The function pointers are per module (executable, every hot reloadable library)
+ * -> the libraries of an application only bind them again (x11_lib_bind), the executable owns the library handles
+ *
+ * @return bool True if all required functions of libX11 exist
  */
 static inline
-bool x11_lib_load() NO_EXCEPT
+bool x11_functions_bind() NO_EXCEPT
 {
-    if (!library_dyn_load(&_x11_lib, "libX11.so.6")
-        && !library_dyn_load(&_x11_lib, "libX11.so")
-    ) {
-        return false;
-    }
-
     pXInitThreads = (XInitThreads_t) library_dyn_proc(_x11_lib, "XInitThreads");
     pXOpenDisplay = (XOpenDisplay_t) library_dyn_proc(_x11_lib, "XOpenDisplay");
     pXCloseDisplay = (XCloseDisplay_t) library_dyn_proc(_x11_lib, "XCloseDisplay");
@@ -461,6 +696,36 @@ bool x11_lib_load() NO_EXCEPT
     pXUngrabPointer = (XUngrabPointer_t) library_dyn_proc(_x11_lib, "XUngrabPointer");
     pXSetErrorHandler = (XSetErrorHandler_t) library_dyn_proc(_x11_lib, "XSetErrorHandler");
     pXResourceManagerString = (XResourceManagerString_t) library_dyn_proc(_x11_lib, "XResourceManagerString");
+    pXWarpPointer = (XWarpPointer_t) library_dyn_proc(_x11_lib, "XWarpPointer");
+    pXQueryPointer = (XQueryPointer_t) library_dyn_proc(_x11_lib, "XQueryPointer");
+    pXCreateBitmapFromData = (XCreateBitmapFromData_t) library_dyn_proc(_x11_lib, "XCreateBitmapFromData");
+    pXCreatePixmapCursor = (XCreatePixmapCursor_t) library_dyn_proc(_x11_lib, "XCreatePixmapCursor");
+    pXFreePixmap = (XFreePixmap_t) library_dyn_proc(_x11_lib, "XFreePixmap");
+    pXDefineCursor = (XDefineCursor_t) library_dyn_proc(_x11_lib, "XDefineCursor");
+    pXUndefineCursor = (XUndefineCursor_t) library_dyn_proc(_x11_lib, "XUndefineCursor");
+    pXLookupString = (XLookupString_t) library_dyn_proc(_x11_lib, "XLookupString");
+    pXkbKeycodeToKeysym = (XkbKeycodeToKeysym_t) library_dyn_proc(_x11_lib, "XkbKeycodeToKeysym");
+    pXkbSetDetectableAutoRepeat = (XkbSetDetectableAutoRepeat_t) library_dyn_proc(_x11_lib, "XkbSetDetectableAutoRepeat");
+    pXRefreshKeyboardMapping = (XRefreshKeyboardMapping_t) library_dyn_proc(_x11_lib, "XRefreshKeyboardMapping");
+    pXSetLocaleModifiers = (XSetLocaleModifiers_t) library_dyn_proc(_x11_lib, "XSetLocaleModifiers");
+    pXOpenIM = (XOpenIM_t) library_dyn_proc(_x11_lib, "XOpenIM");
+    pXCreateIC = (XCreateIC_t) library_dyn_proc(_x11_lib, "XCreateIC");
+    pXDestroyIC = (XDestroyIC_t) library_dyn_proc(_x11_lib, "XDestroyIC");
+    pXSetICFocus = (XSetICFocus_t) library_dyn_proc(_x11_lib, "XSetICFocus");
+    pXFilterEvent = (XFilterEvent_t) library_dyn_proc(_x11_lib, "XFilterEvent");
+    pXutf8LookupString = (Xutf8LookupString_t) library_dyn_proc(_x11_lib, "Xutf8LookupString");
+    pXSetSelectionOwner = (XSetSelectionOwner_t) library_dyn_proc(_x11_lib, "XSetSelectionOwner");
+    pXGetSelectionOwner = (XGetSelectionOwner_t) library_dyn_proc(_x11_lib, "XGetSelectionOwner");
+    pXConvertSelection = (XConvertSelection_t) library_dyn_proc(_x11_lib, "XConvertSelection");
+    pXCheckTypedWindowEvent = (XCheckTypedWindowEvent_t) library_dyn_proc(_x11_lib, "XCheckTypedWindowEvent");
+    pXDeleteProperty = (XDeleteProperty_t) library_dyn_proc(_x11_lib, "XDeleteProperty");
+    pXDefaultVisual = (XDefaultVisual_t) library_dyn_proc(_x11_lib, "XDefaultVisual");
+    pXDefaultDepth = (XDefaultDepth_t) library_dyn_proc(_x11_lib, "XDefaultDepth");
+    pXVisualIDFromVisual = (XVisualIDFromVisual_t) library_dyn_proc(_x11_lib, "XVisualIDFromVisual");
+    pXCreateGC = (XCreateGC_t) library_dyn_proc(_x11_lib, "XCreateGC");
+    pXFreeGC = (XFreeGC_t) library_dyn_proc(_x11_lib, "XFreeGC");
+    pXCreateImage = (XCreateImage_t) library_dyn_proc(_x11_lib, "XCreateImage");
+    pXPutImage = (XPutImage_t) library_dyn_proc(_x11_lib, "XPutImage");
 
     if (!pXInitThreads || !pXOpenDisplay || !pXCloseDisplay || !pXDefaultScreen || !pXRootWindow
         || !pXDisplayWidth || !pXDisplayHeight || !pXCreateSimpleWindow || !pXDestroyWindow || !pXSelectInput
@@ -469,16 +734,19 @@ bool x11_lib_load() NO_EXCEPT
         || !pXIconifyWindow || !pXSendEvent || !pXFlush || !pXSync || !pXCheckIfEvent
         || !pXGetGeometry || !pXTranslateCoordinates || !pXGetInputFocus || !pXGrabPointer
         || !pXUngrabPointer || !pXSetErrorHandler || !pXResourceManagerString
+        || !pXWarpPointer || !pXQueryPointer || !pXCreateBitmapFromData || !pXCreatePixmapCursor || !pXFreePixmap
+        || !pXDefineCursor || !pXUndefineCursor || !pXLookupString || !pXkbKeycodeToKeysym || !pXkbSetDetectableAutoRepeat
+        || !pXRefreshKeyboardMapping || !pXSetLocaleModifiers || !pXOpenIM || !pXCreateIC || !pXDestroyIC
+        || !pXSetICFocus || !pXFilterEvent || !pXutf8LookupString || !pXSetSelectionOwner || !pXGetSelectionOwner
+        || !pXConvertSelection || !pXCheckTypedWindowEvent || !pXDeleteProperty || !pXDefaultVisual || !pXDefaultDepth
+        || !pXVisualIDFromVisual || !pXCreateGC || !pXFreeGC || !pXCreateImage || !pXPutImage
     ) {
         LOG_1("[ERROR] X11: Missing functions in libX11");
-        x11_lib_unload();
 
         return false;
     }
 
-    if (library_dyn_load(&_xrandr_lib, "libXrandr.so.2")
-        || library_dyn_load(&_xrandr_lib, "libXrandr.so")
-    ) {
+    if (_xrandr_lib) {
         pXRRQueryExtension = (XRRQueryExtension_t) library_dyn_proc(_xrandr_lib, "XRRQueryExtension");
         pXRRGetScreenResourcesCurrent = (XRRGetScreenResourcesCurrent_t) library_dyn_proc(_xrandr_lib, "XRRGetScreenResourcesCurrent");
         pXRRFreeScreenResources = (XRRFreeScreenResources_t) library_dyn_proc(_xrandr_lib, "XRRFreeScreenResources");
@@ -494,9 +762,71 @@ bool x11_lib_load() NO_EXCEPT
             || !pXRRGetOutputPrimary || !pXRRSetCrtcConfig
         ) {
             LOG_1("[WARNING] X11: Missing functions in libXrandr");
-            library_dyn_unload(&_xrandr_lib);
             pXRRQueryExtension = NULL;
         }
+    }
+
+    if (_xext_lib) {
+        pXShmQueryExtension = (XShmQueryExtension_t) library_dyn_proc(_xext_lib, "XShmQueryExtension");
+        pXShmCreateImage = (XShmCreateImage_t) library_dyn_proc(_xext_lib, "XShmCreateImage");
+        pXShmAttach = (XShmAttach_t) library_dyn_proc(_xext_lib, "XShmAttach");
+        pXShmDetach = (XShmDetach_t) library_dyn_proc(_xext_lib, "XShmDetach");
+        pXShmPutImage = (XShmPutImage_t) library_dyn_proc(_xext_lib, "XShmPutImage");
+
+        if (!pXShmQueryExtension || !pXShmCreateImage || !pXShmAttach || !pXShmDetach || !pXShmPutImage) {
+            LOG_1("[WARNING] X11: Missing functions in libXext");
+            pXShmQueryExtension = NULL;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Binds the functions of libraries that were loaded by a different module of the application (e.g. the executable)
+ *
+ * @param LibraryHandle x11     libX11
+ * @param LibraryHandle xrandr  libXrandr (may be NULL)
+ * @param LibraryHandle xext    libXext (may be NULL)
+ *
+ * @return bool
+ */
+static inline
+bool x11_lib_bind(LibraryHandle x11, LibraryHandle xrandr, LibraryHandle xext) NO_EXCEPT
+{
+    _x11_lib = x11;
+    _xrandr_lib = xrandr;
+    _xext_lib = xext;
+
+    return x11_functions_bind();
+}
+
+/**
+ * Loads libX11 (required), libXrandr + libXext (optional)
+ *
+ * @return bool True if libX11 could be loaded
+ */
+static inline
+bool x11_lib_load() NO_EXCEPT
+{
+    if (!library_dyn_load(&_x11_lib, "libX11.so.6")
+        && !library_dyn_load(&_x11_lib, "libX11.so")
+    ) {
+        return false;
+    }
+
+    if (!library_dyn_load(&_xrandr_lib, "libXrandr.so.2")) {
+        library_dyn_load(&_xrandr_lib, "libXrandr.so");
+    }
+
+    if (!library_dyn_load(&_xext_lib, "libXext.so.6")) {
+        library_dyn_load(&_xext_lib, "libXext.so");
+    }
+
+    if (!x11_functions_bind()) {
+        x11_lib_unload();
+
+        return false;
     }
 
     // The window is also used by other threads (e.g. the render thread for the vulkan/opengl surface)

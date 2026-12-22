@@ -12,6 +12,7 @@
  *      - Wayland maps the window with the first buffer of the renderer (window_open can't show an empty window)
  *      - The renderer creates its surface from WindowPlatform (X11: x11_window + DisplayServer::x11_display,
  *        Wayland: wl_surface + DisplayServer::wl_display)
+ *      - Hot reloadable libraries must bind the connection of the window before they use it (display_server_bind)
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -25,6 +26,7 @@
 #include "../../system/Window.h"
 #include "../../log/Log.h"
 #include "../../utils/StringUtils.h"
+#include "../../system/Allocator.h"
 #include "DisplayServer.cpp"
 #include "Window.h"
 
@@ -109,8 +111,8 @@ void x11_window_frame_extents(
     unsigned char* data = NULL;
 
     if (pXGetWindowProperty(
-            _display_server.x11_display, platform_window->x11_window,
-            _display_server.atom_net_frame_extents, 0, 4, 0, X11_XA_CARDINAL,
+            _display_server->x11_display, platform_window->x11_window,
+            _display_server->atom_net_frame_extents, 0, 4, 0, X11_XA_CARDINAL,
             &type, &format, &count, &after, &data
         ) != X11_SUCCESS || !data
     ) {
@@ -144,8 +146,8 @@ int32 x11_window_state_atoms(const WindowPlatform* const platform_window, X11Ato
     unsigned char* data = NULL;
 
     if (pXGetWindowProperty(
-            _display_server.x11_display, platform_window->x11_window,
-            _display_server.atom_net_wm_state, 0, max, 0, X11_XA_ATOM,
+            _display_server->x11_display, platform_window->x11_window,
+            _display_server->atom_net_wm_state, 0, max, 0, X11_XA_ATOM,
             &type, &format, &count, &after, &data
         ) != X11_SUCCESS || !data
     ) {
@@ -175,13 +177,13 @@ uint32 x11_window_state_read(const WindowPlatform* const platform_window) NO_EXC
     uint32 state = 0;
 
     for (int32 i = 0; i < count; ++i) {
-        if (atoms[i] == _display_server.atom_net_wm_state_fullscreen) {
+        if (atoms[i] == _display_server->atom_net_wm_state_fullscreen) {
             state |= WINDOW_PLATFORM_STATE_FULLSCREEN;
-        } else if (atoms[i] == _display_server.atom_net_wm_state_hidden) {
+        } else if (atoms[i] == _display_server->atom_net_wm_state_hidden) {
             state |= WINDOW_PLATFORM_STATE_MINIMIZED;
-        } else if (atoms[i] == _display_server.atom_net_wm_state_maximized_vert) {
+        } else if (atoms[i] == _display_server->atom_net_wm_state_maximized_vert) {
             maximized_vert = true;
-        } else if (atoms[i] == _display_server.atom_net_wm_state_maximized_horz) {
+        } else if (atoms[i] == _display_server->atom_net_wm_state_maximized_horz) {
             maximized_horz = true;
         }
     }
@@ -202,7 +204,7 @@ uint32 x11_window_state_read(const WindowPlatform* const platform_window) NO_EXC
 static inline
 void x11_window_state_change(WindowPlatform* const platform_window, bool add, X11Atom atom1, X11Atom atom2 = 0) NO_EXCEPT
 {
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     if (platform_window->state & WINDOW_PLATFORM_STATE_MAPPED) {
         X11Event event = {};
@@ -259,8 +261,8 @@ void x11_window_decorations_set(WindowPlatform* const platform_window, bool deco
     const long hints[5] = { X11_MWM_HINTS_DECORATIONS, 0, decorated ? 1 : 0, 0, 0 };
 
     pXChangeProperty(
-        _display_server.x11_display, platform_window->x11_window,
-        _display_server.atom_motif_wm_hints, _display_server.atom_motif_wm_hints, 32, X11_PROP_MODE_REPLACE,
+        _display_server->x11_display, platform_window->x11_window,
+        _display_server->atom_motif_wm_hints, _display_server->atom_motif_wm_hints, 32, X11_PROP_MODE_REPLACE,
         (const unsigned char *) hints, 5
     );
 }
@@ -312,9 +314,12 @@ void x11_window_state_update(Window* const w) NO_EXCEPT
 }
 
 static inline
-void x11_window_event_handle(Window* const w, const X11Event* const event) NO_EXCEPT
+void x11_window_event_handle(Window* const w, X11Event* const event) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(w);
+    if (x11_input_event_handle(platform_window, event)) {
+        return;
+    }
 
     switch (event->type) {
         case X11_CONFIGURE_NOTIFY: {
@@ -347,14 +352,14 @@ void x11_window_event_handle(Window* const w, const X11Event* const event) NO_EX
             window_event_send(w, WINDOW_EVENT_FOCUS_OUT);
         } break;
         case X11_CLIENT_MESSAGE: {
-            if (event->xclient.message_type == _display_server.atom_wm_protocols
-                && (X11Atom) event->xclient.data.l[0] == _display_server.atom_wm_delete_window
+            if (event->xclient.message_type == _display_server->atom_wm_protocols
+                && (X11Atom) event->xclient.data.l[0] == _display_server->atom_wm_delete_window
             ) {
                 window_event_send(w, WINDOW_EVENT_CLOSE);
             }
         } break;
         case X11_PROPERTY_NOTIFY: {
-            if (event->xproperty.atom == _display_server.atom_net_wm_state) {
+            if (event->xproperty.atom == _display_server->atom_net_wm_state) {
                 x11_window_state_update(w);
             }
         } break;
@@ -401,7 +406,7 @@ void wl_window_scale_update(Window* const w) NO_EXCEPT
     WindowPlatform* const platform_window = window_platform(w);
 
     // wl_surface.set_buffer_scale requires version 3
-    if (_display_server.wl_compositor_version < 3) {
+    if (_display_server->wl_compositor_version < 3) {
         return;
     }
 
@@ -591,8 +596,8 @@ void wl_window_decorations_set(WindowPlatform* const platform_window, bool decor
 static inline
 void* wl_output_at(v4_int32 rect) NO_EXCEPT
 {
-    for (int32 i = 0; i < _display_server.output_count; ++i) {
-        const DisplayServerOutput* const output = &_display_server.outputs[i];
+    for (int32 i = 0; i < _display_server->output_count; ++i) {
+        const DisplayServerOutput* const output = &_display_server->outputs[i];
         if (output->wl_output && output->x == rect.x && output->y == rect.y) {
             return output->wl_output;
         }
@@ -625,11 +630,11 @@ v2_uint16 monitor_dimensions_get() NO_EXCEPT
 FORCE_INLINE
 uint32 window_dpi_get(const Window* const w) NO_EXCEPT
 {
-    if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         return 96 * (uint32) oms_max(1, window_platform(w)->scale);
     }
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         return display_server_x11_dpi();
     }
 
@@ -654,9 +659,9 @@ bool monitor_dim_get(
 {
     const DisplayServerOutput* output = NULL;
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         output = wl_window_output(window_platform(w));
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         // The monitor that contains the center of the window
         display_server_x11_outputs_update();
         output = display_server_output_at(
@@ -711,7 +716,7 @@ void window_resolution_update(Window* const w) NO_EXCEPT
         return;
     }
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         X11Window root;
         int32 x;
         int32 y;
@@ -720,13 +725,13 @@ void window_resolution_update(Window* const w) NO_EXCEPT
         uint32 border;
         uint32 depth;
 
-        if (!pXGetGeometry(_display_server.x11_display, platform_window->x11_window, &root, &x, &y, &width, &height, &border, &depth)) {
+        if (!pXGetGeometry(_display_server->x11_display, platform_window->x11_window, &root, &x, &y, &width, &height, &border, &depth)) {
             return;
         }
 
         // Position of the client area on the desktop (the window is a child of the window manager frame)
         X11Window child;
-        if (!pXTranslateCoordinates(_display_server.x11_display, platform_window->x11_window, _display_server.x11_root, 0, 0, &x, &y, &child)) {
+        if (!pXTranslateCoordinates(_display_server->x11_display, platform_window->x11_window, _display_server->x11_root, 0, 0, &x, &y, &child)) {
             return;
         }
 
@@ -779,17 +784,17 @@ void window_cover(Window* const w, v4_int32 rect) NO_EXCEPT
     platform_window->state_requested |= WINDOW_PLATFORM_STATE_FULLSCREEN;
     platform_window->state_requested &= ~(WINDOW_PLATFORM_STATE_MAXIMIZED | WINDOW_PLATFORM_STATE_DECORATED);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         // The window manager makes the window fullscreen on the monitor the window is on
         x11_window_decorations_set(platform_window, false);
-        pXMoveResizeWindow(_display_server.x11_display, platform_window->x11_window, rect.x, rect.y, (uint32) rect.width, (uint32) rect.height);
-        x11_window_state_change(platform_window, true, _display_server.atom_net_wm_state_fullscreen);
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        pXMoveResizeWindow(_display_server->x11_display, platform_window->x11_window, rect.x, rect.y, (uint32) rect.width, (uint32) rect.height);
+        x11_window_state_change(platform_window, true, _display_server->atom_net_wm_state_fullscreen);
+        pXFlush(_display_server->x11_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         // The size is sent by the compositor (configure)
         wl_window_decorations_set(platform_window, false);
         xdg_toplevel_set_fullscreen(platform_window->xdg_toplevel, wl_output_at(rect));
-        pWlDisplayFlush(_display_server.wl_display);
+        pWlDisplayFlush(_display_server->wl_display);
     }
 }
 
@@ -802,13 +807,13 @@ void window_uncover(Window* const w) NO_EXCEPT
     WindowPlatform* const platform_window = window_platform(w);
     platform_window->state_requested &= ~(WINDOW_PLATFORM_STATE_FULLSCREEN | WINDOW_PLATFORM_STATE_MAXIMIZED);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         x11_window_state_change(
             platform_window, false,
-            _display_server.atom_net_wm_state_maximized_vert, _display_server.atom_net_wm_state_maximized_horz
+            _display_server->atom_net_wm_state_maximized_vert, _display_server->atom_net_wm_state_maximized_horz
         );
-        x11_window_state_change(platform_window, false, _display_server.atom_net_wm_state_fullscreen);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        x11_window_state_change(platform_window, false, _display_server->atom_net_wm_state_fullscreen);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         xdg_toplevel_unset_maximized(platform_window->xdg_toplevel);
         xdg_toplevel_unset_fullscreen(platform_window->xdg_toplevel);
     }
@@ -845,7 +850,7 @@ void window_style_remove(Window* const w) NO_EXCEPT
     WindowPlatform* const platform_window = window_platform(w);
     platform_window->state_requested &= ~WINDOW_PLATFORM_STATE_DECORATED;
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         x11_window_decorations_set(platform_window, false);
     } else {
         wl_window_decorations_set(platform_window, false);
@@ -863,7 +868,7 @@ void window_style_add(Window* const w) NO_EXCEPT
     WindowPlatform* const platform_window = window_platform(w);
     platform_window->state_requested |= WINDOW_PLATFORM_STATE_DECORATED;
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         x11_window_decorations_set(platform_window, true);
     } else {
         wl_window_decorations_set(platform_window, true);
@@ -899,23 +904,23 @@ void window_restore(Window* const w) NO_EXCEPT
         platform_window->state_requested &= ~WINDOW_PLATFORM_STATE_DECORATED;
     }
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         x11_window_decorations_set(platform_window, (style & WINDOW_PLATFORM_STATE_DECORATED) != 0);
 
         // The position is the position of the frame (NorthWest gravity), the size is the client size
         pXMoveResizeWindow(
-            _display_server.x11_display, platform_window->x11_window,
+            _display_server->x11_display, platform_window->x11_window,
             (int16) w->state_old.x, (int16) w->state_old.y,
             oms_max((uint32) w->state_old.client_width, 1U), oms_max((uint32) w->state_old.client_height, 1U)
         );
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        pXFlush(_display_server->x11_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         wl_window_decorations_set(platform_window, (style & WINDOW_PLATFORM_STATE_DECORATED) != 0);
 
         // The size of state_old was restored into state_current (window_state_restore) -> used by the next configure
         platform_window->state |= WINDOW_PLATFORM_STATE_SIZE_FORCED;
 
-        pWlDisplayFlush(_display_server.wl_display);
+        pWlDisplayFlush(_display_server->wl_display);
     }
 
     window_resolution_update(w);
@@ -932,9 +937,9 @@ void window_mouse_clip(Window* const w) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(w);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         const int32 result = pXGrabPointer(
-            _display_server.x11_display, platform_window->x11_window, 1,
+            _display_server->x11_display, platform_window->x11_window, 1,
             (uint32) (X11_BUTTON_PRESS_MASK | X11_BUTTON_RELEASE_MASK | X11_POINTER_MOTION_MASK),
             X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC,
             platform_window->x11_window, X11_NONE, X11_CURRENT_TIME
@@ -943,18 +948,34 @@ void window_mouse_clip(Window* const w) NO_EXCEPT
         if (result == X11_GRAB_SUCCESS) {
             platform_window->state |= WINDOW_PLATFORM_STATE_CLIPPED;
         }
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
-        if (platform_window->confined_pointer
-            || !_display_server.pointer_constraints
-            || !_display_server.wl_pointer
-        ) {
-            return;
-        }
+    }
 
+    // Wayland: applied by window_events_process()
+    platform_window->state_requested |= WINDOW_PLATFORM_STATE_CLIPPED;
+}
+
+/**
+ * Applies the requested confinement of the cursor
+ *
+ * The compositor calls the listener of the confinement -> it must be created by the module that owns the connection
+ */
+static inline
+void wl_window_mouse_clip_update(Window* const w) NO_EXCEPT
+{
+    WindowPlatform* const platform_window = window_platform(w);
+    DisplayServer* const server = _display_server;
+
+    const bool clip = (platform_window->state_requested & WINDOW_PLATFORM_STATE_CLIPPED) && server->wl_pointer;
+
+    if (!clip && platform_window->confined_pointer) {
+        zwp_confined_pointer_v1_destroy(platform_window->confined_pointer);
+        platform_window->confined_pointer = NULL;
+        platform_window->state &= ~WINDOW_PLATFORM_STATE_CLIPPED;
+    } else if (clip && !platform_window->confined_pointer && server->pointer_constraints) {
         platform_window->confined_pointer = zwp_pointer_constraints_v1_confine_pointer(
-            _display_server.pointer_constraints,
+            server->pointer_constraints,
             platform_window->wl_surface,
-            _display_server.wl_pointer,
+            server->wl_pointer,
             NULL,
             ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT
         );
@@ -963,8 +984,6 @@ void window_mouse_clip(Window* const w) NO_EXCEPT
             wl_listener_add(platform_window->confined_pointer, &_zwp_confined_pointer_listener, w);
             platform_window->state |= WINDOW_PLATFORM_STATE_CLIPPED;
         }
-
-        pWlDisplayFlush(_display_server.wl_display);
     }
 }
 
@@ -977,7 +996,7 @@ void window_mouse_clip(Window* const w) NO_EXCEPT
 inline
 void window_mouse_clip_validate(Window* const w) NO_EXCEPT
 {
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         // Grabbing again while we hold the grab only updates it
         window_mouse_clip(w);
     }
@@ -990,16 +1009,92 @@ FORCE_INLINE
 void window_mouse_unclip(Window* const w) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(w);
-    platform_window->state &= ~WINDOW_PLATFORM_STATE_CLIPPED;
+    platform_window->state_requested &= ~WINDOW_PLATFORM_STATE_CLIPPED;
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
-        pXUngrabPointer(_display_server.x11_display, X11_CURRENT_TIME);
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND && platform_window->confined_pointer) {
-        zwp_confined_pointer_v1_destroy(platform_window->confined_pointer);
-        platform_window->confined_pointer = NULL;
-        pWlDisplayFlush(_display_server.wl_display);
+    // Wayland: applied by window_events_process()
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
+        platform_window->state &= ~WINDOW_PLATFORM_STATE_CLIPPED;
+        pXUngrabPointer(_display_server->x11_display, X11_CURRENT_TIME);
+        pXFlush(_display_server->x11_display);
     }
+}
+
+/**
+ * Shows/hides the cursor while it is inside of the window
+ *
+ * @param Window*   w       Window
+ * @param bool      visible Visible
+ *
+ * @return void
+ */
+inline
+void window_cursor_visible_set(Window* const w, bool visible) NO_EXCEPT
+{
+    WindowPlatform* const platform_window = window_platform(w);
+    if (!window_is_created(w)
+        || visible == !(platform_window->state_requested & WINDOW_PLATFORM_STATE_CURSOR_HIDDEN)
+    ) {
+        return;
+    }
+
+    if (visible) {
+        platform_window->state_requested &= ~WINDOW_PLATFORM_STATE_CURSOR_HIDDEN;
+    } else {
+        platform_window->state_requested |= WINDOW_PLATFORM_STATE_CURSOR_HIDDEN;
+    }
+
+    // Wayland: applied by window_events_process()
+    DisplayServer* const server = _display_server;
+    if (server->type != DISPLAY_SERVER_TYPE_X11) {
+        return;
+    }
+
+    if (visible) {
+        pXUndefineCursor(server->x11_display, platform_window->x11_window);
+    } else {
+        if (!server->x11_cursor_hidden) {
+            // X11 can't hide the cursor -> cursor without visible pixels
+            const char pixels[1] = {};
+            X11Color color = {};
+            const X11Xid bitmap = pXCreateBitmapFromData(server->x11_display, platform_window->x11_window, pixels, 1, 1);
+            server->x11_cursor_hidden = pXCreatePixmapCursor(server->x11_display, bitmap, bitmap, &color, &color, 0, 0);
+            pXFreePixmap(server->x11_display, bitmap);
+        }
+
+        pXDefineCursor(server->x11_display, platform_window->x11_window, server->x11_cursor_hidden);
+    }
+
+    pXFlush(server->x11_display);
+}
+
+/**
+ * Moves the pointer without creating a mouse movement
+ *
+ * Only X11, Wayland doesn't allow to move the pointer (not necessary, it reports the movement without position)
+ *
+ * @param Window*   w   Window
+ * @param int32     x   Position in window coordinates
+ * @param int32     y   Position in window coordinates
+ *
+ * @return void
+ */
+inline
+void window_mouse_warp(Window* const w, int32 x, int32 y) NO_EXCEPT
+{
+    WindowPlatform* const platform_window = window_platform(w);
+    if (_display_server->type != DISPLAY_SERVER_TYPE_X11
+        || !window_is_created(w)
+        || (x == platform_window->mouse_x && y == platform_window->mouse_y)
+    ) {
+        return;
+    }
+
+    platform_window->mouse_warp_x = x;
+    platform_window->mouse_warp_y = y;
+    platform_window->mouse_warp_pending = true;
+
+    pXWarpPointer(_display_server->x11_display, X11_NONE, platform_window->x11_window, 0, 0, 0, 0, x, y);
+    pXFlush(_display_server->x11_display);
 }
 
 /**
@@ -1044,7 +1139,7 @@ void window_windowed_apply(Window* const w, v4_int32 monitor, int32 width, int32
     window_uncover(w);
     platform_window->state_requested |= WINDOW_PLATFORM_STATE_DECORATED;
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         x11_window_decorations_set(platform_window, true);
 
         // The frame extents are known once the window manager decorated the window (0 before the first map)
@@ -1059,22 +1154,24 @@ void window_windowed_apply(Window* const w, v4_int32 monitor, int32 width, int32
 
         // The position is the position of the frame (NorthWest gravity), the size is the client size
         pXMoveResizeWindow(
-            _display_server.x11_display, platform_window->x11_window,
+            _display_server->x11_display, platform_window->x11_window,
             monitor.x + (monitor.width - outer_width) / 2,
             monitor.y + (monitor.height - outer_height) / 2,
             (uint32) oms_max(outer_width - left - right, 1),
             (uint32) oms_max(outer_height - top - bottom, 1)
         );
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        pXFlush(_display_server->x11_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         wl_window_decorations_set(platform_window, true);
 
         // Used by the next configure (the compositor places the window)
-        w->state_current.client_width = (uint16) oms_max(1, oms_min(width, monitor.width));
-        w->state_current.client_height = (uint16) oms_max(1, oms_min(height, monitor.height));
+        // The size must be a multiple of the buffer scale
+        const int32 scale = oms_max(platform_window->scale, 1);
+        w->state_current.client_width = (uint16) (oms_max(1, oms_min(width, monitor.width) / scale) * scale);
+        w->state_current.client_height = (uint16) (oms_max(1, oms_min(height, monitor.height) / scale) * scale);
         platform_window->state |= WINDOW_PLATFORM_STATE_SIZE_FORCED;
 
-        pWlDisplayFlush(_display_server.wl_display);
+        pWlDisplayFlush(_display_server->wl_display);
     }
 
     w->state_flag &= ~WINDOW_STATE_FLAG_FULLSCREEN;
@@ -1097,15 +1194,15 @@ void window_unmaximize(Window* const w) NO_EXCEPT
 
     platform_window->state_requested &= ~WINDOW_PLATFORM_STATE_MAXIMIZED;
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         x11_window_state_change(
             platform_window, false,
-            _display_server.atom_net_wm_state_maximized_vert, _display_server.atom_net_wm_state_maximized_horz
+            _display_server->atom_net_wm_state_maximized_vert, _display_server->atom_net_wm_state_maximized_horz
         );
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        pXFlush(_display_server->x11_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         xdg_toplevel_unset_maximized(platform_window->xdg_toplevel);
-        pWlDisplayFlush(_display_server.wl_display);
+        pWlDisplayFlush(_display_server->wl_display);
     }
 }
 
@@ -1114,12 +1211,12 @@ void window_minimize(Window* const w) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(w);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
-        pXIconifyWindow(_display_server.x11_display, platform_window->x11_window, _display_server.x11_screen);
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
+        pXIconifyWindow(_display_server->x11_display, platform_window->x11_window, _display_server->x11_screen);
+        pXFlush(_display_server->x11_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         xdg_toplevel_set_minimized(platform_window->xdg_toplevel);
-        pWlDisplayFlush(_display_server.wl_display);
+        pWlDisplayFlush(_display_server->wl_display);
     }
 }
 
@@ -1131,10 +1228,10 @@ bool window_has_focus(const Window* const w) NO_EXCEPT
 {
     const WindowPlatform* const platform_window = window_platform(w);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         X11Window focus = 0;
         int revert_to = 0;
-        pXGetInputFocus(_display_server.x11_display, &focus, &revert_to);
+        pXGetInputFocus(_display_server->x11_display, &focus, &revert_to);
 
         return focus == platform_window->x11_window;
     }
@@ -1146,7 +1243,7 @@ static inline
 bool x11_window_create(Window* const w) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(w);
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     // Same as windows: logical_width/height is the client size
     const uint32 width = oms_max((uint32) w->state_current.logical_width, 1U);
@@ -1170,6 +1267,8 @@ bool x11_window_create(Window* const w) NO_EXCEPT
             | X11_BUTTON_PRESS_MASK | X11_BUTTON_RELEASE_MASK | X11_POINTER_MOTION_MASK
             | X11_ENTER_WINDOW_MASK | X11_LEAVE_WINDOW_MASK
     );
+
+    x11_input_context_create(server, platform_window);
 
     // Close button -> ClientMessage instead of killing the connection
     X11Atom protocols[1] = { server->atom_wm_delete_window };
@@ -1206,7 +1305,7 @@ static inline
 bool wl_window_create(Window* const w) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(w);
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     platform_window->wl_surface = wl_compositor_create_surface(server->wl_compositor);
     if (!platform_window->wl_surface) {
@@ -1283,7 +1382,9 @@ void window_create(Window* const __restrict window, void* const __restrict proc)
 
     WindowPlatform* const platform_window = window_platform(window);
     platform_window->proc = (WindowEventProc) proc;
+    platform_window->display_server = NULL;
     platform_window->x11_window = 0;
+    platform_window->x11_ic = NULL;
     platform_window->wl_surface = NULL;
     platform_window->xdg_surface = NULL;
     platform_window->xdg_toplevel = NULL;
@@ -1294,12 +1395,19 @@ void window_create(Window* const __restrict window, void* const __restrict proc)
     platform_window->state = 0;
     platform_window->state_requested = 0;
     platform_window->close_requested.store(0);
+    platform_window->mouse_x = 0;
+    platform_window->mouse_y = 0;
+    platform_window->mouse_rest_x = 0;
+    platform_window->mouse_rest_y = 0;
+    platform_window->mouse_warp_pending = false;
+    platform_window->input_event_count = 0;
+    platform_window->input_events = NULL;
 
     if (!display_server_connect()) {
         return;
     }
 
-    const bool success = _display_server.type == DISPLAY_SERVER_TYPE_X11
+    const bool success = _display_server->type == DISPLAY_SERVER_TYPE_X11
         ? x11_window_create(window)
         : wl_window_create(window);
 
@@ -1309,6 +1417,9 @@ void window_create(Window* const __restrict window, void* const __restrict proc)
 
         return;
     }
+
+    platform_window->display_server = _display_server;
+    platform_window->input_events = (WindowInputEvent *) platform_alloc_aligned(sizeof(WindowInputEvent) * WINDOW_INPUT_EVENT_MAX);
 
     window_resolution_update(window);
 
@@ -1331,7 +1442,7 @@ inline
 void window_open(Window* const window) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(window);
-    DisplayServer* const server = &_display_server;
+    DisplayServer* const server = _display_server;
 
     if (server->type == DISPLAY_SERVER_TYPE_X11) {
         platform_window->state &= ~WINDOW_PLATFORM_STATE_HIDDEN;
@@ -1370,11 +1481,11 @@ void window_hide(Window* const window) NO_EXCEPT
 {
     WindowPlatform* const platform_window = window_platform(window);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         platform_window->state |= WINDOW_PLATFORM_STATE_HIDDEN;
-        pXUnmapWindow(_display_server.x11_display, platform_window->x11_window);
-        pXFlush(_display_server.x11_display);
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        pXUnmapWindow(_display_server->x11_display, platform_window->x11_window);
+        pXFlush(_display_server->x11_display);
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         window_minimize(window);
     }
 }
@@ -1399,11 +1510,37 @@ void window_close(Window* const window) NO_EXCEPT
 
     window_mouse_unclip(window);
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
-        pXDestroyWindow(_display_server.x11_display, platform_window->x11_window);
-        pXFlush(_display_server.x11_display);
+    platform_window->input_event_count = 0;
+    if (platform_window->input_events) {
+        platform_aligned_free((void **) &platform_window->input_events);
+    }
+
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
+        if (platform_window->x11_ic) {
+            pXDestroyIC(platform_window->x11_ic);
+            platform_window->x11_ic = NULL;
+        }
+
+        // The clipboard text belongs to the window
+        if (_display_server->x11_input_window == platform_window->x11_window) {
+            _display_server->x11_input_window = 0;
+            _display_server->clipboard_owned = false;
+        }
+
+        pXDestroyWindow(_display_server->x11_display, platform_window->x11_window);
+        pXFlush(_display_server->x11_display);
         platform_window->x11_window = 0;
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        wl_window_mouse_clip_update(window);
+
+        if (_display_server->wl_pointer_window == platform_window) {
+            _display_server->wl_pointer_window = NULL;
+        }
+
+        if (_display_server->wl_keyboard_window == platform_window) {
+            _display_server->wl_keyboard_window = NULL;
+        }
+
         if (platform_window->decoration) {
             zxdg_toplevel_decoration_v1_destroy(platform_window->decoration);
             platform_window->decoration = NULL;
@@ -1412,7 +1549,7 @@ void window_close(Window* const window) NO_EXCEPT
         xdg_toplevel_destroy(platform_window->xdg_toplevel);
         xdg_surface_destroy(platform_window->xdg_surface);
         wl_surface_destroy(platform_window->wl_surface);
-        pWlDisplayFlush(_display_server.wl_display);
+        pWlDisplayFlush(_display_server->wl_display);
 
         platform_window->xdg_toplevel = NULL;
         platform_window->xdg_surface = NULL;
@@ -1421,6 +1558,7 @@ void window_close(Window* const window) NO_EXCEPT
     }
 
     platform_window->state = 0;
+    platform_window->display_server = NULL;
 
     display_server_disconnect();
 }
@@ -1445,18 +1583,23 @@ void window_events_process(Window* const window) NO_EXCEPT
         window_event_send(window, WINDOW_EVENT_CLOSE);
     }
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         X11Event event;
         while (pXCheckIfEvent(
-                _display_server.x11_display, &event,
+                _display_server->x11_display, &event,
                 x11_window_event_predicate, (char *) (uintptr_t) platform_window->x11_window
             )
         ) {
             x11_window_event_handle(window, &event);
         }
-    } else if (_display_server.type == DISPLAY_SERVER_TYPE_WAYLAND) {
+    } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         // The listeners send the events (also of other windows, every listener knows its window)
         display_server_wayland_dispatch();
+
+        // Requests of the libraries (cursor, clipboard) + key repeat
+        wl_window_mouse_clip_update(window);
+        wl_input_update(_display_server, platform_window);
+        pWlDisplayFlush(_display_server->wl_display);
     }
 }
 

@@ -266,7 +266,8 @@ void debug_memory_log(uintptr_t start, size_t size, MemoryDebugType type, const 
 
     DebugMemory* const mem = debug_memory_find(start);
     if (!mem) {
-        ASSERT_TRUE(mem);
+        // We cannot assert here because this is actually a valid situation
+        // In multi-threaded situations we may try to log to this region without having it fully set up
         return;
     }
 

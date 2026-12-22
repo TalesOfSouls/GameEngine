@@ -18,6 +18,8 @@
 //      or better create alternative functions for the available sse version.
 
 // @question why are we passing structs by value?
+// 16 lane int32 vector (lane 0 = first element in memory)
+// Comparisons return masks (all bits set = true per lane)
 struct int32_16 {
     union {
         #ifdef __aarch64__
@@ -38,17 +40,23 @@ inline int32_16 load_int32_16(const int32* mem)
     return simd;
 }
 
+// Unaligned load
 inline int32_16 init_int32_16(const int32* mem)
 {
     int32_16 simd;
-    simd.s = _mm512_setr_epi32(
-        mem[0], mem[1], mem[2], mem[3], mem[4], mem[5], mem[6], mem[7],
-        mem[8], mem[9], mem[10], mem[11], mem[12], mem[13], mem[14], mem[15]);
+    simd.s = _mm512_loadu_si512((const void *) mem);
 
     return simd;
 }
 
+// Aligned store (64 bytes)
 inline void unload_int32_16(int32_16 a, int32 *array) { _mm512_store_epi32(array, a.s); }
+
+// Stores the lanes of the mask only (no alignment needed)
+inline void unload_masked_int32_16(int32_16 a, int32* array, int32_16 mask)
+{
+    _mm512_mask_storeu_epi32(array, _mm512_movepi32_mask(mask.s), a.s);
+}
 
 inline int32_16 init_zero_int32_16()
 {
@@ -100,7 +108,7 @@ inline int32_16 operator-(int32_16 a) { return init_zero_int32_16() - a; }
 inline int32_16 operator*(int32_16 a, int32_16 b)
 {
     int32_16 simd;
-    simd.s = _mm512_mul_epi32(a.s, b.s);
+    simd.s = _mm512_mullo_epi32(a.s, b.s);
 
     return simd;
 }
@@ -156,52 +164,43 @@ inline int32_16 &operator^=(int32_16 &a, int32_16 b)
     return a;
 }
 
-inline int32_16 operator<(int32_16 a, int32_16 b)
+// AVX512 comparisons return a bit per lane -> lane mask (all bits set = true) like int32_8
+inline int32_16 lane_mask_int32_16(__mmask16 mask)
 {
     int32_16 simd;
-    simd.s = _mm512_mask_blend_epi32(_mm512_cmplt_epi32_mask(a.s, b.s), a.s, b.s);
+    simd.s = _mm512_movm_epi32(mask);
 
     return simd;
+}
+
+inline int32_16 operator<(int32_16 a, int32_16 b)
+{
+    return lane_mask_int32_16(_mm512_cmplt_epi32_mask(a.s, b.s));
 }
 
 inline int32_16 operator<=(int32_16 a, int32_16 b)
 {
-    int32_16 simd;
-    simd.s = _mm512_mask_blend_epi32(_mm512_knot(_mm512_cmpgt_epi32_mask(b.s, a.s)), b.s, a.s);
-
-    return simd;
+    return lane_mask_int32_16(_mm512_cmple_epi32_mask(a.s, b.s));
 }
 
 inline int32_16 operator>(int32_16 a, int32_16 b)
 {
-    int32_16 simd;
-    simd.s = _mm512_mask_blend_epi32(_mm512_cmpgt_epi32_mask(a.s, b.s), a.s, b.s);
-
-    return simd;
+    return lane_mask_int32_16(_mm512_cmpgt_epi32_mask(a.s, b.s));
 }
 
 inline int32_16 operator>=(int32_16 a, int32_16 b)
 {
-    int32_16 simd;
-    simd.s = _mm512_mask_blend_epi32(_mm512_cmpge_epi32_mask(a.s, b.s), a.s, b.s);
-
-    return simd;
+    return lane_mask_int32_16(_mm512_cmpge_epi32_mask(a.s, b.s));
 }
 
 inline int32_16 operator==(int32_16 a, int32_16 b)
 {
-    int32_16 simd;
-    simd.s = _mm512_mask_blend_epi32(_mm512_cmpeq_epi32_mask(a.s, b.s), a.s, b.s);
-
-    return simd;
+    return lane_mask_int32_16(_mm512_cmpeq_epi32_mask(a.s, b.s));
 }
 
 inline int32_16 operator!=(int32_16 a, int32_16 b)
 {
-    int32_16 simd;
-    simd.s = _mm512_mask_blend_epi32(_mm512_cmp_epi32_mask(a.s, b.s, _MM_CMPINT_NE), a.s, b.s);
-
-    return simd;
+    return lane_mask_int32_16(_mm512_cmp_epi32_mask(a.s, b.s, _MM_CMPINT_NE));
 }
 
 inline int32_16 operator&(int32_16 a, int32_16 b)
@@ -234,10 +233,61 @@ inline int32_16 &operator|=(int32_16 &a, int32_16 b)
     return a;
 }
 
+// Vector op scalar (the scalar is used for every lane)
+inline int32_16 operator+(int32_16 a, int32 b) { return a + init_value_int32_16(b); }
+inline int32_16 operator-(int32_16 a, int32 b) { return a - init_value_int32_16(b); }
+inline int32_16 operator*(int32_16 a, int32 b) { return a * init_value_int32_16(b); }
+inline int32_16 operator&(int32_16 a, int32 b) { return a & init_value_int32_16(b); }
+inline int32_16 operator|(int32_16 a, int32 b) { return a | init_value_int32_16(b); }
+
+// Shifts of all lanes by n bits (>> is arithmetic like for int32)
+inline int32_16 operator<<(int32_16 a, int32 n)
+{
+    int32_16 simd;
+    simd.s = _mm512_sll_epi32(a.s, _mm_cvtsi32_si128(n));
+
+    return simd;
+}
+
+inline int32_16 operator>>(int32_16 a, int32 n)
+{
+    int32_16 simd;
+    simd.s = _mm512_sra_epi32(a.s, _mm_cvtsi32_si128(n));
+
+    return simd;
+}
+
+// ~a & b
+inline int32_16 simd_andnot(int32_16 a, int32_16 b)
+{
+    int32_16 simd;
+    simd.s = _mm512_andnot_si512(a.s, b.s);
+
+    return simd;
+}
+
+// mask ? a : b per lane
+inline int32_16 simd_select(int32_16 mask, int32_16 a, int32_16 b)
+{
+    int32_16 simd;
+    simd.s = _mm512_mask_blend_epi32(_mm512_movepi32_mask(mask.s), b.s, a.s);
+
+    return simd;
+}
+
+// base[index] per lane
+inline int32_16 gather_int32_16(const int32* base, int32_16 index)
+{
+    int32_16 simd;
+    simd.s = _mm512_i32gather_epi32(index.s, (const int *) base, 4);
+
+    return simd;
+}
+
 inline int32_16 abs(int32_16 a)
 {
     int32_16 simd;
-    simd.s = _mm512_abs_epi64(a.s);
+    simd.s = _mm512_abs_epi32(a.s);
 
     return simd;
 }
@@ -275,6 +325,7 @@ inline int32_16 clamp(int32_16 min_value, int32_16 a, int32_16 max_value)
     return simd_min(simd_max(a, min_value), max_value);
 }
 
+// Bit per lane (bit 0 = lane 0) of a mask
 inline int32 which_true(int32_16 a)
 {
     return _mm512_movepi32_mask(a.s);
@@ -292,7 +343,6 @@ inline bool all_true(int32_16 a)
 
 inline bool all_false(int32_16 a)
 {
-    // @todo This can be optimized (requires also changes in the comparison functions return)
     return _mm512_movepi32_mask(a.s) == 0;
 }
 

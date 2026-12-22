@@ -416,7 +416,16 @@ void ui_panel_cache(
 
     const v4_f32 rect = ui_dimension_rect(&panel->core.dimension);
 
-    if (OMS_HAS_ALPHA(panel->background_color)) {
+    if (OMS_HAS_ALPHA(panel->gradient)) {
+        vertex_rect_gradient_create(
+            &layout->ui_vertex_cache, &layout->ui_index_cache, *zindex,
+            rect,
+            UI_ALIGN_V_TOP | UI_ALIGN_H_LEFT,
+            panel->background_color, panel->gradient, panel->gradient_direction
+        );
+
+        *zindex = camera_step_closer(gpu_api_type, *zindex);
+    } else if (OMS_HAS_ALPHA(panel->background_color)) {
         vertex_rect_create(
             &layout->ui_vertex_cache, &layout->ui_index_cache, *zindex, 0,
             rect,

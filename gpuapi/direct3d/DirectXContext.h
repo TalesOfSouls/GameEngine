@@ -28,6 +28,7 @@
 #include "../../stdlib/Stdlib.h"
 #include "../../log/Log.h"
 #include "../../utils/StringUtils.h"
+#include "../../hash/GeneralHash.h"
 
 #include <windows.h>
 #include <d3d12.h>
@@ -608,7 +609,7 @@ bool directx_ctx_swapchain_images_create(DirectXContext* const ctx) NO_EXCEPT
 #define DIRECTX_SURFACE_WINDOW_CLASS L"DirectXSurfaceWindow"
 
 /**
- * Creates the surface window of the swapchain or resizes it (@see DirectXContext::hwnd)
+ * Creates the surface window of the swapchain or resizes it (DirectXContext::hwnd)
  *
  * The window is disabled (mouse input goes to the parent) and has no redirection bitmap (flip model only).
  *
@@ -735,7 +736,7 @@ bool directx_ctx_swapchain_create(DirectXContext* const ctx, HWND hwnd, uint32 w
     // Flip model: 2 images minimum, 3 = the cpu can record the next frame while one image is presented
     const uint32 image_count = oms_clamp(3U, 2U, ctx->image_capacity);
 
-    // The swapchain is presented in the surface window (@see DirectXContext::hwnd)
+    // The swapchain is presented in our own surface window (DirectXContext::hwnd), never directly in the application window
     if (!directx_ctx_surface_window_update(ctx, hwnd, width, height)) {
         return false;
     }
@@ -1213,7 +1214,7 @@ bool directx_ctx_buffer_create_end(
 /**
  * Creates a gpu local buffer (default heap) with initial data (setup, own command list, waits for the gpu)
  *
- * @see directx_ctx_buffer_create_begin()
+ * To generate large data directly in the upload memory use directx_ctx_buffer_create_begin()
  *
  * @param DirectXContext*   ctx     Context
  * @param DirectXBuffer*    buffer  Output
@@ -1496,7 +1497,7 @@ void directx_ctx_textures_transfer(
 
 /**
  * Records the copy of a region into a texture of directx_ctx_data_texture_create() (in COPY_DEST,
- * @see directx_ctx_textures_transfer())
+ * directx_ctx_textures_transfer() transitions it before + after the copies)
  *
  * The pixels are copied into an upload buffer of the frame at staging_offset (aligned rows), the copy into the
  * texture happens on the gpu. The upload memory must stay unchanged until the frame finished.
@@ -1566,8 +1567,6 @@ uint64 directx_ctx_texture_write_region(
  *
  * The state transitions order it after the shader reads of the previous frames (same queue) -> no stall on the cpu.
  *
- * @see directx_ctx_texture_write_region()
- *
  * @return uint64 Bytes used in the upload buffer (incl. the alignment), 0 = nothing recorded
  */
 static inline
@@ -1597,7 +1596,7 @@ uint64 directx_ctx_texture_update_region(
 /**
  * Records an update of a texture of directx_ctx_data_texture_create(), region (0, 0) - (width, height)
  *
- * @see directx_ctx_texture_update_region()
+ * For a region at another position use directx_ctx_texture_update_region()
  *
  * @param const void* pixels Tightly packed pixels of the region
  *
@@ -1779,6 +1778,32 @@ ID3D12RootSignature* directx_ctx_root_signature_create(
     return signature;
 }
 
+/**
+ * Identifies the gpu + driver version (e.g. key of a pipeline cache file)
+ *
+ * @param const DirectXContext* ctx     Context
+ * @param uint64                seed    Hash to continue
+ *
+ * @return uint64
+ */
+static inline
+uint64 directx_ctx_driver_hash(const DirectXContext* const ctx, uint64 seed) NO_EXCEPT
+{
+    DXGI_ADAPTER_DESC1 desc = {};
+    ctx->adapter->GetDesc1(&desc);
+
+    // Version of the user mode driver
+    LARGE_INTEGER version = {};
+    ctx->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version);
+
+    const uint32 driver[] = {
+        desc.VendorId, desc.DeviceId, desc.SubSysId, desc.Revision,
+        (uint32) version.LowPart, (uint32) version.HighPart
+    };
+
+    return hash_murmur3_64(driver, sizeof(driver), seed);
+}
+
 // Fixed function state of a graphics pipeline (directx_ctx_pipeline_create())
 struct DirectXPipelineDesc {
     // Compiled shaders (DXBC/DXIL)
@@ -1808,21 +1833,29 @@ struct DirectXPipelineDesc {
     // Offscreen render target (DXGI_FORMAT_UNKNOWN = the back buffer of the context + its depth buffer)
     // Offscreen targets have no depth buffer
     DXGI_FORMAT target_format;
+
+    // Compiled pipeline of an earlier run (ID3D12PipelineState::GetCachedBlob()), optional
+    const void* cached;
+    size_t cached_size;
 };
 
 /**
  * Creates a graphics pipeline for the back buffer + depth buffer of the context or an offscreen render target
  * (DirectXPipelineDesc::target_format)
  *
- * @param const DirectXContext*         ctx     Context
- * @param const DirectXPipelineDesc*    desc    Pipeline state
+ * Can be called by multiple threads at the same time.
+ *
+ * @param const DirectXContext*         ctx         Context
+ * @param const DirectXPipelineDesc*    desc        Pipeline state
+ * @param bool*                         cache_hit   true = created from DirectXPipelineDesc::cached (output, optional)
  *
  * @return ID3D12PipelineState* NULL on failure
  */
 static inline
 ID3D12PipelineState* directx_ctx_pipeline_create(
     const DirectXContext* const __restrict ctx,
-    const DirectXPipelineDesc* const __restrict desc
+    const DirectXPipelineDesc* const __restrict desc,
+    bool* const __restrict cache_hit = NULL
 ) NO_EXCEPT
 {
     D3D12_GRAPHICS_PIPELINE_STATE_DESC info = {};
@@ -1872,7 +1905,28 @@ ID3D12PipelineState* directx_ctx_pipeline_create(
     info.SampleDesc.Count = 1;
 
     ID3D12PipelineState* pipeline = NULL;
-    const HRESULT hr = ctx->device->CreateGraphicsPipelineState(&info, IID_PPV_ARGS(&pipeline));
+    HRESULT hr = E_FAIL;
+
+    if (desc->cached_size) {
+        info.CachedPSO.pCachedBlob = desc->cached;
+        info.CachedPSO.CachedBlobSizeInBytes = desc->cached_size;
+        hr = ctx->device->CreateGraphicsPipelineState(&info, IID_PPV_ARGS(&pipeline));
+
+        // The driver doesn't accept the blob (e.g. other driver version) -> normal compilation
+        if (FAILED(hr)) {
+            LOG_1("[WARNING] DirectX: cached pipeline not usable: %d", (int32) hr);
+            info.CachedPSO = {};
+        }
+    }
+
+    if (cache_hit) {
+        *cache_hit = SUCCEEDED(hr);
+    }
+
+    if (FAILED(hr)) {
+        hr = ctx->device->CreateGraphicsPipelineState(&info, IID_PPV_ARGS(&pipeline));
+    }
+
     if (FAILED(hr)) {
         LOG_1("[ERROR] DirectX CreateGraphicsPipelineState: %d", (int32) hr);
 

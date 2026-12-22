@@ -7,15 +7,15 @@
  *
  * Online improvements of Harabor & Grastien 2014 ("Improving Jump Point Search"):
  *      Block based jumping     Straight jumps test 64 cells at once with bit operations on the walkability bits
- *                              (row major + column major copy of the grid, @see JpsGrid.h).
+ *                              (row major + column major copy of the grid).
  *                              Diagonal jumps are still cell by cell (but every straight scan from them is block based).
  *      Pruned intermediates    Diagonal jumps don't stop at intermediate turning points (cells without forced
  *                              neighbors from where a straight jump point is reachable). The straight jump points are
  *                              generated directly as successors of the node the diagonal jump started from.
- *                              The cells in between are reconstructed diagonal first (@see jps_path_expand).
+ *                              The cells in between are reconstructed diagonal first by jps_path_expand.
  *      Not used: JPS+ (pre-computed jump distances), it requires a static map + pre-computation per map.
  *
- * Extensions for 3D worlds with monster specific movement (@see JpsGrid.h, JpsHeightfield.h):
+ * Extensions for 3D worlds with monster specific movement:
  *      Layers, directed special edges (drop down, jump up, layer changes, ...) and links that differ from the
  *      walkability rule (height differences). Cells around such irregularities are stop cells: jumps stop there and the
  *      cells are expanded without pruning (all links + edges), like A* does. A node reached through a special edge is
@@ -575,7 +575,7 @@ void jps_expand(JpsSearch* const search, int32 cell) NO_EXCEPT
  * Finds the cheapest path from start to goal
  *
  * The path is written as jump points (start first). Two consecutive points are either connected by a special edge
- * (different layer or neighbors) or by grid moves (same layer, diagonal first, @see jps_path_expand).
+ * (different layer or neighbors) or by grid moves (same layer, diagonal first, jps_path_expand returns the cells in between).
  * If the path has more points than capacity nothing is written, the return value tells the required capacity.
  *
  * Result details in the search: goal_reached, cost (of the returned path), expanded

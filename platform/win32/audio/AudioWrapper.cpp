@@ -1,5 +1,5 @@
 /**
- * Windows audio API dispatch (@see audio/AudioWrapper.cpp)
+ * Windows audio API dispatch, provides the platform functions that audio/AudioWrapper.cpp calls
  *
  * @copyright Jingga
  * @license   OMS License 2.0

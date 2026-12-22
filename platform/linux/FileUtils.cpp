@@ -234,16 +234,18 @@ inline
 uint64 file_last_modified(const char* filename)
 {
     struct stat buffer;
+    int32 status;
 
     if (*filename == '.') {
         char full_path[PATH_MAX_LENGTH];
         relative_to_absolute(filename, full_path);
-        stat(full_path, &buffer);
+        status = stat(full_path, &buffer);
     } else {
-        stat(filename, &buffer);
+        status = stat(filename, &buffer);
     }
 
-    return (uint64) buffer.st_mtime;
+    // 0 = the file doesn't exist, same as win32
+    return status == 0 ? (uint64) buffer.st_mtime : 0;
 }
 
 inline
@@ -966,7 +968,7 @@ bool directory_copy(
  *
  * @return uint64 0 if the directory doesn't exist or is empty
  */
-static
+static inline
 uint64 directory_last_modified(const char* path, int32 max_depth = 8) NO_EXCEPT
 {
     char full_path[PATH_MAX_LENGTH];
@@ -1120,7 +1122,7 @@ uint64 file_count_lines(FileHandle fp, uint64 offset = 0, uint64 length = MAX_UI
 
 /**
  * Moves a file, the directories of dst are created
- * An existing dst is NOT overwritten (the move fails), same as win32 (@see file_replace)
+ * An existing dst is NOT overwritten (the move fails), same as win32. To overwrite dst use file_replace
  */
 inline
 bool file_move(const char* __restrict src, const char* __restrict dst) NO_EXCEPT

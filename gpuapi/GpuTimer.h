@@ -222,7 +222,7 @@ void gpu_timer_profile(
     }
 }
 
-// Calls of the timer, only debug/internal builds time the GPU passes (@see PROFILE_* of PerformanceProfiler.h)
+// Calls of the timer, only debug/internal builds time the GPU passes, like the PROFILE_* macros on the cpu
 // The backend functions (gpu_timer_frame/begin/end) come from the backend file, e.g. gpuapi/opengl/GpuTimer.h
 #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
     #define GPU_TIMER_INIT(timer, buf, pass_count, frame_count) gpu_timer_init((timer), (buf), (pass_count), (frame_count))

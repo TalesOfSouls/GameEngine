@@ -170,4 +170,56 @@ bool cmd_pipeline_reload_sync(
     return true;
 }
 
+/**
+ * Creates a pipeline if it doesn't exist yet or replaces it (hot reload)
+ *
+ * @param AppCmdBuffer*                     cb              Command buffer (asset archives + temporary memory)
+ * @param Pipeline*                         pipeline        Pipeline
+ * @param const int32*                      shader_ids      Shader asset ids, -1 terminated
+ * @param OpenglDescriptorSetLayoutBinding* bindings        Uniforms
+ * @param int32                             binding_count   Amount of uniforms
+ * @param const char*                       label           Debug label
+ * @param bool                              reload          false = only creates the pipeline if it doesn't exist yet,
+ *                                                          true = the new pipeline replaces the current pipeline if it compiles
+ * @param int32*                            budget          Amount of pipelines that may still be created (decremented), NULL = unlimited
+ *                                                          A pipeline that doesn't fit into the budget is created by a later call
+ * @param const char*                       defines         Optional source after the #version line (shader variants), NULL = none
+ *
+ * @return bool false if the reload failed (the current pipeline is still used)
+ */
+inline
+bool cmd_pipeline_setup_sync(
+    AppCmdBuffer* const __restrict cb,
+    Pipeline* const __restrict pipeline,
+    const int32* const __restrict shader_ids,
+    OpenglDescriptorSetLayoutBinding* const __restrict bindings, int32 binding_count,
+    MAYBE_UNUSED const char* const __restrict label,
+    bool reload,
+    int32* const __restrict budget = NULL,
+    const char* const __restrict defines = NULL
+) NO_EXCEPT
+{
+    if (reload) {
+        if (!cmd_pipeline_reload_sync(cb->asset_archives, cb->mem, pipeline, shader_ids, bindings, binding_count, defines)) {
+            return false;
+        }
+    } else if (!pipeline->id) {
+        if (budget) {
+            if (*budget <= 0) {
+                return true;
+            }
+
+            --(*budget);
+        }
+
+        cmd_pipeline_load_sync(cb->asset_archives, cb->mem, pipeline, shader_ids, bindings, binding_count, true, defines);
+    } else {
+        return true;
+    }
+
+    LABEL_GPU_API(pipeline->id, GL_PROGRAM, label);
+
+    return true;
+}
+
 #endif

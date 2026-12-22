@@ -201,7 +201,11 @@ bool socket_server_udp_create(SocketConnection* con, const char* host = NULL, bo
     }
 
     if (bind(con->sd, (sockaddr *) &con->addr, sizeof(con->addr)) < 0) {
-        LOG_1(errno == EADDRINUSE ? "[ERROR] Port already in use" : "[ERROR] Binding failed");
+        if (errno == EADDRINUSE) {
+            LOG_1("[ERROR] Port already in use");
+        } else {
+            LOG_1("[ERROR] Binding failed");
+        }
 
         close(con->sd);
         con->sd = SOCKET_INVALID;

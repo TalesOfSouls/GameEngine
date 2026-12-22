@@ -9,7 +9,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../utils/StringUtils.h"
-#include "../GPUInfo.h"
+#include "../GpuInfo.h"
 #include <vulkan/vulkan.h>
 
 uint64 gpu_info_features() {

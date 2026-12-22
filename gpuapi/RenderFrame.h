@@ -129,13 +129,6 @@ bool render_frame_ui_patch_range(
     return true;
 }
 
-// @todo Instead of passing these things as fixed part of the RenderFrame,
-//      we might want to pass them as part of a queue element
-union RenderFrameMessage {
-    RenderFrameUi ui;
-    RenderSettings settings;
-};
-
 /**
  * Created by the update loop and read by the render loop
  */

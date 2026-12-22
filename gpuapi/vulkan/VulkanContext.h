@@ -31,6 +31,7 @@
 #include "../../log/Log.h"
 #include "../../memory/BufferMemory.cpp"
 #include "../../utils/StringUtils.h"
+#include "../../hash/GeneralHash.h"
 
 #if __ANDROID__
     #ifndef VK_USE_PLATFORM_ANDROID_KHR
@@ -50,6 +51,8 @@
     #include <vulkan/vulkan_android.h>
 #elif _WIN32
     #include <vulkan/vulkan_win32.h>
+#elif __linux__
+    #include "linux/VulkanSurface.h"
 #endif
 
 // Max. physical devices / queue families that are checked
@@ -82,7 +85,7 @@ struct VulkanTexture {
     int32 height;
 };
 
-// Offscreen render target (@see vulkan_ctx_render_target_create())
+// Offscreen render target, created by vulkan_ctx_render_target_create()
 struct VulkanRenderTarget {
     VulkanTexture texture;
     VkFramebuffer framebuffer;
@@ -217,6 +220,8 @@ bool vulkan_ctx_instance_create(VulkanContext* const __restrict ctx, const char*
             VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,
         #elif _WIN32
             VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+        #elif __linux__
+            vulkan_linux_surface_extension(),
         #endif
     };
 
@@ -298,6 +303,22 @@ bool vulkan_ctx_instance_create(VulkanContext* const __restrict ctx, const char*
         }
 
         return true;
+    }
+#elif __linux__
+    /**
+     * Creates the surface of a window
+     *
+     * The connection of the window must be bound before the instance is created (display_server_bind)
+     *
+     * @param VulkanContext*        ctx             Context
+     * @param const WindowPlatform* platform_window Window
+     *
+     * @return bool
+     */
+    static inline
+    bool vulkan_ctx_surface_create(VulkanContext* const __restrict ctx, const WindowPlatform* const __restrict platform_window) NO_EXCEPT
+    {
+        return vulkan_linux_surface_create(ctx->instance, platform_window, &ctx->surface);
     }
 #endif
 
@@ -2278,8 +2299,6 @@ VkDeviceSize vulkan_ctx_texture_write_region(
  * Records an update of a region of a texture of vulkan_ctx_data_texture_create() into the command buffer of a frame
  * (own barriers, several regions in one frame: vulkan_ctx_textures_transfer_begin() + vulkan_ctx_texture_write_region())
  *
- * @see vulkan_ctx_texture_write_region()
- *
  * @return VkDeviceSize Bytes used in the staging buffer (0 = nothing recorded)
  */
 static inline
@@ -2295,11 +2314,14 @@ VkDeviceSize vulkan_ctx_texture_update_region(
         return 0;
     }
 
-    vulkan_ctx_textures_transfer_begin(cmd, &texture, 1);
+    // No &texture: gcc doesn't convert the address of a __restrict pointer
+    const VulkanTexture* const textures[] = { texture };
+
+    vulkan_ctx_textures_transfer_begin(cmd, textures, 1);
     const VkDeviceSize size = vulkan_ctx_texture_write_region(
         ctx, cmd, texture, staging, staging_offset, pixels, src_row_pixels, x, y, width, height, pixel_size
     );
-    vulkan_ctx_textures_transfer_end(cmd, &texture, 1);
+    vulkan_ctx_textures_transfer_end(cmd, textures, 1);
 
     return size;
 }
@@ -2307,7 +2329,7 @@ VkDeviceSize vulkan_ctx_texture_update_region(
 /**
  * Records an update of a texture of vulkan_ctx_data_texture_create(), region (0, 0) - (width, height)
  *
- * @see vulkan_ctx_texture_update_region()
+ * For a region at another position use vulkan_ctx_texture_update_region()
  *
  * @param const void* pixels Tightly packed pixels of the region
  *
@@ -2358,6 +2380,56 @@ VkShaderModule vulkan_ctx_shader_create(const VulkanContext* const __restrict ct
     return module;
 }
 
+/**
+ * Identifies the gpu + driver version (e.g. key of a pipeline cache file)
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param uint64                seed    Hash to continue
+ *
+ * @return uint64
+ */
+static inline
+uint64 vulkan_ctx_driver_hash(const VulkanContext* const ctx, uint64 seed) NO_EXCEPT
+{
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(ctx->physical_device, &properties);
+
+    const uint32 driver[] = { properties.vendorID, properties.deviceID, properties.driverVersion };
+    seed = hash_murmur3_64(driver, sizeof(driver), seed);
+
+    return hash_murmur3_64(properties.pipelineCacheUUID, sizeof(properties.pipelineCacheUUID), seed);
+}
+
+/**
+ * Creates a pipeline cache
+ *
+ * The cache can be used by multiple threads at the same time (vulkan_ctx_pipeline_create()).
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param const void*           data    Data of an older cache (copied, vkGetPipelineCacheData()), NULL = empty cache
+ * @param size_t                size    Size of the data
+ *
+ * @return VkPipelineCache VK_NULL_HANDLE on failure (the pipelines can be created without a cache)
+ */
+static inline
+VkPipelineCache vulkan_ctx_pipeline_cache_create(const VulkanContext* const __restrict ctx, const void* const __restrict data, size_t size) NO_EXCEPT
+{
+    VkPipelineCacheCreateInfo create_info = {};
+    create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+    create_info.initialDataSize = data ? size : 0;
+    create_info.pInitialData = data;
+
+    VkPipelineCache cache;
+    const VkResult result = vkCreatePipelineCache(ctx->device, &create_info, NULL, &cache);
+    if (result != VK_SUCCESS) {
+        LOG_1("[WARNING] Vulkan vkCreatePipelineCache: %d", (int32) result);
+
+        return VK_NULL_HANDLE;
+    }
+
+    return cache;
+}
+
 // Fixed function state of a graphics pipeline (vulkan_ctx_pipeline_create())
 struct VulkanPipelineDesc {
     VkShaderModule vertex;
@@ -2383,11 +2455,16 @@ struct VulkanPipelineDesc {
 
     // Render pass of the pipeline (VK_NULL_HANDLE = the render pass of the context)
     VkRenderPass render_pass;
+
+    // Optional
+    VkPipelineCache cache;
 };
 
 /**
  * Creates a graphics pipeline for the render pass of the context or VulkanPipelineDesc::render_pass
  * (viewport + scissor are dynamic)
+ *
+ * Can be called by multiple threads at the same time.
  *
  * @param const VulkanContext*      ctx     Context
  * @param const VulkanPipelineDesc* desc    Pipeline state
@@ -2482,7 +2559,7 @@ VkPipeline vulkan_ctx_pipeline_create(const VulkanContext* const __restrict ctx,
     create_info.subpass = 0;
 
     VkPipeline pipeline;
-    const VkResult result = vkCreateGraphicsPipelines(ctx->device, VK_NULL_HANDLE, 1, &create_info, NULL, &pipeline);
+    const VkResult result = vkCreateGraphicsPipelines(ctx->device, desc->cache, 1, &create_info, NULL, &pipeline);
     if (result != VK_SUCCESS) {
         LOG_1("[ERROR] Vulkan vkCreateGraphicsPipelines: %d", (int32) result);
 

@@ -1170,7 +1170,7 @@ bool model_line_root(ModelParser* p, uint64 key) NO_EXCEPT
         case model_key("useskel"): return model_read_id(p, &file->skeleton);
         case model_key("usehit"): return model_read_id(p, &file->hitbox);
         case model_key("memory"): {
-                // Min. bytes of the per instance state (applied after the file, @see model_run)
+                // Min. bytes of the per instance state (model_run applies it after the whole file is parsed)
                 int64 bytes;
                 if (!model_read_int(p, &bytes, 0, 0xFFFFFF)) {
                     return false;

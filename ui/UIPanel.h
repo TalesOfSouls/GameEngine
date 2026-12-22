@@ -35,6 +35,12 @@ struct UIPanel {
     // RGBA, no alpha = no background
     uint32 background_color;
 
+    // RGBA end color of a linear gradient that starts with background_color, no alpha = solid background_color
+    uint32 gradient;
+
+    // Direction of the gradient in degrees (CSS: 0 = to top, 90 = to right, 180 = to bottom, 270 = to left)
+    f32 gradient_direction;
+
     UIAttributeBorder border;
 
     // @type UIPanelFlag

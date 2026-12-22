@@ -252,7 +252,7 @@ void vec3_normalize(T* const vec) NO_EXCEPT
     }
 }
 
-// Returns the normalized vector (@see vec3_normalize(T*) for the precision)
+// Returns the normalized vector (f32 = fast approximation, f64 = exact, like vec3_normalize(T*))
 template<typename T>
 CONSTEXPR FORCE_INLINE
 T vec3_normalize(T vec) NO_EXCEPT
@@ -1306,7 +1306,7 @@ void mat4mat4_mult_simd_row_major(const f32* __restrict a, const f32* __restrict
 /**
  * 4x4 f64 matrix multiplication, same layout/result as mat4mat4_mult_row_major (result row i = sum a[i][k] * b row k)
  *
- * For column major matrices this calculates b * a (@see mat4mat4_mult_f64)
+ * For column major matrices this calculates b * a, use mat4mat4_mult_f64 to get a * b
  * f64 is required if the matrices contain large world positions (e.g. inverse of a view projection)
  *
  * @param const f64*    a       Matrix

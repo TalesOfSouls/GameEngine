@@ -13,13 +13,10 @@
  *          On Linux this would cause problems.
  *              Therefore, only enable the SIMD features that are available
  */
-
-#define SIMD_ALIGN_512 64
-#define SIMD_ALIGN_256 32
-#define SIMD_ALIGN_128 16
-
 #ifdef __aarch64__
     #include <arm_neon.h>
+    #include "../architecture/arm/simd/SIMD_F32.h"
+    #include "../architecture/arm/simd/SIMD_I32.h"
 #else
     #include "../architecture/x86/simd/SIMD_F32.h"
     #include "../architecture/x86/simd/SIMD_F64.h"

@@ -15,7 +15,7 @@
 #include "SIMD_I32_AVX2.h"
 
 // 8 lane f32 vector (lane 0 = first element in memory)
-// Comparisons return masks (all bits set = true per lane), @see which_true(), simd_select()
+// Comparisons return masks (all bits set = true per lane), evaluate them with which_true() or pick lanes with simd_select()
 
 struct f32_8 {
     union {

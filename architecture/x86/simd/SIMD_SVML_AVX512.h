@@ -30,7 +30,7 @@
     }
 
     inline __m512 _mm512_sin_ps(__m512 a) {
-        alignas(64) f32 a_array[8], result[8];
+        alignas(64) f32 a_array[16], result[16];
         _mm512_store_ps(a_array, a);
         for (int32 i = 0; i < 16; ++i) {
             result[i] = sinf(a_array[i]);
@@ -39,7 +39,7 @@
     }
 
     inline __m512 _mm512_cos_ps(__m512 a) {
-        alignas(64) f32 a_array[8], result[8];
+        alignas(64) f32 a_array[16], result[16];
         _mm512_store_ps(a_array, a);
         for (int32 i = 0; i < 16; ++i) {
             result[i] = cosf(a_array[i]);
@@ -48,7 +48,7 @@
     }
 
     inline __m512 _mm512_asin_ps(__m512 a) {
-        alignas(64) f32 a_array[8], result[8];
+        alignas(64) f32 a_array[16], result[16];
         _mm512_store_ps(a_array, a);
         for (int32 i = 0; i < 16; ++i) {
             result[i] = asinf(a_array[i]);

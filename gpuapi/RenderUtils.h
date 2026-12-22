@@ -162,6 +162,90 @@ void vertex_rect_create(
     v[3] = {{dimension.x, dimension.y, zindex}, sampler, tex1, rgba}; // bl
 }
 
+/**
+ * Interpolates two 0xRRGGBBAA colors per channel
+ *
+ * @param uint32    a   Color at t = 0
+ * @param uint32    b   Color at t = 1
+ * @param f32       t   0 .. 1
+ *
+ * @return uint32
+ */
+FORCE_INLINE
+uint32 vertex_color_lerp(uint32 a, uint32 b, f32 t) NO_EXCEPT
+{
+    uint32 result = 0;
+    for (int32 shift = 0; shift < 32; shift += 8) {
+        const f32 ca = (f32) ((a >> shift) & 0xFF);
+        const f32 cb = (f32) ((b >> shift) & 0xFF);
+
+        result |= ((uint32) (ca + (cb - ca) * t + 0.5f)) << shift;
+    }
+
+    return result;
+}
+
+/**
+ * Solid color rect with a linear gradient
+ *
+ * The color of every corner is its position along the gradient, the gpu interpolates the vertex colors
+ * linearly -> exact for every direction (the gradient is linear over the rect, so are the two triangles)
+ *
+ * @param v4_f32    dimension       Rect
+ * @param byte      align_anchor    Alignment of the rect
+ * @param uint32    rgba_start      Color at the start of the gradient (0xRRGGBBAA)
+ * @param uint32    rgba_end        Color at the end of the gradient (0xRRGGBBAA)
+ * @param f32       direction       Direction in degrees (CSS: 0 = to top, 90 = to right, 180 = to bottom, 270 = to left)
+ *
+ * @return void
+ */
+inline
+void vertex_rect_gradient_create(
+    ArrayVector<Vertex3DSamplerTextureColor>* const __restrict vertices,
+    ArrayVector<int32>* const __restrict indices, f32 zindex,
+    v4_f32 dimension, byte align_anchor,
+    uint32 rgba_start, uint32 rgba_end, f32 direction
+) NO_EXCEPT
+{
+    if (align_anchor & (UI_ALIGN_H_RIGHT | UI_ALIGN_H_CENTER | UI_ALIGN_V_TOP | UI_ALIGN_V_CENTER)) {
+        adjust_aligned_position(&dimension, align_anchor);
+    }
+
+    // Gradient line through the center (y is up), its length covers the corners (= CSS linear-gradient)
+    const f32 angle = direction * (OMS_PI_F32 / 180.0f);
+    const f32 dir_x = sinf(angle);
+    const f32 dir_y = cosf(angle);
+    const f32 length = oms_max(fabsf(dimension.width * dir_x) + fabsf(dimension.height * dir_y), 0.0001f);
+
+    // Position of the corners along the gradient (0 = start, 1 = end)
+    // Relative to the center: +-half size along x/y projected onto the gradient line
+    const f32 half_x = dimension.width * 0.5f * dir_x / length;
+    const f32 half_y = dimension.height * 0.5f * dir_y / length;
+    const f32 t_tl = 0.5f - half_x + half_y;
+    const f32 t_tr = 0.5f + half_x + half_y;
+    const f32 t_br = 0.5f + half_x - half_y;
+    const f32 t_bl = 0.5f - half_x - half_y;
+
+    const f32 y_height = dimension.y + dimension.height;
+    const f32 x_width = dimension.x + dimension.width;
+
+    int32* const __restrict i = array_vector_reserve(indices, 6);
+    const int32 vertex_count = vertices->count;
+    i[0] = vertex_count;
+    i[1] = vertex_count + 1;
+    i[2] = vertex_count + 3;
+
+    i[3] = vertex_count + 1;
+    i[4] = vertex_count + 2;
+    i[5] = vertex_count + 3;
+
+    Vertex3DSamplerTextureColor* const __restrict v = array_vector_reserve(vertices, 4);
+    v[0] = {{dimension.x, y_height, zindex}, 0, {}, vertex_color_lerp(rgba_start, rgba_end, t_tl)}; // tl
+    v[1] = {{x_width, y_height, zindex}, 0, {}, vertex_color_lerp(rgba_start, rgba_end, t_tr)}; // tr
+    v[2] = {{x_width, dimension.y, zindex}, 0, {}, vertex_color_lerp(rgba_start, rgba_end, t_br)}; // br
+    v[3] = {{dimension.x, dimension.y, zindex}, 0, {}, vertex_color_lerp(rgba_start, rgba_end, t_bl)}; // bl
+}
+
 inline
 void vertex_circle_create(
     ArrayVector<Vertex3DSamplerTextureColor>* const __restrict vertices, ArrayVector<int32>* const __restrict indices,

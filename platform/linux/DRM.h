@@ -16,6 +16,7 @@
 #include "../../utils/StringUtils.h"
 
 #include <fcntl.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 struct DRMProcessInfo {
@@ -24,6 +25,19 @@ struct DRMProcessInfo {
     bool code_detected;
     bool is_active;
 };
+
+/**
+ * Other processes of the user can't attach a debugger (ptrace) or read the memory of this process (/proc/<pid>/mem)
+ *
+ * WARNING: Also disables core dumps
+ *
+ * @return bool
+ */
+static inline
+bool drm_prevent_debugger_attach() NO_EXCEPT
+{
+    return prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0;
+}
 
 /**
  * A debugger (ptrace) is attached to this process (TracerPid of /proc/self/status)

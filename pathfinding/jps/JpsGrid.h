@@ -3,7 +3,7 @@
  *
  * The world is not searched directly: for a region (e.g. the area around a monster and its target) and a movement
  * profile (what a monster type can walk on, how high it can step/jump/drop, ...) a grid is built first
- * (@see JpsHeightfield.h for voxel terrain, or fill it manually). The grid is read only during a search,
+ * (JpsHeightfield.h does that for voxel terrain, other worlds can fill it manually). The grid is read only during a search,
  * so it can be shared by every monster with the same profile and by several threads.
  *
  * Layout:
@@ -19,7 +19,7 @@
  *      special edges   Directed moves with an arbitrary cost >= the 2D octile distance of the move
  *                      (drop down, jump up, change of layer, ladder, ...).
  *                      Only directed and non-uniform moves belong here, everything else should be a link.
- *      stop bit        Computed by jps_grid_finalize(), @see below
+ *      stop bit        Computed by jps_grid_finalize(), explained below
  *
  * Why stop bits:
  *      JPS skips cells based on the assumption that every cell behaves like a uniform cost grid cell with symmetric
@@ -200,7 +200,7 @@ bool jps_grid_stop(const JpsGrid* const grid, int32 x, int32 y, int32 layer) NO_
 CONSTEXPR inline
 size_t jps_grid_memory_size(int32 width, int32 height, int32 layer_count, int32 edge_capacity) NO_EXCEPT
 {
-    // 64 padding bits on both sides + 1 word for the 2 word reads (@see jps_bits_read)
+    // 64 padding bits on both sides + 1 word since jps_bits_read always reads 2 words
     const size_t row_words = (size_t) ((width + 127) / 64 + 1);
     const size_t col_words = (size_t) ((height + 127) / 64 + 1);
 

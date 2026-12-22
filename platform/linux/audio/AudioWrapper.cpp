@@ -1,5 +1,5 @@
 /**
- * Linux audio API dispatch (@see audio/AudioWrapper.cpp)
+ * Linux audio API dispatch, provides the platform functions that audio/AudioWrapper.cpp calls
  *
  * @copyright Jingga
  * @license   OMS License 2.0

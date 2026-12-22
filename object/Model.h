@@ -12,13 +12,13 @@
 #include "../animation/AnimationEaseType.h"
 
 // Model file: models + material, animation, hitbox and particle libraries
-// Text format: *.modeltxt (@see ModelParser.h, Design-Documentation/File Formats/Model Format.md)
-// Binary format: *.modelbin / asset archive payload (@see model_to_data, model_from_data below)
+// Text format: *.modeltxt (parsed by ModelParser.h, documented in Design-Documentation/File Formats/Model Format.md)
+// Binary format: *.modelbin / asset archive payload (written by model_to_data, read by model_from_data)
 // The same grammar is used for models, material libraries, animation libraries, hitbox libraries and particle libraries.
 // A file is parsed in 2 passes:
 //      1. model_measure() counts all elements -> model_memory_size() tells you how much memory to reserve
 //      2. model_parse() fills the reserved memory
-// All arrays live in ONE memory block (ModelFile::data) which also makes the binary format trivial (@see model_to_data)
+// All arrays live in ONE memory block (ModelFile::data) which also makes the binary format trivial (model_to_data mostly copies the block)
 
 #define MODEL_VERSION 1
 #define MODEL_INVALID_ID 0xFFFFFFFF

@@ -398,6 +398,9 @@ int32 display_info_get(DisplayInfo* const info, int32 limit = 4) NO_EXCEPT
 
     display_server_outputs_update();
 
+    // Not all desktops define a primary monitor -> the first one
+    const DisplayServerOutput* const primary = display_server_output_get(-1);
+
     int32 count = 0;
     const DisplayServerOutput* output;
     while (count < limit && (output = display_server_output_get(count)) != NULL) {
@@ -405,7 +408,7 @@ int32 display_info_get(DisplayInfo* const info, int32 limit = 4) NO_EXCEPT
         info[count].width = output->width;
         info[count].height = output->height;
         info[count].hz = output->hz;
-        info[count].is_primary = output->primary;
+        info[count].is_primary = output == primary;
         ++count;
     }
 
@@ -497,7 +500,7 @@ bool display_resolution_set(const char* const name, int32 width, int32 height) N
         return false;
     }
 
-    const bool success = _display_server.type == DISPLAY_SERVER_TYPE_X11
+    const bool success = _display_server->type == DISPLAY_SERVER_TYPE_X11
         && display_server_x11_resolution_set(name, width, height);
 
     display_server_disconnect();
@@ -519,7 +522,7 @@ void display_resolution_restore(const char* const name) NO_EXCEPT
         return;
     }
 
-    if (_display_server.type == DISPLAY_SERVER_TYPE_X11) {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_X11) {
         display_server_x11_resolution_restore(name);
     }
 

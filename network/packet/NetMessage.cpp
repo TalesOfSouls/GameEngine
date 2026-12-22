@@ -86,7 +86,7 @@ int32 net_message_write(
 inline
 int32 net_message_read(const byte* const __restrict in, int32 size, NetMessageHeader* const __restrict header) NO_EXCEPT
 {
-    if (size < NET_MESSAGE_HEADER_SIZE) {
+    if (size < (int32) NET_MESSAGE_HEADER_SIZE) {
         return -1;
     }
 

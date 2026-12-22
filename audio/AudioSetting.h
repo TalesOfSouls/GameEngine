@@ -9,7 +9,7 @@
 
 #include "../stdlib/Stdlib.h"
 
-// Audio output APIs (@see AudioWrapper.cpp)
+// Audio output APIs, loaded and called by AudioWrapper.cpp
 // An API that doesn't exist on the platform (or fails to load) is replaced by the next API of the platform:
 //      windows: WASAPI -> XAudio2 -> DirectSound -> WinMM
 //      linux:   PulseAudio (incl. PipeWire via pipewire-pulse) -> ALSA

@@ -8,7 +8,7 @@
  * SOFT_TILE_SIZE), spans start at multiples of SOFT_LANES, lane arrays on the stack are alignas(32).
  *
  * Part of SoftwareRenderer.h (included by it with __AVX2__, uses its definitions), not a standalone header.
- * Another instruction set (e.g. ARM NEON) gets its own file with the same functions + a branch in soft_shader_set().
+ * Another vector size gets its own file (SoftwareRendererSimd4.h: SSE + NEON) with the same functions + a branch in soft_shader_set().
  *
  * @copyright Jingga
  * @license   OMS License 2.0

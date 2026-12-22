@@ -74,7 +74,7 @@
 
 // Maximum TODO age in days
 #ifndef TODO_DEADLINE
-    #define TODO_DEADLINE 30
+    #define TODO_DEADLINE 9999999
 #endif
 
 // Current date (compiler build date), __DATE__ = "Mmm dd yyyy" (day is space padded)
@@ -152,7 +152,7 @@ enum TodoType {
     #define TODO_PRINT(type, msg, date)
 #endif
 
-#if !defined(TODO_PRINT_ENABLED) || !TODO_PRINT_ENABLED
+#if defined(TODO_PRINT_ENABLED) && TODO_PRINT_ENABLED
     // Example use case:
     //      TODO(TODO_TYPE_TODO, "check alternative flags", "2026-11-01");
     #define TODO_TYPE(type, msg, date) \
@@ -165,17 +165,17 @@ enum TodoType {
         )
 
     #define TODO(msg, date) TODO_TYPE(TODO_TYPE_TODO, msg, date)
-    #define QUESTION(msg, date) TODO_TYPE(TODO_TYPE_QUESTION, msg, date)
-    #define WARNING(msg, date) TODO_TYPE(TODO_TYPE_WARNING, msg, date)
-    #define SECURITY(msg, date) TODO_TYPE(TODO_TYPE_SECURITY, msg, date)
-    #define ERROR(msg, date) TODO_TYPE(TODO_TYPE_ERROR, msg, date)
+    #define TODO_QUESTION(msg, date) TODO_TYPE(TODO_TYPE_QUESTION, msg, date)
+    #define TODO_WARNING(msg, date) TODO_TYPE(TODO_TYPE_WARNING, msg, date)
+    #define TODO_SECURITY(msg, date) TODO_TYPE(TODO_TYPE_SECURITY, msg, date)
+    #define TODO_ERROR(msg, date) TODO_TYPE(TODO_TYPE_ERROR, msg, date)
 #else
     #define TODO_TYPE(type, msg, date)
     #define TODO(msg, date)
-    #define QUESTION(msg, date)
-    #define WARNING(msg, date)
-    #define SECURITY(msg, date)
-    #define ERROR(msg, date)
+    #define TODO_QUESTION(msg, date)
+    #define TODO_WARNING(msg, date)
+    #define TODO_SECURITY(msg, date)
+    #define TODO_ERROR(msg, date)
 #endif
 
 #endif

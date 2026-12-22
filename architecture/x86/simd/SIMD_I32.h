@@ -718,6 +718,25 @@ endian_swap(const int32* val, int32* result, int32 count, int32 steps = 8)
     steps = intrin_validate_steps((const byte*) val, steps);
     steps = intrin_validate_steps((const byte*) result, steps);
 
+    #ifdef __AVX512F__
+        if (steps >= 16) {
+            steps = 16;
+            const __m512i mask_512 = _mm512_broadcast_i32x4(_mm_setr_epi8(
+                3, 2, 1, 0,  7, 6, 5, 4,
+                11, 10, 9, 8,  15, 14, 13, 12
+            ));
+
+            for (; i <= count - steps; i += steps) {
+                __m512i vec = _mm512_load_si512((const void *) (val + i));
+                vec = _mm512_shuffle_epi8(vec, mask_512);
+
+                _mm512_store_si512((void *) (result + i), vec);
+            }
+
+            steps = 1;
+        }
+    #endif
+
     #ifdef __AVX2__
         if (steps >= 8) {
             steps = 8;
@@ -774,6 +793,25 @@ endian_swap(const uint32* val, uint32* result, int32 count, int32 steps = 8)
     steps = intrin_validate_steps((const byte*) val, steps);
     steps = intrin_validate_steps((const byte*) result, steps);
 
+    #ifdef __AVX512F__
+        if (steps >= 16) {
+            steps = 16;
+            const __m512i mask_512 = _mm512_broadcast_i32x4(_mm_setr_epi8(
+                3, 2, 1, 0,  7, 6, 5, 4,
+                11, 10, 9, 8,  15, 14, 13, 12
+            ));
+
+            for (; i <= count - steps; i += steps) {
+                __m512i vec = _mm512_load_si512((const void *) (val + i));
+                vec = _mm512_shuffle_epi8(vec, mask_512);
+
+                _mm512_store_si512((void *) (result + i), vec);
+            }
+
+            steps = 1;
+        }
+    #endif
+
     #ifdef __AVX2__
         if (steps >= 8) {
             steps = 8;
@@ -829,9 +867,27 @@ void endian_swap(const int16* val, int16* result, int32 count, int32 steps = 8)
     steps = intrin_validate_steps((const byte*) val, steps);
     steps = intrin_validate_steps((const byte*) result, steps);
 
+    #ifdef __AVX512F__
+        if (steps >= 16) {
+            steps = 32; // int16 elements per register
+            const __m512i mask_512 = _mm512_broadcast_i32x4(_mm_setr_epi8(
+                1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14
+            ));
+
+            for (; i <= count - steps; i += steps) {
+                __m512i vec = _mm512_load_si512((const void *) (val + i));
+                vec = _mm512_shuffle_epi8(vec, mask_512);
+
+                _mm512_store_si512((void *) (result + i), vec);
+            }
+
+            steps = 1;
+        }
+    #endif
+
     #ifdef __AVX2__
     if (steps >= 8) {
-        steps = 8;
+        steps = 16; // int16 elements per register
         const __m256i mask_256 = _mm256_setr_epi8(
             1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14,
             17, 16, 19, 18, 21, 20, 23, 22, 25, 24, 27, 26, 29, 28, 31, 30
@@ -850,7 +906,7 @@ void endian_swap(const int16* val, int16* result, int32 count, int32 steps = 8)
 
     #ifdef __SSE4_2__
         if (steps >= 4) {
-            steps = 4;
+            steps = 8; // int16 elements per register
             const __m128i mask_128 = _mm_setr_epi8(
                 1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14
             );
@@ -877,9 +933,27 @@ void endian_swap(const uint16* val, uint16* result, int32 count, int32 steps = 1
     steps = intrin_validate_steps((const byte*) result, steps);
     PSEUDO_USE(steps);
 
+    #ifdef __AVX512F__
+        if (steps >= 16) {
+            steps = 32; // int16 elements per register
+            const __m512i mask_512 = _mm512_broadcast_i32x4(_mm_setr_epi8(
+                1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14
+            ));
+
+            for (; i <= count - steps; i += steps) {
+                __m512i vec = _mm512_load_si512((const void *) (val + i));
+                vec = _mm512_shuffle_epi8(vec, mask_512);
+
+                _mm512_store_si512((void *) (result + i), vec);
+            }
+
+            steps = 1;
+        }
+    #endif
+
     #ifdef __AVX2__
         if (steps >= 8) {
-            steps = 8;
+            steps = 16; // int16 elements per register
             const __m256i mask_256 = _mm256_setr_epi8(
                 1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14,
                 17, 16, 19, 18, 21, 20, 23, 22, 25, 24, 27, 26, 29, 28, 31, 30
@@ -899,7 +973,7 @@ void endian_swap(const uint16* val, uint16* result, int32 count, int32 steps = 1
 
     #ifdef __SSE4_2__
         if (steps >= 4) {
-            steps = 4;
+            steps = 8; // int16 elements per register
             const __m128i mask_128 = _mm_setr_epi8(
                 1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14
             );

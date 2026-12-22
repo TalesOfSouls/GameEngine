@@ -314,6 +314,10 @@ void log(
 
     while (len > 0) {
         LogMessage* const msg = (LogMessage *) log_memory_get();
+        if (!msg) {
+            // The log memory isn't set up yet (another thread is still in the setup of the log)
+            return;
+        }
 
         // Dump to file
         msg->file = file;
@@ -414,6 +418,10 @@ void log(
     ASSERT_TRUE(format.length + str_length(file) + str_length(function) + 50 < MAX_LOG_LENGTH);
 
     LogMessage* const msg = (LogMessage *) log_memory_get();
+    if (!msg) {
+        // The log memory isn't set up yet (another thread is still in the setup of the log)
+        return;
+    }
     msg->file = file;
     msg->function = function;
     msg->line = line;

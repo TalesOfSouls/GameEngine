@@ -123,7 +123,7 @@ bool socket_nonblocking_set(socketid sd) NO_EXCEPT
     return flags >= 0 && fcntl(sd, F_SETFL, flags | O_NONBLOCK) >= 0;
 }
 
-// Only needed on Windows (@see platform/win32/network/Socket.cpp)
+// Only needed on Windows, empty so the callers don't need a platform check
 FORCE_INLINE
 void socket_udp_connreset_ignore(socketid) NO_EXCEPT
 {

@@ -6,7 +6,7 @@
  * members with an application specific conversion (convert != 0) are handled by the application.
  *
  * Naming convention of the layout: the value label of a slider has the name of the slider + "_v"
- * (e.g. slider "gfx_fov" -> label "gfx_fov_v"), @see ui_setting_slider_label_update() in UISetting.cpp
+ * (e.g. slider "gfx_fov" -> label "gfx_fov_v"), ui_setting_slider_label_update() finds the label that way
  *
  * @copyright Jingga
  * @license   OMS License 2.0

@@ -150,7 +150,8 @@ void compiler_cpuid(uint32 cpu_info[4], int32 function_id) {
         asm volatile(
             "cpuid"
             : "=a" (cpu_info[0]), "=b" (cpu_info[1]), "=c" (cpu_info[2]), "=d" (cpu_info[3])
-            : "a" (function_id)
+            // The subleaf must be defined (some functions, e.g. 7, depend on it), 0 is the same as __cpuid() on msvc
+            : "a" (function_id), "c" (0)
         );
     }
 

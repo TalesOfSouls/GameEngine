@@ -15,7 +15,7 @@
  *         -> binning into the screen tiles the primitive covers
  *      2. Raster: one work item per tile of SOFT_TILE_SIZE x SOFT_TILE_SIZE pixels
  *         The tile is cleared + its primitives are rasterized in submission order (blending stays correct)
- *         Scalar path (pixel by pixel, this file) + SIMD paths (SoftwareRendererAvx2.h: spans of 8 pixels), selected at runtime (SoftRenderer::steps): coverage, depth test, shader, blending + sRGB encoding
+ *         Scalar path (pixel by pixel, this file) + SIMD paths (SoftwareRendererAvx2.h: spans of 8 pixels, SoftwareRendererAvx512.h: 16 pixels, SoftwareRendererSimd4.h: 4 pixels), selected at runtime (SoftRenderer::steps): coverage, depth test, shader, blending + sRGB encoding
  *
  * Shaders:
  *      vertex: SoftPrimitiveFunc of the draw (clip space vertices + varyings + flat values per primitive)
@@ -239,7 +239,8 @@ enum SoftWorkPhase : int32 {
 };
 
 struct SoftRenderer {
-    // Path of the rasterizer: 8 = AVX2 (spans of 8 pixels), 1 = scalar
+    // Path of the rasterizer: 16 = AVX512 (spans of 16 pixels), 8 = AVX2 (spans of 8 pixels), 4 = SSE/NEON (spans of 4 pixels), 1 = scalar
+    // Cpus with SVE use the NEON path for every step size >= 4
     int32 steps;
 
     // Visible size
@@ -400,7 +401,7 @@ size_t soft_memory_size(
  * @param int32         item_capacity   Max. geometry items per frame (SOFT_ITEM_PRIMITIVES primitives each)
  * @param int32         draw_capacity   Max. draws per frame
  * @param int32         state_capacity  Max. draw states per frame
- * @param int32         steps           Runtime SIMD step size (cpu_info_simd_step_size()), >= 8 = AVX2 path
+ * @param int32         steps           Runtime SIMD step size (cpu_info_simd_step_size()), >= 16 = AVX512, >= 8 = AVX2, >= 4 = SSE/NEON path
  *
  * @return void
  */
@@ -420,7 +421,7 @@ void soft_init(
 {
     memset(r, 0, sizeof(*r));
     r->pool = pool;
-    r->steps = steps >= 8 ? 8 : 1;
+    r->steps = steps >= 16 ? 16 : (steps >= 8 ? 8 : (steps >= 4 ? 4 : 1));
 
     // At least one tile
     r->pixel_capacity = oms_max(pixel_capacity, (size_t) (SOFT_TILE_SIZE * SOFT_TILE_SIZE));
@@ -1148,7 +1149,8 @@ void soft_output(
 
 // Shader interface
 ////////////////////////////////////////
-// A pixel shader is a struct with a scalar path (one pixel) and an AVX2 path (8 pixels),
+// A pixel shader is a struct with a scalar path (one pixel), an AVX2 path (8 pixels), an AVX512 path (16 pixels)
+// and a SSE/NEON path (4 pixels),
 // soft_shader_set() selects the path of the CPU (SoftRenderer::steps):
 //
 //      struct MyShader {
@@ -1169,10 +1171,20 @@ void soft_output(
 //              // Shades 8 pixels, returns the lanes that are written (subset of f.mask, a cleared lane = discard)
 //              static FORCE_INLINE f32_8 fragment8(const SoftFragment& f, f32_8* rgba) NO_EXCEPT;
 //          #endif
+//
+//          #ifdef __AVX512F__
+//              // Same as fragment8() for 16 pixels
+//              static FORCE_INLINE f32_16 fragment16(const SoftFragment16& f, f32_16* rgba) NO_EXCEPT;
+//          #endif
+//
+//          #if defined(__SSE4_2__) || defined(__ARM_NEON)
+//              // Same as fragment8() for 4 pixels
+//              static FORCE_INLINE f32_4 fragment4(const SoftFragment4& f, f32_4* rgba) NO_EXCEPT;
+//          #endif
 //      };
 //
 // The output is linear rgba, the depth is written for the written pixels (after the shader -> discard keeps the depth).
-// Both paths should produce the same image (the AVX2 path is the fast one, the scalar path the fallback).
+// All paths should produce the same image (the SIMD paths are the fast ones, the scalar path the fallback).
 
 // Input of the scalar pixel shader
 struct SoftPixel {
@@ -1214,11 +1226,23 @@ f32 soft_varying_fwidth(const SoftTri* const tri, int32 i) NO_EXCEPT
 }
 
 // 4x4 ordered dither thresholds per row (lanes = x & 3, repeated)
-alignas(32) static const f32 SOFT_BAYER[4][8] = {
-    { 0.0f / 16.0f,  8.0f / 16.0f,  2.0f / 16.0f, 10.0f / 16.0f, 0.0f / 16.0f,  8.0f / 16.0f,  2.0f / 16.0f, 10.0f / 16.0f },
-    { 12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f,  6.0f / 16.0f, 12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f,  6.0f / 16.0f },
-    { 3.0f / 16.0f, 11.0f / 16.0f,  1.0f / 16.0f,  9.0f / 16.0f, 3.0f / 16.0f, 11.0f / 16.0f,  1.0f / 16.0f,  9.0f / 16.0f },
-    { 15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f,  5.0f / 16.0f, 15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f,  5.0f / 16.0f },
+alignas(64) static const f32 SOFT_BAYER[4][16] = {
+    {
+        0.0f / 16.0f, 8.0f / 16.0f, 2.0f / 16.0f, 10.0f / 16.0f, 0.0f / 16.0f, 8.0f / 16.0f, 2.0f / 16.0f, 10.0f / 16.0f,
+        0.0f / 16.0f, 8.0f / 16.0f, 2.0f / 16.0f, 10.0f / 16.0f, 0.0f / 16.0f, 8.0f / 16.0f, 2.0f / 16.0f, 10.0f / 16.0f
+    },
+    {
+        12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f, 6.0f / 16.0f, 12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f, 6.0f / 16.0f,
+        12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f, 6.0f / 16.0f, 12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f, 6.0f / 16.0f
+    },
+    {
+        3.0f / 16.0f, 11.0f / 16.0f, 1.0f / 16.0f, 9.0f / 16.0f, 3.0f / 16.0f, 11.0f / 16.0f, 1.0f / 16.0f, 9.0f / 16.0f,
+        3.0f / 16.0f, 11.0f / 16.0f, 1.0f / 16.0f, 9.0f / 16.0f, 3.0f / 16.0f, 11.0f / 16.0f, 1.0f / 16.0f, 9.0f / 16.0f
+    },
+    {
+        15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f, 5.0f / 16.0f, 15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f, 5.0f / 16.0f,
+        15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f, 5.0f / 16.0f, 15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f, 5.0f / 16.0f
+    },
 };
 
 
@@ -1410,6 +1434,14 @@ void soft_raster_tri(
     #include "SoftwareRendererAvx2.h"
 #endif
 
+#ifdef __AVX512F__
+    #include "SoftwareRendererAvx512.h"
+#endif
+
+#if defined(__SSE4_2__) || defined(__ARM_NEON)
+    #include "SoftwareRendererSimd4.h"
+#endif
+
 /**
  * Sets the pixel shader of a draw state
  *
@@ -1433,9 +1465,21 @@ void soft_shader_set(
     (void) r;
     state->raster = soft_raster_tri<Shader>;
 
+    #if defined(__SSE4_2__) || defined(__ARM_NEON)
+        if (r->steps >= 4) {
+            state->raster = soft_raster_tri4<Shader>;
+        }
+    #endif
+
     #ifdef __AVX2__
         if (r->steps >= 8) {
             state->raster = soft_raster_tri8<Shader>;
+        }
+    #endif
+
+    #ifdef __AVX512F__
+        if (r->steps >= 16) {
+            state->raster = soft_raster_tri16<Shader>;
         }
     #endif
 
@@ -1454,6 +1498,14 @@ struct SoftShaderColor {
 
     #ifdef __AVX2__
         static FORCE_INLINE f32_8 fragment8(const SoftFragment& f, f32_8*) NO_EXCEPT { return f.mask; }
+    #endif
+
+    #ifdef __AVX512F__
+        static FORCE_INLINE f32_16 fragment16(const SoftFragment16& f, f32_16*) NO_EXCEPT { return f.mask; }
+    #endif
+
+    #if defined(__SSE4_2__) || defined(__ARM_NEON)
+        static FORCE_INLINE f32_4 fragment4(const SoftFragment4& f, f32_4*) NO_EXCEPT { return f.mask; }
     #endif
 };
 

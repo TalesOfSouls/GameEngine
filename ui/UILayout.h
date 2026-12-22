@@ -17,7 +17,8 @@
 #include "UIData.h"
 #include "UICursor.h"
 
-#define UI_LAYOUT_VERSION 10
+// 11: UIPanel::gradient + gradient_direction (the element buffer contains the structs)
+#define UI_LAYOUT_VERSION 11
 
 /**
  * SNAPSHOT FORMAT (runtime state of the created elements), version UI_LAYOUT_VERSION
@@ -365,7 +366,7 @@ struct UILayout {
  * Data elements (binary user data stored in the layout, e.g. the slots of a quick access bar):
  *      "data <name>" with size (bytes) + version, never drawn, the content is defined by the application
  *
- * BINARY FORMAT: .layoutbin = the parsed document + the data buffers (@see BINARY FORMAT below)
+ * BINARY FORMAT: .layoutbin = the parsed document + the data buffers (specified below)
  * (layout_to_data / layout_from_data in UILayout.h are a runtime snapshot of the created elements, not this format)
  */
 

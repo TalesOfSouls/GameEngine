@@ -15,7 +15,7 @@
  */
 
 /**
- * TEXT FORMAT: .fonttxt (written by FontBuilder from an msdf-atlas-gen mtsdf atlas + .json, @see FontBuilder/README.md)
+ * TEXT FORMAT: .fonttxt (written by FontBuilder from an msdf-atlas-gen mtsdf atlas + .json)
  *
  *      texture: ./img/ui_font_atlas.png    <- atlas image (asset path; a number = existing asset id), < 32 characters
  *      font_size: 48                       <- size the font was rasterized at (pixels per em)

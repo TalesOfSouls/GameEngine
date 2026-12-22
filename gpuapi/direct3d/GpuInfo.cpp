@@ -9,7 +9,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../utils/StringUtils.h"
-#include "../GPUInfo.h"
+#include "../GpuInfo.h"
 #include <d3d12.h>
 #include <dxgi1_6.h>
 

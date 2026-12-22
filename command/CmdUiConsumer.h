@@ -31,7 +31,7 @@
 
 /**
  * Loads a layout snapshot (layout_to_data: the created elements incl. styles + strings, replaces the whole layout)
- * NOT a .layoutbin file (that is the parsed layout document @see UILayout.h, the application creates its
+ * NOT a .layoutbin file (that is the parsed layout document, the application creates its
  * elements with ui_layout_from_document)
  */
 inline

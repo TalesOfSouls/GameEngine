@@ -10,7 +10,7 @@
 #include "../../stdlib/Stdlib.h"
 #include "../../utils/StringUtils.h"
 #include "OpenglUtils.h"
-#include "../GPUInfo.h"
+#include "../GpuInfo.h"
 
 /**
  * Copies a GPU/driver string into a fixed-size buffer and always null terminates

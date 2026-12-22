@@ -259,7 +259,9 @@ int32 layout_from_data(
  *      image:      image
  *      cursor:     image
  *      window:     title resizable background_color border_color border_width border_image, $title $title_label $close $resize_grip
- *      panel:      scroll(x|y|xy) popup(true) close_on_click background_color border_color border_width border_image, $content
+ *      panel:      scroll(x|y|xy) popup(true) close_on_click background_color gradient gradient_direction border_color border_width border_image, $content
+ *                  gradient = end color of a linear gradient from background_color, gradient_direction in degrees
+ *                  (0 = to top, 90 = to right, 180 = to bottom, 270 = to left)
  *      custom:     (update + render)
  *      checkbox:   text checked group on_change box_color border_color border_color_hover check_color, $label
  *      radio:      same as checkbox
@@ -865,6 +867,8 @@ static const UITxtField UI_TXT_FIELDS_WINDOW[] = {
 
 static const UITxtField UI_TXT_FIELDS_PANEL[] = {
     UI_TXT_FIELD("background_color", UI_TXT_FIELD_COLOR, UIPanel, background_color),
+    UI_TXT_FIELD("gradient", UI_TXT_FIELD_COLOR, UIPanel, gradient),
+    UI_TXT_FIELD("gradient_direction", UI_TXT_FIELD_F32, UIPanel, gradient_direction),
     UI_TXT_BORDER_FIELDS(UIPanel, border),
 };
 

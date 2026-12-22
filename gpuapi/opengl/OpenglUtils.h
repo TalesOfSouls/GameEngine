@@ -287,10 +287,14 @@ void change_viewport(f32 width, f32 height, int32 offset_x = 0, int32 offset_y =
 FORCE_INLINE
 void vsync_set(int32 on) NO_EXCEPT
 {
-    // WGL_EXT_swap_control is optional
-    if (wglSwapIntervalEXT) {
-        wglSwapIntervalEXT((int32) on);
-    }
+    #if _WIN32
+        // WGL_EXT_swap_control is optional
+        if (wglSwapIntervalEXT) {
+            wglSwapIntervalEXT((int32) on);
+        }
+    #else
+        opengl_swap_interval_set((int32) on);
+    #endif
 }
 
 FORCE_INLINE

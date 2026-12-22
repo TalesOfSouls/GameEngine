@@ -14,8 +14,8 @@
 
     #include <vulkan/vulkan_win32.h>
     #include "../../platform/win32/Window.h"
-#elif __linux__
-    #include <vulkan/vulkan_xlib.h>
+#elif defined(__linux__) && !defined(__ANDROID__)
+    #include "linux/VulkanSurface.h"
 #endif
 
 #include <vulkan/vulkan.h>
@@ -256,8 +256,8 @@ void vulkan_surface_create(VkInstance instance, VkSurfaceKHR* const surface, Win
             LOG_1("Vulkan vkCreateWin32SurfaceKHR: %d", (int32) result);
             return;
         }
-    #elif __linux__
-        // @todo implement
+    #elif defined(__linux__) && !defined(__ANDROID__)
+        vulkan_linux_surface_create(instance, platform_window, surface);
     #endif
 }
 

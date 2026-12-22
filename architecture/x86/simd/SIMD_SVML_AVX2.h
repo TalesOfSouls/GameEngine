@@ -58,7 +58,7 @@
     inline __m256 _mm256_acos_ps(__m256 a) {
         alignas(32) f32 a_array[8], result[8];
         _mm256_store_ps(a_array, a);
-        for (int32 i = 0; i < 16; ++i) {
+        for (int32 i = 0; i < 8; ++i) {
             result[i] = acosf(a_array[i]);
         }
         return _mm256_load_ps(result);

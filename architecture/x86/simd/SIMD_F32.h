@@ -47,7 +47,9 @@ f32 simd_sum(const f32* data, int32 count, MAYBE_UNUSED int32 steps)
             sum = _mm512_reduce_add_ps(acc);
             steps = 1;
         }
-    #elif defined(__AVX2__)
+    #endif
+
+    #if defined(__AVX2__)
         if (steps >= 8 && count >= 8) {
             __m256 acc = _mm256_setzero_ps();
 
@@ -69,7 +71,9 @@ f32 simd_sum(const f32* data, int32 count, MAYBE_UNUSED int32 steps)
             sum = _mm_cvtss_f32(sum128);
             steps = 1;
         }
-    #elif defined(__SSE4_2__)
+    #endif
+
+    #if defined(__SSE4_2__)
         if (steps >= 4 && count >= 4) {
             __m128 acc = _mm_setzero_ps();
 
@@ -115,7 +119,9 @@ int32 simd_sum(const int32* data, int32 count, MAYBE_UNUSED int32 steps)
             sum = _mm512_reduce_add_epi32(acc);
             steps = 1;
         }
-    #elif defined(__AVX2__)
+    #endif
+
+    #if defined(__AVX2__)
         if (steps >= 8 && count >= 8) {
             __m256i acc = _mm256_setzero_si256();
 
@@ -137,7 +143,9 @@ int32 simd_sum(const int32* data, int32 count, MAYBE_UNUSED int32 steps)
             sum = _mm_cvtsi128_si32(sum128);
             steps = 1;
         }
-    #elif defined(__SSE4_1__)
+    #endif
+
+    #if defined(__SSE4_2__)
         if (steps >= 4 && count >= 4) {
             __m128i acc = _mm_setzero_si128();
 
@@ -183,7 +191,9 @@ f32 simd_sum_unaligned(const f32* data, int32 count, MAYBE_UNUSED int32 steps)
             sum = _mm512_reduce_add_ps(acc);
             steps = 1;
         }
-    #elif defined(__AVX2__)
+    #endif
+
+    #if defined(__AVX2__)
         if (steps >= 8 && count >= 8) {
             __m256 acc = _mm256_setzero_ps();
 
@@ -205,7 +215,9 @@ f32 simd_sum_unaligned(const f32* data, int32 count, MAYBE_UNUSED int32 steps)
             sum = _mm_cvtss_f32(sum128);
             steps = 1;
         }
-    #elif defined(__SSE4_2__)
+    #endif
+
+    #if defined(__SSE4_2__)
         if (steps >= 4 && count >= 4) {
             __m128 acc = _mm_setzero_ps();
 
@@ -251,7 +263,9 @@ int32 simd_sum_unaligned(const int32* data, int32 count, MAYBE_UNUSED int32 step
             sum = _mm512_reduce_add_epi32(acc);
             steps = 1;
         }
-    #elif defined(__AVX2__)
+    #endif
+
+    #if defined(__AVX2__)
         if (steps >= 8 && count >= 8) {
             __m256i acc = _mm256_setzero_si256();
 
@@ -273,7 +287,9 @@ int32 simd_sum_unaligned(const int32* data, int32 count, MAYBE_UNUSED int32 step
             sum = _mm_cvtsi128_si32(sum128);
             steps = 1;
         }
-    #elif defined(__SSE4_1__)
+    #endif
+
+    #if defined(__SSE4_2__)
         if (steps >= 4 && count >= 4) {
             __m128i acc = _mm_setzero_si128();
 

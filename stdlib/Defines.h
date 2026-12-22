@@ -39,6 +39,10 @@
     #define ASSUMED_CACHE_PAGE_SIZE 4096
 #endif
 
+#define SIMD_ALIGN_512 64
+#define SIMD_ALIGN_256 32
+#define SIMD_ALIGN_128 16
+
 #define NETWORK_IPV4_MTU 576
 #define NETWORK_IPV6_MTU 1280
 

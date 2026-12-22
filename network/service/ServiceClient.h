@@ -158,7 +158,7 @@ bool service_client_request_locked(
 
     NetMessageHeader header;
     const int32 available = net_message_read(reply, reply_size, &header);
-    if (available < 0 || available > SERVICE_MAX_PAYLOAD_SIZE) {
+    if (available < 0 || available > (int32) SERVICE_MAX_PAYLOAD_SIZE) {
         service_client_close(client);
 
         return false;

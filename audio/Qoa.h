@@ -422,6 +422,87 @@ const byte* qoa_decode_slices(
 	return bytes;
 }
 
+#ifdef __SSE4_2__
+// SSE, stereo: one register per channel, one chain step decodes both channels (same algorithm as the AVX2 version)
+static inline
+const byte* qoa_decode_slices_stereo_4(
+    const byte* __restrict bytes, uint32 frame_samples,
+    QoaLms* __restrict lms, int16* __restrict sample_data
+) NO_EXCEPT
+{
+	__m128i history0 = _mm_load_si128((const __m128i *) lms[0].history);
+	__m128i history1 = _mm_load_si128((const __m128i *) lms[1].history);
+	__m128i weights0 = _mm_load_si128((const __m128i *) lms[0].weights);
+	__m128i weights1 = _mm_load_si128((const __m128i *) lms[1].weights);
+
+	int32 dequantized_values[QOA_SLICE_LEN][2];
+
+	for (uint32 sample_index = 0; sample_index < frame_samples; sample_index += QOA_SLICE_LEN) {
+		uint64 slice0 = SWAP_ENDIAN_LITTLE(*((uint64 *) bytes));
+		uint64 slice1 = SWAP_ENDIAN_LITTLE(*((uint64 *) (bytes + sizeof(uint64))));
+		bytes += 2 * sizeof(uint64);
+
+		const int32* const dequant_tab0 = qoa_dequant_tab[(slice0 >> 60) & 0xf];
+		const int32* const dequant_tab1 = qoa_dequant_tab[(slice1 >> 60) & 0xf];
+		slice0 <<= 4;
+		slice1 <<= 4;
+
+		const uint32 slice_len = (uint32) qoa_clamp(QOA_SLICE_LEN, 0, frame_samples - sample_index);
+
+		// The dequantized residuals don't depend on the LMS chain
+		for (uint32 j = 0; j < slice_len; ++j) {
+			dequantized_values[j][0] = dequant_tab0[(slice0 >> 61) & 0x7];
+			dequantized_values[j][1] = dequant_tab1[(slice1 >> 61) & 0x7];
+			slice0 <<= 3;
+			slice1 <<= 3;
+		}
+
+		int16* const out = sample_data + sample_index * 2;
+		for (uint32 j = 0; j < slice_len; ++j) {
+			// qoa_lms_predict(): int64 sum of the 4 products per channel
+			const __m128i products0 = _mm_add_epi64(
+				_mm_mul_epi32(weights0, history0), _mm_mul_epi32(_mm_srli_epi64(weights0, 32), _mm_srli_epi64(history0, 32))
+			);
+			const __m128i products1 = _mm_add_epi64(
+				_mm_mul_epi32(weights1, history1), _mm_mul_epi32(_mm_srli_epi64(weights1, 32), _mm_srli_epi64(history1, 32))
+			);
+			const __m128i sums = _mm_add_epi64(_mm_unpacklo_epi64(products0, products1), _mm_unpackhi_epi64(products0, products1));
+
+			// Lane 0 = channel 0, lane 1 = channel 1: the low 32 bit of (sum >> 13) = (int32) (sum >> 13)
+			const __m128i predicted = _mm_shuffle_epi32(_mm_srli_epi64(sums, 13), _MM_SHUFFLE(2, 0, 2, 0));
+			const __m128i dequantized = _mm_loadl_epi64((const __m128i *) dequantized_values[j]);
+
+			// qoa_clamp_s16() = saturating narrowing, both channels with one store
+			const __m128i sum = _mm_add_epi32(predicted, dequantized);
+			const __m128i output = _mm_packs_epi32(sum, sum);
+			*((int32 *) (out + j * 2)) = _mm_cvtsi128_si32(output);
+
+			// Lane 0 = new sample of channel 0, lane 1 = channel 1
+			const __m128i reconstructed = _mm_cvtepi16_epi32(output);
+
+			// qoa_lms_update(): weights += history < 0 ? -delta : delta, history shifted by one + new sample
+			const __m128i delta = _mm_srai_epi32(dequantized, 4);
+			const __m128i delta0 = _mm_shuffle_epi32(delta, _MM_SHUFFLE(0, 0, 0, 0));
+			const __m128i delta1 = _mm_shuffle_epi32(delta, _MM_SHUFFLE(1, 1, 1, 1));
+			const __m128i sign0 = _mm_srai_epi32(history0, 31);
+			const __m128i sign1 = _mm_srai_epi32(history1, 31);
+			weights0 = _mm_add_epi32(weights0, _mm_sub_epi32(_mm_xor_si128(delta0, sign0), sign0));
+			weights1 = _mm_add_epi32(weights1, _mm_sub_epi32(_mm_xor_si128(delta1, sign1), sign1));
+
+			history0 = _mm_alignr_epi8(reconstructed, history0, 4);
+			history1 = _mm_alignr_epi8(_mm_shuffle_epi32(reconstructed, _MM_SHUFFLE(1, 1, 1, 1)), history1, 4);
+		}
+	}
+
+	_mm_store_si128((__m128i *) lms[0].history, history0);
+	_mm_store_si128((__m128i *) lms[1].history, history1);
+	_mm_store_si128((__m128i *) lms[0].weights, weights0);
+	_mm_store_si128((__m128i *) lms[1].weights, weights1);
+
+	return bytes;
+}
+#endif
+
 #ifdef __AVX2__
 // AVX2, stereo: lanes 0-3 = channel 0, lanes 4-7 = channel 1 -> one chain step decodes both channels
 // 64 bit products like qoa_lms_predict() (vpmuldq also has a shorter latency than vpmulld)
@@ -507,9 +588,82 @@ const byte* qoa_decode_slices_stereo(
 
 	return bytes;
 }
+#elif defined(__ARM_NEON)
+// NEON, stereo: one register per channel, one chain step decodes both channels (same algorithm as the AVX2 version)
+// No SVE version: a channel has exactly QOA_LMS_LEN = 4 values = 128 bit
+static inline
+const byte* qoa_decode_slices_stereo(
+    const byte* __restrict bytes, uint32 frame_samples,
+    QoaLms* __restrict lms, int16* __restrict sample_data
+) NO_EXCEPT
+{
+	int32x4_t history0 = vld1q_s32(lms[0].history);
+	int32x4_t history1 = vld1q_s32(lms[1].history);
+	int32x4_t weights0 = vld1q_s32(lms[0].weights);
+	int32x4_t weights1 = vld1q_s32(lms[1].weights);
+
+	int32 dequantized_values[QOA_SLICE_LEN][2];
+
+	for (uint32 sample_index = 0; sample_index < frame_samples; sample_index += QOA_SLICE_LEN) {
+		uint64 slice0 = SWAP_ENDIAN_LITTLE(*((uint64 *) bytes));
+		uint64 slice1 = SWAP_ENDIAN_LITTLE(*((uint64 *) (bytes + sizeof(uint64))));
+		bytes += 2 * sizeof(uint64);
+
+		const int32* const dequant_tab0 = qoa_dequant_tab[(slice0 >> 60) & 0xf];
+		const int32* const dequant_tab1 = qoa_dequant_tab[(slice1 >> 60) & 0xf];
+		slice0 <<= 4;
+		slice1 <<= 4;
+
+		const uint32 slice_len = (uint32) qoa_clamp(QOA_SLICE_LEN, 0, frame_samples - sample_index);
+
+		// The dequantized residuals don't depend on the LMS chain
+		for (uint32 j = 0; j < slice_len; ++j) {
+			dequantized_values[j][0] = dequant_tab0[(slice0 >> 61) & 0x7];
+			dequantized_values[j][1] = dequant_tab1[(slice1 >> 61) & 0x7];
+			slice0 <<= 3;
+			slice1 <<= 3;
+		}
+
+		int16* const out = sample_data + sample_index * 2;
+		for (uint32 j = 0; j < slice_len; ++j) {
+			// qoa_lms_predict(): int64 sum of the 4 products per channel
+			const int64x2_t products0 = vmlal_high_s32(vmull_s32(vget_low_s32(weights0), vget_low_s32(history0)), weights0, history0);
+			const int64x2_t products1 = vmlal_high_s32(vmull_s32(vget_low_s32(weights1), vget_low_s32(history1)), weights1, history1);
+
+			// Lane 0 = channel 0, lane 1 = channel 1: (int32) (sum >> 13)
+			const int32x2_t predicted = vshrn_n_s64(vpaddq_s64(products0, products1), 13);
+			const int32x2_t dequantized = vld1_s32(dequantized_values[j]);
+
+			// qoa_clamp_s16() = saturating narrowing, both channels with one store
+			const int32x2_t sum = vadd_s32(predicted, dequantized);
+			const int16x4_t output = vqmovn_s32(vcombine_s32(sum, sum));
+			vst1_lane_s32((int32 *) (out + j * 2), vreinterpret_s32_s16(output), 0);
+			const int32x4_t reconstructed = vmovl_s16(output);
+
+			// qoa_lms_update(): weights += history < 0 ? -delta : delta, history shifted by one + new sample
+			const int32x2_t delta = vshr_n_s32(dequantized, 4);
+			const int32x4_t delta0 = vdupq_lane_s32(delta, 0);
+			const int32x4_t delta1 = vdupq_lane_s32(delta, 1);
+			const int32x4_t sign0 = vshrq_n_s32(history0, 31);
+			const int32x4_t sign1 = vshrq_n_s32(history1, 31);
+			weights0 = vaddq_s32(weights0, vsubq_s32(veorq_s32(delta0, sign0), sign0));
+			weights1 = vaddq_s32(weights1, vsubq_s32(veorq_s32(delta1, sign1), sign1));
+
+			history0 = vextq_s32(history0, reconstructed, 1);
+			history1 = vextq_s32(history1, vdupq_laneq_s32(reconstructed, 1), 1);
+		}
+	}
+
+	vst1q_s32(lms[0].history, history0);
+	vst1q_s32(lms[1].history, history1);
+	vst1q_s32(lms[0].weights, weights0);
+	vst1q_s32(lms[1].weights, weights1);
+
+	return bytes;
+}
 #endif
 
-// @param steps Runtime SIMD step size (cpu_info_simd_step_size()), the AVX2 path requires >= 8
+// @param steps Runtime SIMD step size (cpu_info_simd_step_size()), the AVX2 path requires >= 8, the SSE/NEON path >= 4
 static inline
 uint32 qoa_decode_frame(
     const byte* __restrict bytes, uint32 channels,
@@ -544,6 +698,20 @@ uint32 qoa_decode_frame(
 	#ifdef __AVX2__
 		if (steps >= 8 && channels == 2) {
 			bytes = qoa_decode_slices_stereo(bytes, frame_samples, lms, sample_data);
+
+			return (uint32) (bytes - start);
+		}
+	#elif defined(__ARM_NEON)
+		if (steps >= 4 && channels == 2) {
+			bytes = qoa_decode_slices_stereo(bytes, frame_samples, lms, sample_data);
+
+			return (uint32) (bytes - start);
+		}
+	#endif
+
+	#ifdef __SSE4_2__
+		if (steps >= 4 && channels == 2) {
+			bytes = qoa_decode_slices_stereo_4(bytes, frame_samples, lms, sample_data);
 
 			return (uint32) (bytes - start);
 		}

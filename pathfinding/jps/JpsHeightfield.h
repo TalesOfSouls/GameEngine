@@ -51,7 +51,7 @@ struct JpsSpan {
     // First blocked height above the floor (headroom = ceiling - floor)
     int16 ceiling;
 
-    // Application defined surface flags (@see JpsMoveProfile::blocked_flags)
+    // Application defined surface flags, a monster can't enter the span if one of them is in its JpsMoveProfile::blocked_flags
     uint32 flags;
 };
 
