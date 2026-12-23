@@ -56,7 +56,7 @@ byte* ui_data_values(const UILayout* const __restrict layout, const UIData* cons
  * @param int32         name_length Name length
  * @param int32         size        Size of the content in bytes
  * @param int32         version     Version of the content
- * @param int32         file        File the bytes are saved in (ui_data_file_create), 0 = not saved
+ * @param int32         file        File the bytes are saved in, offset returned by ui_data_file_create(), 0 = not saved
  * @param UICore*       parent      NULL = root
  *
  * @return UIData*

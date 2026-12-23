@@ -70,7 +70,7 @@ bool xaudio2_settings_load(AudioSetting* const __restrict setting, XAudio2Settin
     // XAudio2 uses COM internally -> COM must be initialized on the thread that uses XAudio2
     // S_FALSE = already initialized on this thread (still needs a matching CoUninitialize)
     // RPC_E_CHANGED_MODE = already initialized with a different mode (usable, but no CoUninitialize)
-    // WARNING: Requires a successful ole32_init() (see *_load())
+    // WARNING: Requires a successful ole32_init()
     const HRESULT hr_com = OLE32_CoInitializeEx(NULL, COINIT_MULTITHREADED);
     api_setting->com_initialized = SUCCEEDED(hr_com);
 

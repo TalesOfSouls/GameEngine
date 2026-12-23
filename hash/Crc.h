@@ -8,6 +8,7 @@
 #define COMS_HASH_CRC_H
 
 #include "../stdlib/Stdlib.h"
+#include "../architecture/Intrinsics.h"
 
 static const uint32 crc_table[256] =
 {
@@ -61,17 +62,23 @@ void crc32_table_fill(uint32* table) NO_EXCEPT
     } while(++index);
 }
 
+// Adds data to the raw crc state (without the initial + final complement)
 CONSTEXPR inline
-uint32 crc32_software_u8_table(const uint8* data, uint32 length) NO_EXCEPT
+uint32 crc32_software_u8_table_update(uint32 crc, const uint8* data, size_t length) NO_EXCEPT
 {
-	uint32 crc = 0xFFFFFFFF;
-	while (length-- != 0) {
+    while (length-- != 0) {
         crc = crc_table[((uint8) crc ^ *data)] ^ (crc >> 8);
         ++data;
     }
 
-	// return (~crc); also works
-	return (crc ^ 0xFFFFFFFF);
+    return crc;
+}
+
+CONSTEXPR inline
+uint32 crc32_software_u8_table(const uint8* data, uint32 length) NO_EXCEPT
+{
+    // return (~crc) also works
+    return crc32_software_u8_table_update(0xFFFFFFFF, data, length) ^ 0xFFFFFFFF;
 }
 
 CONSTEXPR inline
@@ -94,6 +101,98 @@ uint32 crc32_software_u8(const byte* data, size_t length) NO_EXCEPT
 
     // Same as the table version: the CRC is stored as the complement (standard CRC-32)
     return crc ^ 0xFFFFFFFF;
+}
+
+// Every cpu with AVX2 has PCLMULQDQ, msvc has no macro for it (gcc: -mpclmul)
+#if !defined(__aarch64__) && (defined(__PCLMUL__) || (defined(_MSC_VER) && defined(__AVX2__)))
+    #define CRC32_PCLMUL 1
+
+    // Moves the 128 bit remainder forward (the distance depends on the constants) and adds the next data
+    FORCE_INLINE
+    __m128i crc32_pclmul_fold(__m128i remainder, __m128i constants, __m128i data) NO_EXCEPT
+    {
+        return _mm_xor_si128(
+            _mm_xor_si128(
+                _mm_clmulepi64_si128(remainder, constants, 0x00),
+                _mm_clmulepi64_si128(remainder, constants, 0x11)
+            ),
+            data
+        );
+    }
+
+    /**
+     * CRC-32 with carry-less multiplications, same result as the software versions
+     *
+     * Folds 4 x 128 bit in parallel, see "Fast CRC Computation for Generic Polynomials Using PCLMULQDQ" (Intel)
+     *
+     * @param const byte*   data    Data (no alignment required)
+     * @param size_t        length  Data size
+     *
+     * @return uint32
+     */
+    inline
+    uint32 crc32_pclmul(const byte* data, size_t length) NO_EXCEPT
+    {
+        if (length < 64) {
+            return crc32_software_u8_table_update(0xFFFFFFFF, data, length) ^ 0xFFFFFFFF;
+        }
+
+        // x^(n +/- 32) mod P (bit reflected), n = 512 bits and 128 bits
+        const __m128i fold_512 = _mm_set_epi64x(0x01C6E41596, 0x0154442BD4);
+        const __m128i fold_128 = _mm_set_epi64x(0x00CCAA009E, 0x01751997D0);
+
+        __m128i x0 = _mm_xor_si128(_mm_loadu_si128((const __m128i *) data), _mm_cvtsi32_si128(-1));
+        __m128i x1 = _mm_loadu_si128((const __m128i *) (data + 16));
+        __m128i x2 = _mm_loadu_si128((const __m128i *) (data + 32));
+        __m128i x3 = _mm_loadu_si128((const __m128i *) (data + 48));
+        data += 64;
+        length -= 64;
+
+        while (length >= 64) {
+            x0 = crc32_pclmul_fold(x0, fold_512, _mm_loadu_si128((const __m128i *) data));
+            x1 = crc32_pclmul_fold(x1, fold_512, _mm_loadu_si128((const __m128i *) (data + 16)));
+            x2 = crc32_pclmul_fold(x2, fold_512, _mm_loadu_si128((const __m128i *) (data + 32)));
+            x3 = crc32_pclmul_fold(x3, fold_512, _mm_loadu_si128((const __m128i *) (data + 48)));
+            data += 64;
+            length -= 64;
+        }
+
+        x0 = crc32_pclmul_fold(x0, fold_128, x1);
+        x0 = crc32_pclmul_fold(x0, fold_128, x2);
+        x0 = crc32_pclmul_fold(x0, fold_128, x3);
+
+        while (length >= 16) {
+            x0 = crc32_pclmul_fold(x0, fold_128, _mm_loadu_si128((const __m128i *) data));
+            data += 16;
+            length -= 16;
+        }
+
+        // The 16 bytes of the remainder have the same crc as all the data before -> reduce them with the table
+        byte remainder[16];
+        _mm_storeu_si128((__m128i *) remainder, x0);
+
+        const uint32 crc = crc32_software_u8_table_update(0, remainder, sizeof(remainder));
+
+        return crc32_software_u8_table_update(crc, data, length) ^ 0xFFFFFFFF;
+    }
+#endif
+
+/**
+ * CRC-32 (0xEDB88320) with the fastest version of this build, all versions have the same result
+ *
+ * @param const byte*   data    Data
+ * @param uint32        length  Data size
+ *
+ * @return uint32
+ */
+inline
+uint32 crc32_hash(const byte* data, uint32 length) NO_EXCEPT
+{
+    #ifdef CRC32_PCLMUL
+        return crc32_pclmul(data, length);
+    #else
+        return crc32_software_u8_table(data, length);
+    #endif
 }
 
 // WARNING: The intrin versions use the hardware CRC32 instruction which implements

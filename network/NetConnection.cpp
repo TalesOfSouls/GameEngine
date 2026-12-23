@@ -264,7 +264,7 @@ inline
 int32 net_connection_write(
     NetConnection* const __restrict conn,
     NetResendPool* const __restrict pool,
-    byte* const __restrict out,
+    byte out[NET_MAX_PACKET_SIZE],
     uint8 channel,
     const void* const __restrict payload,
     uint16 size,
@@ -399,7 +399,7 @@ int32 net_connection_write_ack(NetConnection* const __restrict conn, byte* const
 /**
  * Creates a disconnect packet (unreliable, send it 1-3 times)
  *
- * The caller releases the connection afterwards (net_connection_release())
+ * The caller releases the connection afterwards with net_connection_release()
  *
  * @return int32 Datagram size, 0 if not connected
  */
@@ -435,7 +435,7 @@ int32 net_connection_read(
     const byte* const __restrict in,
     int32 size,
     uint64 now_us,
-    byte* const __restrict payload,
+    byte payload[NET_MAX_PAYLOAD_SIZE],
     uint8* const __restrict channel
 ) NO_EXCEPT
 {
@@ -515,7 +515,7 @@ int32 net_connection_read(
     }
 
     if (header.channel == NET_CHANNEL_CONTROL) {
-        // The caller releases the connection (net_connection_release())
+        // The caller has to call net_connection_release()
         if (payload_size >= 1 && payload[0] == NET_CONTROL_DISCONNECT) {
             return NET_READ_DISCONNECT;
         }
@@ -611,14 +611,14 @@ int32 net_connection_resend(
  */
 inline
 void net_derive_keys(
-    const byte* const dh_ephemeral,
+    const byte dh_ephemeral[X25519_KEY_SIZE],
     const byte* const dh_static,
     const byte* const psk,
-    const byte* const client_public,
-    const byte* const server_public,
+    const byte client_public[X25519_KEY_SIZE],
+    const byte server_public[X25519_KEY_SIZE],
     uint32 connection_id,
-    byte* const client_to_server,
-    byte* const server_to_client
+    byte client_to_server[NET_KEY_SIZE],
+    byte server_to_client[NET_KEY_SIZE]
 ) NO_EXCEPT
 {
     static const char label[] = "TalesOfSouls net v1";
@@ -680,8 +680,8 @@ inline
 int32 net_handshake_write_welcome(
     byte* const __restrict out,
     uint32 connection_id,
-    const byte* const __restrict server_public,
-    const byte* const __restrict server_to_client
+    const byte server_public[X25519_KEY_SIZE],
+    const byte server_to_client[NET_KEY_SIZE]
 ) NO_EXCEPT
 {
     NetHeader header = {};
@@ -711,8 +711,8 @@ int32 net_handshake_write_welcome(
 /**
  * Client: starts the handshake
  *
- * The connection must be initialized (net_connection_init()), the caller releases it
- * when the handshake fails or the connection ends (net_connection_release())
+ * The connection must be initialized with net_connection_init(), the caller releases it with net_connection_release()
+ * when the handshake fails or the connection ends
  *
  * @param NetConnection*        conn        Connection
  * @param const NetSecurity*    security    Server static public key and/or pre shared key

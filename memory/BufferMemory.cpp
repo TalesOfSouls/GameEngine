@@ -282,7 +282,7 @@ void memory_rewind(BufferMemory* const buf, void* old_head) NO_EXCEPT
     buf->head = (byte *) old_head;
 }
 
-// This resets (memory_rewind) the BufferMemory after it leaves scope
+// Rewinds the BufferMemory after it leaves scope
 // This is usually helpful if all you need is a larger stack memory
 // Why would you use this instead of a specific stack memory implementation using the heap?
 // Because you maybe don't want to have too many different memory arenas

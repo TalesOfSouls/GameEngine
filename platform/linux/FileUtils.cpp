@@ -747,7 +747,7 @@ bool directory_exists(const char* path) NO_EXCEPT
 /**
  * Sets the working directory of the process
  *
- * The file functions resolve "./" paths relative to the executable (relative_to_absolute()), the working directory
+ * The file functions resolve "./" paths relative to the executable, the working directory
  * is for code that opens relative paths without them (e.g. external libraries)
  *
  * @return bool

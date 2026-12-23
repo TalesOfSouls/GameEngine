@@ -2,7 +2,7 @@
  * DirectX 12 context of a render backend: factory, adapter + device, queue, frames in flight, swapchain
  * (+ depth buffer, render target views), buffers, textures, root signatures and pipelines
  *
- * Unlike DirectXUtils.h nothing asserts: every function reports the failure (log + return value),
+ * Nothing asserts: every function reports the failure (log + return value),
  * the caller decides what happens (e.g. fall back to another gpu api if directx isn't available).
  *
  * The arrays (swapchain images, frames in flight) are memory of the caller, see directx_ctx_memory_size().
@@ -34,6 +34,9 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 
+#include "DirectXUtils.h"
+#include "FramesInFlightContainer.h"
+
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 
@@ -45,14 +48,14 @@
 // Max. adapters that are checked
 #define DIRECTX_CTX_MAX_ADAPTERS 8
 
-// Min. size of the growing upload buffers (directx_ctx_buffer_reserve())
+// Min. size of the growing upload buffers
 #define DIRECTX_CTX_BUFFER_MIN_SIZE (64 * 1024)
 
 struct DirectXBuffer {
     ID3D12Resource* resource;
     uint64 size;
 
-    // Persistently mapped (upload heap), NULL = gpu local buffer (directx_ctx_buffer_create_local())
+    // Persistently mapped (upload heap), NULL = gpu local buffer
     void* mapped;
 };
 
@@ -61,13 +64,6 @@ struct DirectXTexture {
     DXGI_FORMAT format;
     int32 width;
     int32 height;
-};
-
-struct DirectXFrame {
-    ID3D12CommandAllocator* allocator;
-
-    // Fence value of the last submit of this slot (0 = never submitted)
-    uint64 fence_value;
 };
 
 struct DirectXContext {
@@ -433,19 +429,9 @@ bool directx_ctx_device_create(DirectXContext* const ctx) NO_EXCEPT
 
     ctx->rtv_size = ctx->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 
-    D3D12_DESCRIPTOR_HEAP_DESC rtv_heap_desc = {};
-    rtv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    rtv_heap_desc.NumDescriptors = ctx->image_capacity;
-
-    D3D12_DESCRIPTOR_HEAP_DESC dsv_heap_desc = {};
-    dsv_heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-    dsv_heap_desc.NumDescriptors = 1;
-
-    if (FAILED(hr = ctx->device->CreateDescriptorHeap(&rtv_heap_desc, IID_PPV_ARGS(&ctx->rtv_heap)))
-        || FAILED(hr = ctx->device->CreateDescriptorHeap(&dsv_heap_desc, IID_PPV_ARGS(&ctx->dsv_heap)))
-    ) {
-        LOG_1("[ERROR] DirectX CreateDescriptorHeap (rtv/dsv): %d", (int32) hr);
-
+    ctx->rtv_heap = directx_descriptor_heap_create(ctx->device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, ctx->image_capacity);
+    ctx->dsv_heap = directx_descriptor_heap_create(ctx->device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1);
+    if (!ctx->rtv_heap || !ctx->dsv_heap) {
         return false;
     }
 
@@ -501,7 +487,7 @@ void directx_ctx_fence_wait(DirectXContext* const ctx, uint64 value) NO_EXCEPT
 /**
  * Releases the swapchain images + the depth buffer (the swapchain itself stays)
  *
- * The gpu must not use them anymore (directx_ctx_wait_idle()).
+ * The gpu must not use them anymore, call directx_ctx_wait_idle() before.
  *
  * @param DirectXContext* ctx Context
  *
@@ -862,12 +848,9 @@ void directx_ctx_render_pass_begin(
     const f32* const __restrict clear
 ) NO_EXCEPT
 {
-    D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = ctx->images[ctx->image_index];
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    const D3D12_RESOURCE_BARRIER barrier = directx_transition(
+        ctx->images[ctx->image_index], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET
+    );
     cmd->ResourceBarrier(1, &barrier);
 
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = ctx->rtv_heap->GetCPUDescriptorHandleForHeapStart();
@@ -914,12 +897,9 @@ bool directx_ctx_frame_end(DirectXContext* const __restrict ctx, ID3D12GraphicsC
 {
     DirectXFrame* const frame = &ctx->frames[ctx->frame_index];
 
-    D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = ctx->images[ctx->image_index];
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+    const D3D12_RESOURCE_BARRIER barrier = directx_transition(
+        ctx->images[ctx->image_index], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT
+    );
     cmd->ResourceBarrier(1, &barrier);
 
     HRESULT hr = cmd->Close();
@@ -1336,12 +1316,9 @@ bool directx_ctx_texture_create(
 
     cmd->CopyTextureRegion(&copy_dst, 0, 0, 0, &copy_src, NULL);
 
-    D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = resource;
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    const D3D12_RESOURCE_BARRIER barrier = directx_transition(
+        resource, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+    );
     cmd->ResourceBarrier(1, &barrier);
 
     hr = cmd->Close();
@@ -1382,7 +1359,7 @@ void directx_ctx_texture_destroy(DirectXTexture* const texture) NO_EXCEPT
     (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
 
 /**
- * Creates a sampled 2D texture whose content is updated by the frames (directx_ctx_texture_update())
+ * Creates a sampled 2D texture whose content is updated by the frames with directx_ctx_texture_update()
  *
  * Committed resources are zero initialized, the texture is in DIRECTX_CTX_DATA_TEXTURE_STATE.
  *
@@ -1391,7 +1368,7 @@ void directx_ctx_texture_destroy(DirectXTexture* const texture) NO_EXCEPT
  * @param int32             width   Width
  * @param int32             height  Height
  * @param DXGI_FORMAT       format  Format
- * @param D3D12_RESOURCE_FLAGS     flags   e.g. D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET (directx_ctx_target_pass_begin())
+ * @param D3D12_RESOURCE_FLAGS     flags   e.g. D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET if directx_ctx_target_pass_begin() renders into it
  *
  * @return bool
  */
@@ -1481,13 +1458,11 @@ void directx_ctx_textures_transfer(
             continue;
         }
 
-        D3D12_RESOURCE_BARRIER* const barrier = &barriers[n++];
-        *barrier = {};
-        barrier->Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier->Transition.pResource = textures[i]->resource;
-        barrier->Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier->Transition.StateBefore = begin ? DIRECTX_CTX_DATA_TEXTURE_STATE : D3D12_RESOURCE_STATE_COPY_DEST;
-        barrier->Transition.StateAfter = begin ? D3D12_RESOURCE_STATE_COPY_DEST : DIRECTX_CTX_DATA_TEXTURE_STATE;
+        barriers[n++] = directx_transition(
+            textures[i]->resource,
+            begin ? DIRECTX_CTX_DATA_TEXTURE_STATE : D3D12_RESOURCE_STATE_COPY_DEST,
+            begin ? D3D12_RESOURCE_STATE_COPY_DEST : DIRECTX_CTX_DATA_TEXTURE_STATE
+        );
     }
 
     if (n) {
@@ -1673,11 +1648,11 @@ D3D12_CPU_DESCRIPTOR_HANDLE directx_ctx_target_view_write(
  * Begins a pass into an offscreen render target (no depth buffer), the whole texture is the viewport
  *
  * The texture is a render target until directx_ctx_target_pass_end(), a texture (DIRECTX_CTX_DATA_TEXTURE_STATE) otherwise.
- * The render targets of the context have to be bound again afterwards (directx_ctx_render_pass_begin()).
+ * The render targets of the context have to be bound again afterwards with directx_ctx_render_pass_begin().
  *
  * @param ID3D12GraphicsCommandList*    cmd     Command list
  * @param const DirectXTexture*         texture Texture (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
- * @param D3D12_CPU_DESCRIPTOR_HANDLE   rtv     Render target view of the texture (directx_ctx_target_view_write())
+ * @param D3D12_CPU_DESCRIPTOR_HANDLE   rtv     Render target view of the texture, written by directx_ctx_target_view_write()
  *
  * @return void
  */
@@ -1688,12 +1663,9 @@ void directx_ctx_target_pass_begin(
     D3D12_CPU_DESCRIPTOR_HANDLE rtv
 ) NO_EXCEPT
 {
-    D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = texture->resource;
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = DIRECTX_CTX_DATA_TEXTURE_STATE;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    const D3D12_RESOURCE_BARRIER barrier = directx_transition(
+        texture->resource, DIRECTX_CTX_DATA_TEXTURE_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET
+    );
     cmd->ResourceBarrier(1, &barrier);
 
     cmd->OMSetRenderTargets(1, &rtv, FALSE, NULL);
@@ -1724,12 +1696,9 @@ void directx_ctx_target_pass_end(
     const DirectXTexture* const __restrict texture
 ) NO_EXCEPT
 {
-    D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = texture->resource;
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    barrier.Transition.StateAfter = DIRECTX_CTX_DATA_TEXTURE_STATE;
+    const D3D12_RESOURCE_BARRIER barrier = directx_transition(
+        texture->resource, D3D12_RESOURCE_STATE_RENDER_TARGET, DIRECTX_CTX_DATA_TEXTURE_STATE
+    );
     cmd->ResourceBarrier(1, &barrier);
 }
 
@@ -1804,7 +1773,7 @@ uint64 directx_ctx_driver_hash(const DirectXContext* const ctx, uint64 seed) NO_
     return hash_murmur3_64(driver, sizeof(driver), seed);
 }
 
-// Fixed function state of a graphics pipeline (directx_ctx_pipeline_create())
+// Fixed function state of a graphics pipeline
 struct DirectXPipelineDesc {
     // Compiled shaders (DXBC/DXIL)
     const void* vertex;
@@ -1834,7 +1803,7 @@ struct DirectXPipelineDesc {
     // Offscreen targets have no depth buffer
     DXGI_FORMAT target_format;
 
-    // Compiled pipeline of an earlier run (ID3D12PipelineState::GetCachedBlob()), optional
+    // Compiled pipeline of an earlier run from ID3D12PipelineState::GetCachedBlob(), optional
     const void* cached;
     size_t cached_size;
 };

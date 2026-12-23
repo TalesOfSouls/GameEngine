@@ -71,7 +71,7 @@ struct Camera {
     // e.g. 2.0 on a phone = everything of the ui is twice as large, the ui layout has half the size of the window
     f32 ui_scale;
 
-    // Vertical fov in radians (projection: ymax = znear * tan(fov / 2), see mat4_perspective_sparse_rh())
+    // Vertical fov in radians (same as in mat4_perspective_sparse_rh(): ymax = znear * tan(fov / 2))
     // The horizontal fov follows from the aspect ratio
     f32 fov;
     f32 znear;

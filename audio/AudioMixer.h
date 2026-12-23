@@ -83,8 +83,8 @@ enum AudioInstanceState : int32 {
 /**
  * Sound in a mixer
  *
- * Only the thread that mixes (audio_mixer_mix()) changes the instances, other threads send commands
- * (CMD_AUDIO_PLAY/STOP/EFFECT) and may only read id + state (audio_mixer_instance_state())
+ * Only the thread that calls audio_mixer_mix() changes the instances, other threads send commands
+ * (CMD_AUDIO_PLAY/STOP/EFFECT) and may only read the id and the state, the state with audio_mixer_instance_state()
  */
 struct AudioInstance {
     // 0 = no id (free slot or removed while the asset is still loading)
@@ -101,7 +101,7 @@ struct AudioInstance {
     byte* audio_data;
 
     // Source of the loaded size (Audio::size), NULL = audio_size is completely loaded
-    // An asset that is loaded in chunks (asset_archive_audio_load_begin()) grows while it plays,
+    // An asset that is loaded in chunks grows while it plays,
     // the instance plays up to the loaded part and waits (silence) if it catches up with the loading
     const Audio* audio;
 

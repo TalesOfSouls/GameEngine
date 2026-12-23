@@ -111,6 +111,7 @@ void* cmd_func_run(AppCommandFunction func) NO_EXCEPT
 }
 
 static inline void thrd_cmd_group_execute(void*);
+inline bool cmd_execute(AppCmdBuffer* const cb, AppCommand* cmd) NO_EXCEPT;
 
 /**
  * Runs a group of commands each in their own worker thread
@@ -125,7 +126,26 @@ void cmd_group_async(
 
     const int32 element_count = chunk_element_count(cb->mem, cmd->group_async_body.count * sizeof(AppCommandPool));
     const int32 element_id = chunk_reserve(cb->mem, element_count);
+    if (element_id < 0) {
+        // Without memory for the thread pool arguments we run the commands in this thread
+        for (int32 i = 0; i < cmd->group_async_body.count; ++i) {
+            cmd_execute(cb, &cmd->group_async_body.commands[i]);
+        }
+
+        chunk_free_elements(
+            cb->mem,
+            (byte *) cmd->group_async_body.commands,
+            chunk_element_count(cb->mem, cmd->group_async_body.count * sizeof(AppCommand))
+        );
+        cmd->group_async_body.state->store(1);
+
+        return;
+    }
+
     AppCommandPool* pool_args = (AppCommandPool *) chunk_element_get(cb->mem, element_id);
+    for (int32 i = 0; i < element_count; ++i) {
+        chunk_mark_complete(cb->mem, element_id + i);
+    }
 
     atomic<int32> remaining;
     remaining.store(cmd->group_async_body.count);
@@ -135,8 +155,6 @@ void cmd_group_async(
         // This makes it clear that every command in the group is run async
         pool_args[i].commands = &cmd->group_async_body.commands[i];
         pool_args[i].count = 1;
-
-        chunk_mark_complete(cb->mem, element_id + i);
 
         const ThreadPoolJob job = {
             SMN(id) 0,
@@ -235,25 +253,46 @@ bool cmd_execute(AppCmdBuffer* const cb, AppCommand* cmd) NO_EXCEPT
 }
 
 /**
- * Runs a command or multiple commands in a worker thread
+ * Runs a command in a worker thread
  *
- * @param void* data AppCommandPool
+ * The command belongs to this thread until it is either removed or marked as complete again
+ *
+ * @param void* data ThreadPoolJob (arg = AppCommandPool*)
  *
  * @return void
  */
 static inline
 void thrd_cmd_pool_execute(void* data) {
-    AppCommandPool* pool_cmd = (AppCommandPool*) data;
+    const ThreadPoolJob* const job = (const ThreadPoolJob *) data;
+    AppCommandPool* const pool_cmd = (AppCommandPool *) job->arg;
 
-    cmd_execute(pool_cmd->cb, pool_cmd->commands);
-    chunk_free_element(&pool_cmd->cb->commands, pool_cmd->chunk_id);
+    // The arguments are released before the command, afterwards cmd_iterate() may already reuse the command
+    AppCmdBuffer* const cb = pool_cmd->cb;
+    AppCommand* const cmd = pool_cmd->commands;
+    const uint32 chunk_id = (uint32) pool_cmd->chunk_id;
+    chunk_free_elements(cb->mem, (byte *) pool_cmd, chunk_element_count(cb->mem, sizeof(AppCommandPool)));
+
+    if (!cmd_execute(cb, cmd)) {
+        // Not finished yet, the next cmd_iterate() starts it again
+        chunk_mark_complete(&cb->commands, chunk_id);
+
+        return;
+    }
+
+    if (cmd->callback) {
+        cmd->callback(cmd);
+    }
+
+    chunk_free_element(&cb->commands, chunk_id);
 }
 
 // Almost the same as pool_execute with the exception that
 // we don't have to free the chunk element since the parent element is getting automatically removed
 static inline
 void thrd_cmd_group_execute(void* data) {
-    AppCommandPool* pool_cmd = (AppCommandPool*) data;
+    const ThreadPoolJob* const job = (const ThreadPoolJob *) data;
+    const AppCommandPool* const pool_cmd = (const AppCommandPool *) job->arg;
+
     cmd_execute(pool_cmd->cb, pool_cmd->commands);
 }
 
@@ -269,15 +308,23 @@ void cmd_iterate(AppCmdBuffer* const cb) NO_EXCEPT
         AppCommand* cmd = (AppCommand *) chunk_element_get(&cb->commands, chunk_id);
 
         // This allows the command itself to decide if it wants to run async or not
-        if (cmd->run_in_pool && !cmd->is_running) {
+        if (cmd->run_in_pool) {
             const int32 pool_cmd_id = chunk_reserve(cb->mem, element_count);
+            if (pool_cmd_id < 0) {
+                // No memory available right now, the command stays in the buffer for the next iteration
+                thrd_chunk_iterate_continue;
+            }
+
             AppCommandPool* pool_cmd = (AppCommandPool *) chunk_element_get(cb->mem, pool_cmd_id);
 
+            pool_cmd->cb = cb;
+            pool_cmd->count = 1;
             pool_cmd->chunk_id = chunk_id;
             pool_cmd->commands = cmd;
             chunk_mark_complete(cb->mem, pool_cmd_id);
 
-            cmd->is_running = true;
+            // Hides the command from the next iterations while the worker thread is using it
+            chunk_clear_complete(&cb->commands, chunk_id);
 
             const ThreadPoolJob job = {
                 SMN(id) 0,
@@ -291,7 +338,7 @@ void cmd_iterate(AppCmdBuffer* const cb) NO_EXCEPT
                 SMN(mem) NULL
             };
             thread_pool_add_work_wait(cb->thread_pool, &job);
-        } else if (!cmd->run_in_pool) {
+        } else {
             bool remove = cmd_execute(cb, cmd);
             if (!remove) {
                 thrd_chunk_iterate_continue;

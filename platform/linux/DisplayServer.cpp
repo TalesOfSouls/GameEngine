@@ -1,10 +1,9 @@
 /**
  * Connection to the display server (X11 or Wayland), shared by the windows and the monitor functions
  *
- * Selection:
- *      1. Wayland, if the compositor supports server side decorations (xdg-decoration, e.g. KDE, wlroots based)
- *      2. X11 (also XWayland), e.g. GNOME doesn't support server side decorations and we don't draw our own
- *         -> without X11 we still use Wayland (the windowed mode has no title bar/borders then)
+ * We prefer Wayland if the compositor supports server side decorations (xdg-decoration, e.g. KDE, wlroots based).
+ * E.g. GNOME doesn't support them and we don't draw our own, in that case we use X11 (also XWayland).
+ * Without X11 we still use Wayland but then the windowed mode has no title bar/borders.
  *
  * The connection is reference counted, the windows and the monitor functions (SystemInfo) connect/disconnect.
  * The libraries are loaded at runtime -> no dependency on X11/Wayland (e.g. headless servers).
@@ -301,7 +300,7 @@ bool display_server_wayland_connect() NO_EXCEPT
     wl_input_init(server);
     wl_listener_add(server->wl_registry, &_wl_registry_listener, NULL);
 
-    // 1. roundtrip: globals, 2. roundtrip: events of the bound globals (outputs, seat)
+    // The first roundtrip gets the globals, the second one the events of the bound globals (outputs, seat)
     pWlDisplayRoundtrip(server->wl_display);
     pWlDisplayRoundtrip(server->wl_display);
 

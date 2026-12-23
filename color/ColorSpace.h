@@ -93,7 +93,7 @@ void srgb_color_to_linear(f32* const color) NO_EXCEPT
  * @return void
  */
 FORCE_INLINE
-void srgb_color_to_linear(uint32 color, f32* const result) NO_EXCEPT
+void srgb_color_to_linear(uint32 color, f32 result[4]) NO_EXCEPT
 {
     result[0] = srgb_to_linear((f32) ((color >> 16) & 0xFF) / 255.0f);
     result[1] = srgb_to_linear((f32) ((color >> 8) & 0xFF) / 255.0f);

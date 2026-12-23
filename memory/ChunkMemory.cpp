@@ -16,6 +16,7 @@
 #include "BufferMemory.cpp"
 #include "../system/Allocator.h"
 #include "../thread/ThreadHelper.cpp"
+#include "../thread/Atomic.h"
 
 // The chunk size is aligned up, otherwise a chunk could start at an unaligned address
 // (e.g. element_size = 10, alignment = 8 => chunk_size = 16)
@@ -235,7 +236,8 @@ int32 chunk_element_count(const ChunkMemory* const buf, size_t size) {
 FORCE_INLINE FORCE_FLATTEN
 byte* chunk_element_get(const ChunkMemory* const buf, int32 element) NO_EXCEPT
 {
-    if (element >= buf->capacity) {
+    // The unsigned compare also covers -1 (= failed reservation)
+    if ((uint32) element >= (uint32) buf->capacity) {
         return NULL;
     }
 
@@ -349,7 +351,95 @@ int32 chunk_reserve_one(size_t* state, uint32 state_count, int32 start_index = 0
 FORCE_INLINE
 int32 chunk_reserve_one(ChunkMemory* const buf) NO_EXCEPT
 {
-    return chunk_reserve_one(buf->free, buf->capacity, buf->last_pos);
+    const int32 element = chunk_reserve_one(buf->free, buf->capacity, buf->last_pos + 1);
+    if (element >= 0) {
+        buf->last_pos = element;
+    }
+
+    return element;
+}
+
+// Mask with bit_count bits set, starting at bit_offset (bit_count >= 1 and both must fit into one word)
+// Shifting OMS_UINT_ONE by bit_count instead would be undefined for a completely used word
+CONSTEXPR FORCE_INLINE
+size_t chunk_range_mask(int32 bit_offset, int32 bit_count) NO_EXCEPT
+{
+    return (OMS_UINT_MAX >> ((int32) (sizeof(size_t) * 8) - bit_count)) << bit_offset;
+}
+
+FORCE_INLINE
+size_t chunk_state_load(const size_t* const state) NO_EXCEPT
+{
+    return *state;
+}
+
+FORCE_INLINE
+size_t chunk_state_load(const atomic<size_t>* const state) NO_EXCEPT
+{
+    return state->load(memory_order_relaxed);
+}
+
+/**
+ * Finds the first range of consecutive free elements in [begin, end)
+ *
+ * The bits are skipped in groups (all used or all free bits up to the next change) instead of one by one
+ *
+ * @param const W*  state       Free array (size_t or atomic<size_t>)
+ * @param int32     begin       First element that may be part of the range
+ * @param int32     end         End of the search area (exclusive)
+ * @param int32     elements    Number of consecutive elements
+ *
+ * @return int32 First element of the range or -1
+ */
+template <typename W>
+inline HOT_CODE
+int32 chunk_find_free_range(const W* const state, int32 begin, int32 end, int32 elements) NO_EXCEPT
+{
+    CONSTEXPR int32 bits_per_word = (int32) (sizeof(size_t) * 8);
+
+    // All elements in [range_start, pos) are free
+    int32 range_start = begin;
+    int32 pos = begin;
+
+    while (range_start + elements <= end) {
+        const int32 bit_index = MODULO_2(pos, bits_per_word);
+        const size_t used = chunk_state_load(&state[pos >> div_pow2(sizeof(size_t) * 8)]) >> bit_index;
+
+        if (!used) {
+            pos += bits_per_word - bit_index;
+            if (pos - range_start >= elements) {
+                return range_start;
+            }
+
+            continue;
+        }
+
+        const int32 free_bits = (int32) compiler_find_first_bit_r2l(used);
+        pos += free_bits;
+        if (pos - range_start >= elements) {
+            return range_start;
+        }
+
+        // Skip the used elements, the bits shifted in from the left end the group at the next word
+        const size_t unused = ~(used >> free_bits);
+        pos += unused ? (int32) compiler_find_first_bit_r2l(unused) : bits_per_word;
+        range_start = pos;
+    }
+
+    return -1;
+}
+
+// Prefers a range at or after start and only then wraps around to the beginning
+template <typename W>
+inline HOT_CODE
+int32 chunk_find_free_range_wrapped(const W* const state, int32 capacity, int32 start, int32 elements) NO_EXCEPT
+{
+    const int32 element = chunk_find_free_range(state, start, capacity, elements);
+    if (element >= 0 || start == 0) {
+        return element;
+    }
+
+    return chunk_find_free_range(state, 0, oms_min(capacity, start + elements - 1), elements);
 }
 
 HOT_CODE FORCE_FLATTEN
@@ -358,131 +448,10 @@ int32 chunk_reserve_internal(size_t* const state, int32 capacity, int32 last_pos
     ASSERT_TRUE(elements > 0);
 
     // There is some fundamental problem if this happens
-    ASSERT_TRUE(elements < capacity);
+    ASSERT_TRUE(elements <= capacity);
 
-    if ((int32) (last_pos + 1) >= capacity) UNLIKELY {
-        last_pos = -1;
-    }
-
-    uint32 free_index = (last_pos + 1) >> div_pow2(sizeof(size_t) * 8);
-    uint32 bit_index = MODULO_2(last_pos + 1, (sizeof(size_t) * 8));
-
-    // Check standard simple solution
-    if (elements == 1 && !IS_BIT_SET_R2L(state[free_index], bit_index)) {
-        state[free_index] |= (OMS_UINT_ONE << bit_index);
-
-        return ++last_pos;
-    }
-
-    // Remember where we actually started. The search below must prefer a
-    // range AFTER last_pos in this word (cache locality) and only fall back
-    // to bits before it once we've wrapped all the way back around.
-    const uint32 start_free_index = free_index;
-    const uint32 start_bit_index = bit_index;
-    bool wrapped_around = false;
-
-    int32 free_element = -1;
-    int32 i = 0;
-    int32 consecutive_free_bits = 0;
-
-    while (i++ <= capacity) {
-        if (state[free_index] == OMS_UINT_MAX) {
-            // Skip fully filled ranges
-            ++free_index;
-            bit_index = 0;
-            i += (sizeof(size_t) * 8);
-            consecutive_free_bits = 0;
-
-            continue;
-        } else if (free_index * (sizeof(size_t) * 8) + bit_index + elements - consecutive_free_bits > (size_t) capacity) UNLIKELY {
-            // Go to beginning after overflow
-            i += capacity - (free_index * (sizeof(size_t) * 8) + bit_index);
-            consecutive_free_bits = 0;
-            free_index = 0;
-            bit_index = 0;
-            wrapped_around = true;
-
-            continue;
-        }
-
-        // Find first free element. On the word containing last_pos + 1, don't
-        // consider bits before it on this first pass, that would return a
-        // range starting earlier than last_pos.
-        // Once we've wrapped fully around back to this same word,
-        // it's the opposite: only the bits before start_bit_index are still
-        // unchecked, since the rest was already tried and failed.
-        size_t candidate_bits = ~state[free_index];
-
-        if (free_index == start_free_index) {
-            const size_t low_bits_mask = (OMS_UINT_ONE << start_bit_index) - 1;
-
-            candidate_bits &= wrapped_around ? low_bits_mask : ~low_bits_mask;
-        }
-
-        if (candidate_bits == 0) {
-            // Nothing usable from the required starting point in this word;
-            // treat it like a full word for now and move on.
-            ++free_index;
-            bit_index = 0;
-            i += (sizeof(size_t) * 8);
-            consecutive_free_bits = 0;
-
-            continue;
-        }
-
-        // This MUST find a free element, otherwise we wouldn't have gotten here
-        bit_index = compiler_find_first_bit_r2l(candidate_bits);
-
-        // Let's check if we have enough free space, we need more than just one free bit
-        do {
-            ++i;
-            ++consecutive_free_bits;
-            ++bit_index;
-
-            if (bit_index > (sizeof(size_t) * 8 - 1)) {
-                bit_index = 0;
-                ++free_index;
-
-                break;
-            }
-        } while (!IS_BIT_SET_R2L(state[free_index], bit_index)
-            && consecutive_free_bits != elements
-            && free_index * (sizeof(size_t) * 8) + bit_index + elements - consecutive_free_bits <= (size_t) capacity
-            && i <= capacity
-        );
-
-        // Do we have enough free bits?
-        if (consecutive_free_bits == elements) {
-            free_element = free_index * (sizeof(size_t) * 8) + bit_index - elements;
-            const uint32 possible_free_index = free_element >> div_pow2(sizeof(size_t) * 8);
-            const uint32 possible_bit_index = MODULO_2(free_element, (sizeof(size_t) * 8));
-
-            // Mark as used
-            if (elements == 1) {
-                state[possible_free_index] |= (OMS_UINT_ONE << possible_bit_index);
-            } else {
-                int32 elements_temp = elements;
-                size_t current_free_index = possible_free_index;
-                int32 current_bit_index = possible_bit_index;
-
-                while (elements_temp > 0) {
-                    // Calculate the number of bits we can set in the current 64-bit block
-                    uint32 bits_in_current_block = (uint32) oms_min(((int32) (sizeof(size_t) * 8) - current_bit_index), elements_temp);
-
-                    // Create a mask to set the bits
-                    size_t mask = ((OMS_UINT_ONE << (bits_in_current_block & (sizeof(size_t) * 8 - 1))) - 1) << current_bit_index | ((bits_in_current_block >> 6) * ((size_t) -1));
-                    state[current_free_index] |= mask;
-
-                    // Update the counters and indices
-                    elements_temp -= bits_in_current_block;
-                    ++current_free_index;
-                    current_bit_index = 0;
-                }
-            }
-
-            break;
-        }
-    }
+    const int32 start = last_pos + 1 >= capacity ? 0 : last_pos + 1;
+    const int32 free_element = chunk_find_free_range_wrapped(state, capacity, start, elements);
 
     if (free_element < 0) UNLIKELY {
         LOG_3("No free chunk memory index found");
@@ -493,6 +462,20 @@ int32 chunk_reserve_internal(size_t* const state, int32 capacity, int32 last_pos
         return -1;
     }
 
+    // Mark as used
+    int32 free_index = free_element >> div_pow2(sizeof(size_t) * 8);
+    int32 bit_index = MODULO_2(free_element, (int32) (sizeof(size_t) * 8));
+    int32 remaining = elements;
+
+    while (remaining > 0) {
+        const int32 bits_in_current_block = oms_min((int32) (sizeof(size_t) * 8) - bit_index, remaining);
+        state[free_index] |= chunk_range_mask(bit_index, bits_in_current_block);
+
+        remaining -= bits_in_current_block;
+        ++free_index;
+        bit_index = 0;
+    }
+
     return free_element;
 }
 
@@ -501,11 +484,25 @@ HOT_CODE FORCE_FLATTEN
 int32 chunk_reserve(ChunkMemory* const buf, int32 elements = 1) NO_EXCEPT
 {
     const int32 found = chunk_reserve_internal(buf->free, buf->capacity, buf->last_pos, elements);
+    if (found < 0) UNLIKELY {
+        return -1;
+    }
+
     buf->last_pos = found + (elements - 1);
 
     DEBUG_MEMORY_WRITE((uintptr_t) (buf->memory + found * buf->chunk_size), elements * buf->chunk_size);
 
     return found;
+}
+
+// The searches start behind last_pos. By moving it in front of a released element
+// the released memory is used again before we continue with untouched memory
+FORCE_INLINE
+void chunk_last_pos_release(int32* const last_pos, int32 element) NO_EXCEPT
+{
+    if (element <= *last_pos) {
+        *last_pos = element - 1;
+    }
 }
 
 FORCE_INLINE
@@ -518,6 +515,8 @@ FORCE_INLINE
 void chunk_free_element(ChunkMemory* const buf, size_t free_index, int32 bit_index) NO_EXCEPT
 {
     buf->free[free_index] &= ~(OMS_UINT_ONE << bit_index);
+    chunk_last_pos_release(&buf->last_pos, (int32) (free_index * (sizeof(size_t) * 8)) + bit_index);
+
     DEBUG_MEMORY_DELETE(
         (uintptr_t) (buf->memory + (free_index * (sizeof(size_t) * 8) + bit_index) * buf->chunk_size),
         buf->chunk_size
@@ -530,6 +529,7 @@ void chunk_free_element(ChunkMemory* const buf, int32 element) NO_EXCEPT
     const size_t free_index = element >> div_pow2(sizeof(size_t) * 8);
     const uint32 bit_index = MODULO_2(element, (sizeof(size_t) * 8));
     buf->free[free_index] &= ~(OMS_UINT_ONE << bit_index);
+    chunk_last_pos_release(&buf->last_pos, element);
 
     DEBUG_MEMORY_DELETE(
         (uintptr_t) (buf->memory + (free_index * (sizeof(size_t) * 8) + bit_index) * buf->chunk_size),
@@ -541,20 +541,17 @@ HOT_CODE
 void chunk_clear_bit_range_internal(size_t* const state, int32 element, int32 element_count = 1) NO_EXCEPT
 {
     size_t free_index = element >> div_pow2(sizeof(size_t) * 8);
-    uint32 bit_index = MODULO_2(element, (sizeof(size_t) * 8));
+    int32 bit_index = MODULO_2(element, (int32) (sizeof(size_t) * 8));
 
-    if (element == 1) {
+    if (element_count == 1) {
         chunk_free_element(state, free_index, bit_index);
         return;
     }
 
     while (element_count > 0) {
         // Calculate the number of bits we can clear in the current 64-bit block
-        const uint32 bits_in_current_block = (uint32) oms_min((int32) ((sizeof(size_t) * 8) - bit_index), element_count);
-
-        // Create a mask to clear the bits
-        const size_t mask = ((OMS_UINT_ONE << bits_in_current_block) - 1) << bit_index;
-        state[free_index] &= ~mask;
+        const int32 bits_in_current_block = oms_min((int32) (sizeof(size_t) * 8) - bit_index, element_count);
+        state[free_index] &= ~chunk_range_mask(bit_index, bits_in_current_block);
 
         // Update the counters and indices
         element_count -= bits_in_current_block;
@@ -567,6 +564,7 @@ HOT_CODE
 void chunk_free_elements(ChunkMemory* const buf, int32 element, int32 element_count = 1) NO_EXCEPT
 {
     chunk_clear_bit_range_internal(buf->free, element, element_count);
+    chunk_last_pos_release(&buf->last_pos, element);
     DEBUG_MEMORY_DELETE((uintptr_t) (buf->memory + element * buf->chunk_size), buf->chunk_size * element_count);
 }
 
@@ -575,6 +573,7 @@ void chunk_free_elements(ChunkMemory* const buf, byte* data, int32 element_count
 {
     const int32 element = chunk_id_from_memory(buf->memory, data, buf->chunk_size);
     chunk_clear_bit_range_internal(buf->free, element, element_count);
+    chunk_last_pos_release(&buf->last_pos, element);
     DEBUG_MEMORY_DELETE((uintptr_t) (buf->memory + element * buf->chunk_size), buf->chunk_size * element_count);
 }
 
@@ -630,6 +629,10 @@ byte* memory_get_temp(ChunkMemory* const buf, size_t size) NO_EXCEPT
 {
     const uint32 element_count = (uint32) ((size + buf->chunk_size - 1) / buf->chunk_size);
     byte* data = chunk_memory_get(buf, element_count);
+    if (!data) {
+        return NULL;
+    }
+
     chunk_free_elements(buf, data, element_count);
 
     STATS_MAX_PERSISTENT_DEBUG(DEBUG_COUNTER_BUFFER_MAX_REQUEST, element_count * buf->chunk_size);
@@ -662,7 +665,10 @@ struct ChunkStackMemory {
     HOT_CODE inline
     ~ChunkStackMemory() NO_EXCEPT
     {
-        this->buffer->last_pos = this->element - 1;
+        if (this->element < 0) {
+            return;
+        }
+
         if (this->count == 1) {
             chunk_free_element(this->buffer, this->element);
         } else {

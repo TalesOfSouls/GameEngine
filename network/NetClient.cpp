@@ -112,7 +112,7 @@ void net_client_close(NetClient* const client) NO_EXCEPT
 /**
  * Creates the socket and starts the handshake (first HELLO with the next net_client_open_poll())
  *
- * The client must be initialized (net_client_init()). Close it with net_client_close() (also on a timeout).
+ * The client must be initialized with net_client_init(). Close it with net_client_close() (also on a timeout).
  *
  * @param NetClient*            client          Client
  * @param const char*           host            Hostname or ip
@@ -164,7 +164,7 @@ bool net_client_open_start(
  *
  * Non-blocking socket: only handles what already arrived, blocking socket: waits max. NET_CLIENT_POLL_US
  *
- * @param NetClient* client Client (net_client_open_start())
+ * @param NetClient* client Client whose handshake was started with net_client_open_start()
  *
  * @return bool True once connected
  */
@@ -200,7 +200,7 @@ bool net_client_open_poll(NetClient* const client) NO_EXCEPT
 /**
  * Creates the socket and connects (handshake), blocks until connected or timed out
  *
- * The client must be initialized (net_client_init())
+ * The client must be initialized with net_client_init()
  *
  * @param NetClient*            client      Client
  * @param const char*           host        Hostname or ip
@@ -324,7 +324,7 @@ bool net_client_update(NetClient* const client) NO_EXCEPT
 inline
 int32 net_client_receive(
     NetClient* const __restrict client,
-    byte* const __restrict payload,
+    byte payload[NET_MAX_PAYLOAD_SIZE],
     uint8* const __restrict channel,
     uint32 timeout_us
 ) NO_EXCEPT
@@ -370,7 +370,7 @@ int32 net_client_receive(
 }
 
 /**
- * Next request id of the client (part of the request message, see net_message_write())
+ * Next request id of the client (part of the request message)
  */
 FORCE_INLINE
 uint32 net_client_next_id(NetClient* const client) NO_EXCEPT
@@ -451,7 +451,7 @@ inline
 int32 net_client_request(
     NetClient* const client,
     const NetRequestPayload* const request,
-    byte* const response,
+    byte response[NET_MAX_PAYLOAD_SIZE],
     uint32 timeout_us,
     NetClientRunningFn running = NULL,
     const void* running_data = NULL,

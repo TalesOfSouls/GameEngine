@@ -342,7 +342,59 @@ uint32 lz4_encode_fast(
 }
 
 /**
+ * Copies a match of the already decompressed output, the ranges may overlap (e.g. runs)
+ *
+ * @param byte*     out     Output
+ * @param uint32    pos     Output position
+ * @param uint32    offset  Distance to the match
+ * @param uint32    length  Match length
+ * @param uint32    space   Free bytes at the output position (>= length)
+ *
+ * @return void
+ */
+FORCE_INLINE
+void lz4_match_copy(byte* const out, uint32 pos, uint32 offset, uint32 length, uint32 space) NO_EXCEPT
+{
+    byte* const dst = out + pos;
+    const byte* const src = dst - offset;
+
+    // Whole blocks, writes up to 15 bytes behind the match (inside of the output, the next sequence replaces them)
+    // The constant size is a single unaligned vector load + store
+    if (offset >= 16 && space >= length + 15) LIKELY {
+        for (uint32 i = 0; i < length; i += 16) {
+            memcpy(dst + i, src + i, 16);
+        }
+
+        return;
+    }
+
+    if (offset == 1) {
+        memset(dst, *src, length);
+
+        return;
+    }
+
+    // Repeated pattern: everything between src and the write position can be copied at once -> doubles with every copy
+    if (length >= 16) {
+        uint32 done = 0;
+        while (done < length) {
+            const uint32 count = oms_min(offset + done, length - done);
+            memcpy(dst + done, src, count);
+            done += count;
+        }
+
+        return;
+    }
+
+    for (uint32 i = 0; i < length; ++i) {
+        dst[i] = src[i];
+    }
+}
+
+/**
  * Decompresses a block with bounds checks (corrupted input never reads/writes out of bounds)
+ *
+ * The output behind the decompressed data (up to out_capacity) can contain garbage.
  *
  * @param const byte*   in              Compressed block
  * @param uint32        in_length       Compressed size
@@ -380,7 +432,13 @@ int32 lz4_decode_safe(
             return -1;
         }
 
-        memcpy(out + out_pos, in + in_pos, literal_length);
+        // Most sequences have a few literals -> constant size copy (no function call)
+        if (literal_length <= 16 && in_length - in_pos >= 16 && out_capacity - out_pos >= 16) LIKELY {
+            memcpy(out + out_pos, in + in_pos, 16);
+        } else {
+            memcpy(out + out_pos, in + in_pos, literal_length);
+        }
+
         out_pos += literal_length;
         in_pos += literal_length;
 
@@ -414,12 +472,7 @@ int32 lz4_decode_safe(
             return -1;
         }
 
-        // Byte copy, the ranges may overlap (e.g. runs)
-        const uint32 match_pos = out_pos - match_offset;
-        for (uint32 i = 0; i < match_length; ++i) {
-            out[out_pos + i] = out[match_pos + i];
-        }
-
+        lz4_match_copy(out, out_pos, match_offset, match_length, out_capacity - out_pos);
         out_pos += match_length;
     }
 

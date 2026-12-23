@@ -61,7 +61,7 @@ bool wasapi_settings_load(
     // COM must be initialized on the thread that uses WASAPI (= the audio thread, not the main thread)
     // S_FALSE = already initialized on this thread (still needs a matching CoUninitialize)
     // RPC_E_CHANGED_MODE = already initialized with a different mode (usable, but no CoUninitialize)
-    // WARNING: Requires a successful ole32_init() (see *_load())
+    // WARNING: Requires a successful ole32_init()
     const HRESULT hr_com = OLE32_CoInitializeEx(NULL, COINIT_MULTITHREADED);
     api_setting->com_initialized = SUCCEEDED(hr_com);
 

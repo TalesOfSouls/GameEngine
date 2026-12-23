@@ -63,7 +63,7 @@ struct NetClient {
 
     NetConnection conn;
 
-    // Handshake (net_client_open_poll()): time of the last HELLO, a cookie requests the next HELLO right away
+    // Handshake: time of the last HELLO, a cookie requests the next HELLO right away
     uint64 hello_sent_us;
     bool hello_pending;
 

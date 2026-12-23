@@ -180,6 +180,12 @@ void ui_element_subtree_unlink(UILayout* const layout, UICore* const element) NO
     const int32 element_offset = ui_element_offset(layout, element);
     const int32 subtree_end = element->skip_offset;
 
+    UICore* const parent = ui_element_parent(layout, element);
+    const bool is_last_child = parent->last_child_offset == element_offset;
+    if (is_last_child) {
+        parent->last_child_offset = 0;
+    }
+
     // Everything that pointed to the element now points to what comes after the subtree
     // The subtree itself is skipped automatically since the predecessor link gets updated before we follow it
     int32 offset = 0;
@@ -187,6 +193,11 @@ void ui_element_subtree_unlink(UILayout* const layout, UICore* const element) NO
         UICore* const node = ui_element_get(layout, offset);
         if (node->skip_offset == element_offset) {
             node->skip_offset = subtree_end;
+
+            // The previous sibling is the only one of them with the same parent
+            if (is_last_child && node != parent && node->parent_offset == element->parent_offset) {
+                parent->last_child_offset = offset;
+            }
         }
 
         if (node->next_offset == element_offset) {
@@ -229,18 +240,24 @@ void ui_element_subtree_insert(
         last = ui_element_get(layout, last->next_offset);
     }
 
-    // Inside of the parent's subtree (before the insert position):
-    // everything that pointed to the insert position now points to the element
-    UICore* prev = parent;
-    int32 next = parent->next_offset;
-    while (next != insert_at) {
-        UICore* const node = ui_element_get(layout, next);
-        if (node->skip_offset == insert_at) {
-            node->skip_offset = element_offset;
+    // The new previous sibling (NULL = the element becomes the first child)
+    UICore* sibling = NULL;
+    if (!before) {
+        sibling = parent->last_child_offset ? ui_element_get(layout, parent->last_child_offset) : NULL;
+        parent->last_child_offset = element_offset;
+    } else if (parent->next_offset != before) {
+        sibling = ui_element_get(layout, parent->next_offset);
+        while (sibling->skip_offset != before) {
+            sibling = ui_element_get(layout, sibling->skip_offset);
         }
+    }
 
-        prev = node;
-        next = node->next_offset;
+    // Only the sibling, its last child, the last child of that, ... end at the insert position
+    UICore* prev = parent;
+    while (sibling) {
+        sibling->skip_offset = element_offset;
+        prev = sibling;
+        sibling = sibling->last_child_offset ? ui_element_get(layout, sibling->last_child_offset) : NULL;
     }
 
     prev->next_offset = element_offset;
@@ -254,6 +271,13 @@ void ui_element_subtree_insert(
 static inline
 int32 ui_element_on_top_child(const UILayout* const __restrict layout, const UICore* const __restrict parent, const UICore* const __restrict ignore = NULL) NO_EXCEPT
 {
+    // These children are always at the end -> nothing to search if the last child isn't one
+    if (!parent->last_child_offset
+        || !(ui_element_get(layout, parent->last_child_offset)->flags & UI_ELEMENT_FLAG_ALWAYS_ON_TOP)
+    ) {
+        return 0;
+    }
+
     UICore* child;
     ui_element_children_iterate_start(layout, parent, child) {
         if (child != ignore && (child->flags & UI_ELEMENT_FLAG_ALWAYS_ON_TOP)) {
@@ -269,7 +293,7 @@ int32 ui_element_on_top_child(const UILayout* const __restrict layout, const UIC
  * but before children that must stay on top (e.g. mouse cursor)
  *
  * We only have to update links, the element memory itself doesn't move
- * Complexity is O(size of parent subtree), this only happens on element creation
+ * Complexity is O(tree depth), or O(direct children of parent) if parent has a child that must stay on top
  */
 static
 void ui_element_link(

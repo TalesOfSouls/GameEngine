@@ -280,13 +280,7 @@ void atlas_invert_coordinates(TextureAtlas* const atlas, MAYBE_UNUSED int32 step
                 const __m256 add8 = _mm256_set_ps( 1,0, 1,0, 1,0, 1,0);
                 for (; i + 8 <= float_count; i += 8) {
                     __m256 v = _mm256_load_ps(data + i);
-
-                    #if defined(__FMA__)
-                        __m256 r = _mm256_fmadd_ps(v, mul8, add8);
-                    #else
-                        __m256 r = _mm256_add_ps(_mm256_mul_ps(v, mul8), add8);
-                    #endif
-
+                    __m256 r = _mm256_fmadd_ps(v, mul8, add8); // All relevant AVX2 cpus support FMA
                     _mm256_store_ps(data + i, r);
                 }
             }
@@ -298,13 +292,7 @@ void atlas_invert_coordinates(TextureAtlas* const atlas, MAYBE_UNUSED int32 step
                 const __m128 add4 = _mm_set_ps( 1,0, 1,0);
                 for (; i + 4 <= float_count; i += 4) {
                     __m128 v = _mm_load_ps(data + i);
-
-                    #if defined(__FMA__)
-                        __m128 r = _mm_fmadd_ps(v, mul4, add4);
-                    #else
-                        __m128 r = _mm_add_ps(_mm_mul_ps(v, mul4), add4);
-                    #endif
-
+                    __m128 r = _mm_add_ps(_mm_mul_ps(v, mul4), add4);
                     _mm_store_ps(data + i, r);
                 }
             }

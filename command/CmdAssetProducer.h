@@ -13,7 +13,7 @@
 #include "CmdGeneralProducer.h"
 
 inline
-void thrd_cmd_asset_load(
+bool thrd_cmd_asset_load(
     ThrdChunkMemoryT<AppCommand>* const cb,
     int32 asset_id
 ) NO_EXCEPT
@@ -22,7 +22,7 @@ void thrd_cmd_asset_load(
     cmd.type = CMD_ASSET_LOAD;
     cmd.asset_body.asset_id = asset_id;
 
-    thrd_cmd_insert(cb, &cmd);
+    return thrd_cmd_insert(cb, &cmd);
 }
 
 #endif

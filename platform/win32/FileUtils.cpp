@@ -1647,7 +1647,7 @@ uint32 file_read_at(FileHandle fp, uint64 offset, void* buffer, uint32 length) N
 /**
  * Writes at a file position, the file grows if necessary
  *
- * @param FileHandle    fp      File handle (file_read_write_handle())
+ * @param FileHandle    fp      File handle from file_read_write_handle()
  * @param uint64        offset  File position
  * @param const void*   buffer  Source
  * @param uint32        length  Bytes to write
@@ -1706,7 +1706,7 @@ bool directory_exists(const char* path) NO_EXCEPT
 /**
  * Sets the working directory of the process
  *
- * The file functions resolve "./" paths relative to the executable (relative_to_absolute()), the working directory
+ * The file functions resolve "./" paths relative to the executable, the working directory
  * is for code that opens relative paths without them (e.g. external libraries)
  *
  * @return bool

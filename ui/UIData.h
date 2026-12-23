@@ -17,7 +17,7 @@
  * (or migrates the data itself). UI_DATA_FLAG_LOADED tells the application whether user data exists.
  *
  * Memory: the bytes + the path of the file they are saved in are stored in ui_element_buffer (like the text of
- * a label), the element references them by offset -> they disappear with the layout (ui_layout_reset)
+ * a label), the element references them by offset -> they disappear when the layout is reset
  *
  * @copyright Jingga
  * @license   OMS License 2.0

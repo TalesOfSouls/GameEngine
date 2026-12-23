@@ -663,7 +663,7 @@ const byte* qoa_decode_slices_stereo(
 }
 #endif
 
-// @param steps Runtime SIMD step size (cpu_info_simd_step_size()), the AVX2 path requires >= 8, the SSE/NEON path >= 4
+// @param steps Runtime SIMD step size from cpu_info_simd_step_size(), the AVX2 path requires >= 8, the SSE/NEON path >= 4
 static inline
 uint32 qoa_decode_frame(
     const byte* __restrict bytes, uint32 channels,
@@ -750,7 +750,7 @@ uint32 qoa_frame_size(uint32 channels, uint32 frame_samples) NO_EXCEPT
  * @param uint32        channels    Channels
  * @param byte*         out         Decoded int16 samples (interleaved)
  * @param uint32        out_size    Size of out in bytes
- * @param int32         steps       Runtime SIMD step size (cpu_info_simd_step_size()), 1 = scalar
+ * @param int32         steps       Runtime SIMD step size from cpu_info_simd_step_size(), 1 = scalar
  *
  * @return uint32 Decoded bytes
  */
@@ -795,7 +795,7 @@ uint32 qoa_decode_frames(
 }
 
 // @param data_size Size of the compressed data (NOT the uncompressed audio->size)
-// @param steps     Runtime SIMD step size (cpu_info_simd_step_size()), 1 = scalar
+// @param steps     Runtime SIMD step size from cpu_info_simd_step_size(), 1 = scalar
 inline
 uint32 qoa_decode(const byte* data, Audio* audio, uint32 data_size, int32 steps) NO_EXCEPT
 {

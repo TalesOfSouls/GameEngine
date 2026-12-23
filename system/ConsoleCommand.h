@@ -3,8 +3,8 @@
  *
  * An application has one (or more) tables of ConsoleCommand entries. A command line is "<name> <arguments>"
  * (a leading '/' of chat/console input is removed by the caller), the handler parses its arguments itself
- * (console_argument_word()/console_argument_uint(), the rest of the line is the remaining arguments string) and
- * writes its text output (console_output_append()/console_output_printf()). How the output is shown (network
+ * with console_argument_word()/console_argument_uint() (the rest of the line is the remaining arguments string) and
+ * writes its text output with console_output_append()/console_output_printf(). How the output is shown (network
  * response, log, console window) and what happens with unknown commands (error, forwarding, queue for another
  * library) is up to the caller.
  *

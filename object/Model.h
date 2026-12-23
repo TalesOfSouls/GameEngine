@@ -15,9 +15,8 @@
 // Text format: *.modeltxt (parsed by ModelParser.h, documented in Design-Documentation/File Formats/Model Format.md)
 // Binary format: *.modelbin / asset archive payload (written by model_to_data, read by model_from_data)
 // The same grammar is used for models, material libraries, animation libraries, hitbox libraries and particle libraries.
-// A file is parsed in 2 passes:
-//      1. model_measure() counts all elements -> model_memory_size() tells you how much memory to reserve
-//      2. model_parse() fills the reserved memory
+// A file is parsed in 2 passes. First model_measure() counts all elements so model_memory_size() can tell you how much
+// memory to reserve, then model_parse() fills that memory.
 // All arrays live in ONE memory block (ModelFile::data) which also makes the binary format trivial (model_to_data mostly copies the block)
 
 #define MODEL_VERSION 1
@@ -548,7 +547,7 @@ struct ModelFile {
 // Hash
 /////////////////////////////////////////////////////////////
 
-// FNV-1a 32 bit (hash_fnv1a_32()), 0 is reserved for "no name" -> mapped to 1
+// FNV-1a 32 bit, 0 is reserved for "no name" -> mapped to 1
 CONSTEXPR FORCE_INLINE
 uint32 model_hash(const char* str, int32 length) NO_EXCEPT
 {

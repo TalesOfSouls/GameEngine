@@ -11,7 +11,7 @@
 #include "../../thread/Atomic.h"
 
 /**
- * Window events, sent to the event procedure of the window (window_create) by window_events_process()
+ * Window events, sent to the event procedure of the window by window_events_process()
  *
  * Linux has no window procedure like windows (WndProc) -> the platform layer translates the X11/Wayland events
  * and the application handles them in its event procedure (same purpose as the window procedure on windows)
@@ -73,10 +73,10 @@ enum WindowPlatformState : uint32 {
     // Wayland: the next configure uses our size instead of the size of the compositor (windowed mode change)
     WINDOW_PLATFORM_STATE_SIZE_FORCED = 1 << 8,
 
-    // X11: we unmapped the window ourselves (window_hide) -> no minimize event
+    // X11: we unmapped the window ourselves -> no minimize event
     WINDOW_PLATFORM_STATE_HIDDEN = 1 << 9,
 
-    // The cursor is invisible inside of the window (window_cursor_visible_set)
+    // The cursor is invisible inside of the window
     WINDOW_PLATFORM_STATE_CURSOR_HIDDEN = 1 << 10,
 };
 
@@ -142,7 +142,7 @@ struct DisplayServer;
 struct WindowPlatform {
     WindowEventProc proc;
 
-    // Connection of the window, bound by the libraries that use the window (display_server_bind)
+    // Connection of the window, bound by the libraries that use the window
     DisplayServer* display_server;
 
     // X11 (the display connection is DisplayServer::x11_display)
@@ -182,13 +182,13 @@ struct WindowPlatform {
     int32 mouse_rest_x;
     int32 mouse_rest_y;
 
-    // X11: target of a pointer movement by us whose event is still pending (window_mouse_warp)
+    // X11: target of a pointer movement by us whose event is still pending
     bool mouse_warp_pending;
     int32 mouse_warp_x;
     int32 mouse_warp_y;
 
     // Input events since the last input handling (filled + consumed by the window thread)
-    // WINDOW_INPUT_EVENT_MAX elements, owned by the window (window_create)
+    // WINDOW_INPUT_EVENT_MAX elements, owned by the window
     int32 input_event_count;
     WindowInputEvent* input_events;
 };

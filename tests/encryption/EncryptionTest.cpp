@@ -52,6 +52,38 @@ static void test_encryption_chacha20() {
     TEST_MEMORY_EQUALS(cipher, ENCRYPTION_SUNSCREEN, length);
 }
 
+// The SIMD version (/arch:AVX2, -mavx2) must have the same result as the scalar version for all lengths
+static void test_encryption_chacha20_simd() {
+    byte key[32];
+    byte nonce[12];
+    for (int32 i = 0; i < 32; ++i) {
+        key[i] = (byte) (i * 11 + 3);
+        nonce[i % 12] = (byte) (i * 5 + 1);
+    }
+
+    byte plain[1400];
+    for (int32 i = 0; i < (int32) sizeof(plain); ++i) {
+        plain[i] = (byte) (i * 7);
+    }
+
+    int32 wrong = 0;
+    for (int32 length = 0; length < (int32) sizeof(plain); ++length) {
+        // One byte more than required: nothing is written behind the output
+        byte scalar[sizeof(plain) + 1];
+        byte simd[sizeof(plain) + 1];
+        memcpy(simd, plain, length);
+        scalar[length] = simd[length] = 0xAA;
+
+        // The block counter overflows
+        chacha20_xor(key, 0xFFFFFFFAU, nonce, plain, scalar, length, 1);
+        chacha20_xor(key, 0xFFFFFFFAU, nonce, simd, simd, length, 8);
+
+        wrong += memcmp(scalar, simd, length + 1) != 0;
+    }
+
+    TEST_EQUALS(wrong, 0);
+}
+
 static void test_encryption_poly1305() {
     // RFC 8439 2.5.2
     byte key[32];
@@ -414,6 +446,7 @@ int main() {
     TEST_INIT(128);
 
     TEST_RUN(test_encryption_chacha20);
+    TEST_RUN(test_encryption_chacha20_simd);
     TEST_RUN(test_encryption_poly1305);
     TEST_RUN(test_encryption_aead_rfc);
     TEST_RUN(test_encryption_aead_lengths);

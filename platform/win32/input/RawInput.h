@@ -594,7 +594,7 @@ bool input_text_add(InputState* const __restrict state, const InputKey* const __
             } break;
             default: {
                 // Other ctrl combinations are not text (e.g. ctrl + s = save hotkey)
-                // ctrl + backspace is handled as backspace below (rawinput_key_to_text_control)
+                // ctrl + backspace is handled as backspace by rawinput_key_to_text_control() below
                 if (code < RAWINPUT_CHAR_FIRST_PRINTABLE || code == RAWINPUT_CHAR_CTRL_BACKSPACE) {
                     code = 0;
                 }

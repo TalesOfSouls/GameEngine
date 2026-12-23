@@ -10,4 +10,12 @@
 #include "../../stdlib/Stdlib.h"
 #include <vulkan/vulkan.h>
 
+struct VulkanFrame {
+    VkCommandBuffer cmd;
+
+    // Signaled when the gpu finished the frame (created signaled)
+    VkFence fence;
+    VkSemaphore image_available;
+};
+
 #endif

@@ -607,7 +607,7 @@ void android_app_cmd_handle(android_app* const app, int32 cmd) NO_EXCEPT
  * @param Window*   window  Window (Window::platform_window must point to a WindowPlatform)
  * @param void*     proc    Event procedure (WindowEventProc), called by window_events_process()
  *
- * WARNING: _android.app must be set (android_main)
+ * WARNING: android_main() must have set _android.app
  *
  * @return void
  */

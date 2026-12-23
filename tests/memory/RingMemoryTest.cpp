@@ -152,6 +152,18 @@ static void test_ring_dump() {
     ring_free(&mem);
 }
 
+static void test_ring_memory_get_nomove_wrapping() {
+    RingMemory mem = {};
+    ring_alloc(&mem, 50, 50);
+
+    // 48 + 24 = 72 > 64 -> the memory is at the beginning, the head stays where it is
+    memory_get(&mem, 48);
+    TEST_EQUALS(ring_memory_get_nomove(&mem, 20), mem.memory);
+    TEST_EQUALS(mem.head, mem.memory + 48);
+
+    ring_free(&mem);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -168,6 +180,7 @@ int main() {
     TEST_RUN(test_ring_calculate_position);
     TEST_RUN(test_ring_reset);
     TEST_RUN(test_ring_memory_get_nomove);
+    TEST_RUN(test_ring_memory_get_nomove_wrapping);
     TEST_RUN(test_ring_move_pointer);
     TEST_RUN(test_ring_move_pointer_wrapping);
     TEST_RUN(test_ring_get_element);

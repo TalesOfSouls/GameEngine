@@ -140,10 +140,9 @@ bool input_device_slot_is_free(const Input* const input, InputDeviceKind kind) N
 /**
  * Finds the input state a new device should be assigned to
  *
- * Order:
- *      1. inputs the user configured for this device type (e.g. input 0 = kbm + controller -> shared by default)
- *      2. inputs without user configuration that are not used by another device type
- *         -> additional devices get their own input
+ * Inputs the user configured for this device type come first (e.g. input 0 = kbm + controller -> shared by default).
+ * Otherwise we take an input without user configuration that is not used by another device type, this way
+ * additional devices get their own input.
  *
  * Reconnects of known devices are handled by the caller (device name/id matching)
  *
@@ -1197,12 +1196,12 @@ int32 input_hotkey_state_update(Input* const input, uint64 /* time */ = 0) NO_EX
         ASSERT_TRUE(input->hotkey_index_hash == input_hotkey_mapping_hash(input));
     #endif
 
-    // Priority (one key can only trigger one non-held hotkey):
-    //      1. hotkeys of the current context before general hotkeys (context = 0)
-    //          e.g. tab = next ui element while the ui is focused, otherwise tab = tab target
-    //      2. hotkeys with more keys before hotkeys with less keys
-    //          e.g. shift + tab = previous ui element, NOT tab = next ui element
-    //      3. lower hotkey id, then the first mapping (the second mapping is only an alternative)
+    // One key can only trigger one non-held hotkey, so we need a priority
+    // Hotkeys of the current context win against general hotkeys (context = 0)
+    //      e.g. tab = next ui element while the ui is focused, otherwise tab = tab target
+    // Within the same context hotkeys with more keys win against hotkeys with less keys
+    //      e.g. shift + tab = previous ui element, NOT tab = next ui element
+    // If they are still equal we use the lower hotkey id and its first mapping (the second mapping is only an alternative)
     //
     // A hotkey can only be active if all of its keys are active
     // -> only the hotkeys whose first key is an active key are candidates (usually a handful)

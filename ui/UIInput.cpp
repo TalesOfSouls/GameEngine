@@ -113,6 +113,7 @@ void ui_input_set_placeholder(UILayout* const layout, UIInput* const input, cons
     placeholder[length] = '\0';
     ui_string_length_set(layout, input->placeholder, length);
 
+    input->core.change_type |= UI_ELEMENT_CHANGE_CONTENT;
     layout->dirty |= UI_LAYOUT_DIRTY;
 }
 

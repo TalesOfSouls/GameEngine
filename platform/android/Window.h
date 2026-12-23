@@ -138,7 +138,7 @@ struct WindowPlatform {
     atomic<uint32> close_requested;
 
     // Input events since the last input handling (filled + consumed by the window thread)
-    // ANDROID_INPUT_EVENT_MAX elements, owned by the window (window_create)
+    // ANDROID_INPUT_EVENT_MAX elements, owned by the window
     int32 input_event_count;
     AndroidInputEvent* input_events;
 };

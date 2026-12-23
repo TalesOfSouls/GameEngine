@@ -13,7 +13,7 @@
  * the seeded hash functions / the seed search algorithm the map is built on.
  *
  * NOTE: long keys are hashed completely but only their last PERFECT_HASH_MAP_MAX_KEY_LENGTH - 1
- * characters are stored (perfect_hashmap_key_tail). Two keys that only share their tail are
+ * characters are stored. Two keys that only share their tail are
  * therefore different entries in the map, the tail is just the stored/comparison part.
  */
 
@@ -188,7 +188,7 @@ static void test_perfect_hashmap_prepare_int32() {
     // NOTE: the empty key is NOT tested here on purpose. The map has no occupancy flag:
     // an unused slot has key[0] == '\0', so looking up "" matches the first unused slot of
     // the table and returns a pointer to that (empty) entry instead of NULL.
-    // The same marker is used to delete entries (perfect_hashmap_delete_entry).
+    // The same marker is used to delete entries.
 
     // Overwriting a slot keeps the map consistent
     perfect_hashmap_insert(&hm, keys[0], 999);

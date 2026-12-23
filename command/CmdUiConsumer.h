@@ -105,10 +105,11 @@ Asset* cmd_theme_texture_get(AssetManagementSystem* const __restrict ams, const 
 }
 
 /**
- * Loads the assets of a theme ("@theme" block: font, atlas) or re-uses them:
- *      1. same asset id as the shared theme (e.g. general theme) -> the font system/atlas of the shared theme is used
- *      2. asset already loaded (asset management system) -> the asset is used as is
- *      3. otherwise the asset is loaded from its archive (incl. the texture)
+ * Loads the assets of a theme ("@theme" block: font, atlas) or re-uses them
+ *
+ * If the asset id is the same as in the shared theme (e.g. general theme) the font system/atlas of the shared theme is
+ * used. An asset that is already loaded (asset management system) is used as is, everything else is loaded from its
+ * archive (incl. the texture).
  * An asset that is not defined by the theme stays NULL (-> the ui uses the font/atlas of another theme)
  *
  * The assets incl. their textures are pinned (no GC). The textures are uploaded by the render thread

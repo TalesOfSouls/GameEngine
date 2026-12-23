@@ -207,12 +207,6 @@ int32 chunk_find_first_zero_bit(size_t word) NO_EXCEPT
     return compiler_find_first_bit_r2l(inverted);
 }
 
-CONSTEXPR FORCE_INLINE
-size_t chunk_range_mask(int32 bit_offset, int32 bit_count) NO_EXCEPT
-{
-    return (((OMS_UINT_ONE << bit_count) - 1) << bit_offset);
-}
-
 FORCE_INLINE
 void chunk_clear_bit_range(atomic<size_t>* free_words, int32 element, int32 element_count) NO_EXCEPT
 {
@@ -275,6 +269,31 @@ bool chunk_try_claim_range(atomic<size_t>* free_words, int32 element, int32 elem
 }
 
 /**
+ * Finds and claims a range of consecutive elements
+ *
+ * Another thread can take an element of the range between the search and the claim -> search again
+ * The attempts are limited because two threads could keep rolling back each other's partial claims
+ *
+ * @return int32 First element of the range or -1
+ */
+inline
+int32 chunk_reserve_range(atomic<size_t>* free_words, int32 capacity, int32 start, int32 elements) NO_EXCEPT
+{
+    for (int32 attempt = 0; attempt < 64; ++attempt) {
+        const int32 element = chunk_find_free_range_wrapped(free_words, capacity, start, elements);
+        if (element < 0) {
+            return -1;
+        }
+
+        if (chunk_try_claim_range(free_words, element, elements)) {
+            return element;
+        }
+    }
+
+    return -1;
+}
+
+/**
  * Used to calculate how many chunks we need to reserve size
  */
 CONSTEXPR FORCE_INLINE
@@ -285,7 +304,8 @@ int32 chunk_element_count(const ThrdChunkMemory* const buf, size_t size) {
 FORCE_INLINE FORCE_FLATTEN
 byte* chunk_element_get(const ThrdChunkMemory* const buf, int32 element) NO_EXCEPT
 {
-    if (element >= buf->capacity) {
+    // The unsigned compare also covers -1 (= failed reservation)
+    if ((uint32) element >= (uint32) buf->capacity) {
         return NULL;
     }
 
@@ -397,51 +417,17 @@ int32 chunk_reserve(ThrdChunkMemory* const buf, uint32 elements = 1) NO_EXCEPT
     }
 
     const int32 hint = buf->last_pos.load(memory_order_relaxed);
-    int32 search_start = (hint < 0 ? 0 : hint + 1) % buf->capacity;
+    const int32 start = (hint < 0 ? 0 : hint + 1) % buf->capacity;
 
-    for (int32 pass = 0; pass < 8; ++pass) {
-        int32 run_start = -1;
-        int32 run_len = 0;
-
-        for (int32 i = 0; i < buf->capacity; ++i) {
-            const int32 element = search_start + i;
-            if (element >= buf->capacity) {
-                // End reached, start at beginning
-                run_start = -1;
-                break;
-            }
-
-            if (chunk_is_free(buf, (uint32) element)) {
-                if (run_len == 0) {
-                    run_start = element;
-                }
-                ++run_len;
-
-                if (run_len == (int32) elements) {
-                    if (chunk_try_claim_range(buf->free, run_start, (int32) elements)) {
-                        buf->last_pos.store(run_start + (int32) elements - 1, memory_order_relaxed);
-                        DEBUG_MEMORY_WRITE((uintptr_t) (buf->memory + run_start * buf->chunk_size), elements * buf->chunk_size);
-
-                        return run_start;
-                    }
-
-                    // Lost the race on this run, the bitmap moved under us
-                    // -> do a fresh scan
-                    run_start = -1;
-                    run_len = 0;
-                }
-            } else {
-                run_start = -1;
-                run_len = 0;
-            }
-        }
-
-        // Nothing found this pass (or we kept losing races)
-        // -> try again from the beginning
-        search_start = 0;
+    const int32 element = chunk_reserve_range(buf->free, buf->capacity, start, (int32) elements);
+    if (element < 0) {
+        return -1;
     }
 
-    return -1;
+    buf->last_pos.store(element + (int32) elements - 1, memory_order_relaxed);
+    DEBUG_MEMORY_WRITE((uintptr_t) (buf->memory + element * buf->chunk_size), elements * buf->chunk_size);
+
+    return element;
 }
 
 FORCE_INLINE
@@ -598,6 +584,10 @@ byte* memory_get_temp(ThrdChunkMemory* const buf, size_t size) NO_EXCEPT
 {
     const uint32 element_count = (uint32) (size + buf->chunk_size - 1) / buf->chunk_size;
     byte* data = chunk_memory_get(buf, element_count);
+    if (!data) {
+        return NULL;
+    }
+
     chunk_free_elements(buf, data, element_count);
 
     return data;
@@ -672,6 +662,8 @@ struct ThrdChunkStackMemory {
         if (this->element >= 0) {
             this->buffer = buf;
             *mem = chunk_element_get(buf, this->element);
+        } else {
+            *mem = NULL;
         }
     }
 
@@ -692,6 +684,11 @@ struct ThrdChunkStackMemory {
             memset(data, 0, size);
 
             buffer_init(mem, data, size, sizeof(size_t));
+        } else {
+            mem->memory = NULL;
+            mem->head = NULL;
+            mem->end = NULL;
+            mem->size = 0;
         }
     }
 

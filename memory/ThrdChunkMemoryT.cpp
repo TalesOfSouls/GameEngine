@@ -386,26 +386,40 @@ void chunk_mark_complete(ThrdChunkMemoryT<T>* const buf, void* data) NO_EXCEPT
     chunk_mark_complete(buf, element);
 }
 
+// Returns false if no element is free, nothing is inserted in that case
 template <typename T>
 FORCE_INLINE
-void chunk_element_insert(ThrdChunkMemoryT<T>* const __restrict buf, const T* const __restrict element) NO_EXCEPT
+bool chunk_element_insert(ThrdChunkMemoryT<T>* const __restrict buf, const T* const __restrict element) NO_EXCEPT
 {
     const int32 element_id = chunk_reserve_one(buf);
+    if (element_id < 0) {
+        return false;
+    }
+
     T* new_element = chunk_element_get(buf, element_id);
     memcpy(new_element, element, sizeof(T));
 
     chunk_mark_complete(buf, element_id);
+
+    return true;
 }
 
+// Returns false if no element is free, nothing is inserted in that case
 template <typename T>
 FORCE_INLINE
-void chunk_element_insert(ThrdChunkMemoryT<T>* const buf, const T& element) NO_EXCEPT
+bool chunk_element_insert(ThrdChunkMemoryT<T>* const buf, const T& element) NO_EXCEPT
 {
     const int32 element_id = chunk_reserve_one(buf);
+    if (element_id < 0) {
+        return false;
+    }
+
     T* new_element = chunk_element_get(buf, element_id);
     memcpy(new_element, &element, sizeof(T));
 
     chunk_mark_complete(buf, element_id);
+
+    return true;
 }
 
 template <typename T>
@@ -505,91 +519,19 @@ int32 chunk_reserve(ThrdChunkMemoryT<T>* const buf, uint32 elements = 1) NO_EXCE
         return chunk_reserve_one(buf);
     }
 
-    const int32 bits_per_word = (int32) (sizeof(size_t) * 8);
-    const int32 capacity = buf->capacity;
-    if ((int32) elements > capacity) {
+    if ((int32) elements > buf->capacity) {
         return -1;
     }
 
-    for (int32 attempt = 0; attempt < 16; ++attempt) {
-        // Find a free range
-        int32 candidate = -1;
-        for (int32 element = 0; element + (int32) elements <= capacity; ++element) {
-            const size_t word = buf->free[element / bits_per_word].load(memory_order_relaxed);
-            if (word & (OMS_UINT_ONE << (element % bits_per_word))) {
-                continue;
-            }
-
-            bool fits = true;
-            for (uint32 i = 1; i < elements && fits; ++i) {
-                const int32 next = element + (int32) i;
-                const size_t next_word = buf->free[next / bits_per_word].load(memory_order_relaxed);
-                fits = (next_word & (OMS_UINT_ONE << (next % bits_per_word))) == 0;
-            }
-
-            if (fits) {
-                candidate = element;
-                break;
-            }
-        }
-
-        if (candidate < 0) {
-            return -1;
-        }
-
-        // Claim all words of the range
-        const int32 first_word = candidate / bits_per_word;
-        const int32 last_word = (candidate + (int32) elements - 1) / bits_per_word;
-        int32 claimed_last_word = first_word - 1;
-        bool claimed = true;
-
-        for (int32 w = first_word; w <= last_word && claimed; ++w) {
-            size_t mask = 0;
-            for (int32 b = 0; b < bits_per_word; ++b) {
-                const int32 element = w * bits_per_word + b;
-                if (element >= candidate && element < candidate + (int32) elements) {
-                    mask |= (OMS_UINT_ONE << b);
-                }
-            }
-
-            size_t word = buf->free[w].load(memory_order_relaxed);
-            while (true) {
-                if (word & mask) {
-                    claimed = false;
-                    break;
-                }
-
-                if (buf->free[w].compare_exchange_weak(
-                    word, word | mask, memory_order_acq_rel, memory_order_relaxed
-                )) {
-                    claimed_last_word = w;
-                    break;
-                }
-            }
-        }
-
-        if (claimed) {
-            buf->last_pos.store(candidate + (int32) elements - 1, memory_order_relaxed);
-            DEBUG_MEMORY_WRITE((uintptr_t) &buf->memory[candidate], sizeof(T) * elements);
-
-            return candidate;
-        }
-
-        // Roll back the words that were already claimed
-        for (int32 w = first_word; w <= claimed_last_word; ++w) {
-            size_t mask = 0;
-            for (int32 b = 0; b < bits_per_word; ++b) {
-                const int32 element = w * bits_per_word + b;
-                if (element >= candidate && element < candidate + (int32) elements) {
-                    mask |= (OMS_UINT_ONE << b);
-                }
-            }
-
-            buf->free[w].fetch_and(~mask, memory_order_acq_rel);
-        }
+    const int32 element = chunk_reserve_range(buf->free, buf->capacity, 0, (int32) elements);
+    if (element < 0) {
+        return -1;
     }
 
-    return -1;
+    buf->last_pos.store(element + (int32) elements - 1, memory_order_relaxed);
+    DEBUG_MEMORY_WRITE((uintptr_t) &buf->memory[element], sizeof(T) * elements);
+
+    return element;
 }
 
 template <typename T>
@@ -614,6 +556,10 @@ T* memory_get_temp(ThrdChunkMemoryT<T>* const buf, size_t size) NO_EXCEPT
 {
     const uint32 element_count = (uint32) (size + sizeof(T) - 1) / sizeof(T);
     T* data = chunk_memory_get(buf, element_count);
+    if (!data) {
+        return NULL;
+    }
+
     chunk_free_elements(buf, data, element_count);
 
     return data;

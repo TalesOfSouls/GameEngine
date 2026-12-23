@@ -12,7 +12,7 @@
  *      - Wayland maps the window with the first buffer of the renderer (window_open can't show an empty window)
  *      - The renderer creates its surface from WindowPlatform (X11: x11_window + DisplayServer::x11_display,
  *        Wayland: wl_surface + DisplayServer::wl_display)
- *      - Hot reloadable libraries must bind the connection of the window before they use it (display_server_bind)
+ *      - Hot reloadable libraries must bind the connection of the window with display_server_bind() before they use it
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -326,7 +326,7 @@ void x11_window_event_handle(Window* const w, X11Event* const event) NO_EXCEPT
             window_client_size_set(w, event->xconfigure.width, event->xconfigure.height);
 
             // The coordinates of the event are relative to the parent (window manager frame) unless synthetic
-            // -> the application queries the position (window_resolution_update)
+            // -> the application queries the position in window_resolution_update()
             window_event_send(w, WINDOW_EVENT_POS);
         } break;
         case X11_FOCUS_IN: {
@@ -756,7 +756,7 @@ void window_resolution_update(Window* const w) NO_EXCEPT
 
         w->state_current.x = output ? (uint16) output->x : 0;
         w->state_current.y = output ? (uint16) output->y : 0;
-        // The client size is set by the configure events (window_client_size_set)
+        // The client size is set by the configure events
         w->state_current.logical_width = w->state_current.client_width;
         w->state_current.logical_height = w->state_current.client_height;
     }
@@ -917,7 +917,7 @@ void window_restore(Window* const w) NO_EXCEPT
     } else if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
         wl_window_decorations_set(platform_window, (style & WINDOW_PLATFORM_STATE_DECORATED) != 0);
 
-        // The size of state_old was restored into state_current (window_state_restore) -> used by the next configure
+        // window_state_restore() restored the size of state_old into state_current -> used by the next configure
         platform_window->state |= WINDOW_PLATFORM_STATE_SIZE_FORCED;
 
         pWlDisplayFlush(_display_server->wl_display);
@@ -1566,7 +1566,7 @@ void window_close(Window* const window) NO_EXCEPT
 /**
  * Handles the pending events of the window without blocking (same purpose as the message loop on windows)
  *
- * The events are sent to the event procedure of the window (window_create), call it once per frame on the window thread
+ * The events are sent to the event procedure of the window, call it once per frame on the window thread
  *
  * @param Window* window Window
  *

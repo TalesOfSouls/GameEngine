@@ -102,7 +102,7 @@ struct JpsGrid {
     // [cell] bit = JpsDirection
     uint8* links;
 
-    // Sorted by from (jps_grid_finalize())
+    // Sorted by from after jps_grid_finalize()
     JpsEdge* edges;
     int32 edge_count;
     int32 edge_capacity;
@@ -211,7 +211,7 @@ size_t jps_grid_memory_size(int32 width, int32 height, int32 layer_count, int32 
 }
 
 /**
- * Initializes the grid with caller provided memory (jps_grid_memory_size())
+ * Initializes the grid with caller provided memory of jps_grid_memory_size() bytes
  *
  * The dimension can't change later on, use the max. region size for grids that are rebuilt for different regions
  * (cells outside of the used region are simply not walkable).

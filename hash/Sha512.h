@@ -76,7 +76,7 @@ uint64 sha512_small_sigma1(uint64 x) NO_EXCEPT
  * @param const byte*    data Block to process
  */
 static inline
-void sha512_transform(Sha512Context* const ctx, const byte* const data) NO_EXCEPT
+void sha512_transform(Sha512Context* const ctx, const byte data[SHA512_BLOCK_SIZE]) NO_EXCEPT
 {
     uint64 w[80];
 
@@ -189,7 +189,7 @@ void sha512_update(Sha512Context* const __restrict ctx, const byte* const __rest
  * @param byte*          digest Output buffer (SHA512_DIGEST_SIZE bytes)
  */
 static inline
-void sha512_final(Sha512Context* const __restrict ctx, byte* const __restrict digest) NO_EXCEPT
+void sha512_final(Sha512Context* const __restrict ctx, byte digest[SHA512_DIGEST_SIZE]) NO_EXCEPT
 {
     // 128 bit length field, the high part only exists for inputs >= 2^61 bytes
     const uint64 bit_count_high = ctx->count >> 61;
@@ -234,7 +234,7 @@ void sha512_final(Sha512Context* const __restrict ctx, byte* const __restrict di
  * @param byte*       digest Output buffer (SHA512_DIGEST_SIZE bytes)
  */
 inline
-void sha512_hash(const byte* const __restrict data, size_t length, byte* const __restrict digest) NO_EXCEPT
+void sha512_hash(const byte* const __restrict data, size_t length, byte digest[SHA512_DIGEST_SIZE]) NO_EXCEPT
 {
     Sha512Context ctx;
     sha512_init(&ctx);

@@ -30,7 +30,7 @@ inline
 void hkdf_sha256_extract(
     const byte* const salt, size_t salt_size,
     const byte* const ikm, size_t ikm_size,
-    byte* const prk
+    byte prk[SHA256_DIGEST_SIZE]
 ) NO_EXCEPT
 {
     static const byte zero_salt[HMAC_SHA256_DIGEST_SIZE] = {};
@@ -53,7 +53,7 @@ void hkdf_sha256_extract(
  */
 inline
 bool hkdf_sha256_expand(
-    const byte* const prk,
+    const byte prk[SHA256_DIGEST_SIZE],
     const byte* const info, size_t info_size,
     byte* const out, size_t out_size
 ) NO_EXCEPT

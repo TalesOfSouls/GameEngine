@@ -150,7 +150,7 @@ uint32 rand_hash(uint32 x) NO_EXCEPT
 /**
  * Random number [0, 1) of a hash (upper 24 bits = f32 mantissa precision)
  *
- * @param uint32 hash Hash (e.g. rand_hash())
+ * @param uint32 hash Hash, e.g. from rand_hash()
  *
  * @return f32
  */
@@ -169,7 +169,7 @@ f32 rand_hash_percent(uint32 hash) NO_EXCEPT
  * @return void
  */
 inline
-void rand_hash_direction(uint32 seed, f32* const result) NO_EXCEPT
+void rand_hash_direction(uint32 seed, f32 result[3]) NO_EXCEPT
 {
     const f32 z = rand_hash_percent(rand_hash(seed ^ 0x51ED270BU)) * 2.0f - 1.0f;
     const f32 phi = rand_hash_percent(rand_hash(seed ^ 0x2C1B3C6DU)) * OMS_TWO_PI_F32;

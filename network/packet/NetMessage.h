@@ -37,7 +37,7 @@ enum NetMessageType : uint8 {
     NET_MESSAGE_NOTIFY = 3,
 };
 
-// The wire layout is written explicitly (net_message_header_write()), the struct has padding
+// The wire layout is written explicitly by net_message_header_write(), the struct has padding
 struct NetMessageHeader {
     uint8 type;
     uint8 operation;
@@ -63,7 +63,7 @@ struct NetMessageHeader {
  * sent with net_client_request() (NetClient.h).
  */
 struct NetRequestPayload {
-    // Set by the caller (net_client_next_id()) and written into the header, never 0
+    // Set by the caller with net_client_next_id() and written into the header, never 0
     uint32 request_id;
 
     // Size of the message in data

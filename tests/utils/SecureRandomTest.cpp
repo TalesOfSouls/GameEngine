@@ -1,8 +1,8 @@
 #include "../TestFramework.h"
 #include "../../utils/SecureRandom.h"
 
-// BCryptGenRandom lives in bcrypt.lib; the single test build script does not
-// link it for us, so request it from the translation unit instead
+// BCryptGenRandom needs bcrypt.lib but the single test build script doesn't
+// link it, so we have to request it here
 #if defined(_MSC_VER)
     #pragma comment(lib, "bcrypt.lib")
 #endif

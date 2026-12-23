@@ -10,7 +10,7 @@
 #include "CompilerUtils.h"
 #include "../../utils/StringUtils.h"
 
-// Holds the type name in a CONSTEXPR-friendly way (GetRawTypeName())
+// Holds the type name in a CONSTEXPR-friendly way
 struct TypeNameResult {
     char str[128] = {};
 

@@ -230,6 +230,10 @@ Asset* ams_asset_get_wait(AssetManagementSystem* const ams, const char* key) NO_
 Asset* ams_asset_get_reserve_wait(AssetManagementSystem* const ams, byte type, const char* name, uint32 size, uint32 overhead = 0) NO_EXCEPT
 {
     ThrdHashEntryStrT<Asset>* const entry = hashmap_get_reserve(&ams->hash_map, name);
+    if (!entry) {
+        return NULL;
+    }
+
     Asset* const asset = &entry->value;
 
     if (asset->self) {
@@ -246,6 +250,14 @@ Asset* ams_asset_get_reserve_wait(AssetManagementSystem* const ams, byte type, c
     AssetComponent* const ac = &ams->asset_components[type];
     const uint16 elements = (uint16) chunk_element_count(&ac->asset_memory, size + overhead);
     const int32 free_data = chunk_reserve(&ac->asset_memory, elements);
+    if (free_data < 0) {
+        ASSERT_TRUE(free_data >= 0);
+
+        // Otherwise ams_asset_get_wait() would wait forever for this entry
+        hashmap_remove_entry(&ams->hash_map, entry);
+
+        return NULL;
+    }
 
     byte* const data = chunk_element_get(&ac->asset_memory, free_data);
 

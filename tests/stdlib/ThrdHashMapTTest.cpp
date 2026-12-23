@@ -11,7 +11,7 @@
 #include "../../stdlib/ThrdHashMapT.cpp"
 #include "../../utils/StringUtils.h"
 
-// Platform independent threads (coms_pthread_create/join)
+// Platform independent threads
 #include "../../thread/Thread.h"
 
 /**

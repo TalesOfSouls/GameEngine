@@ -199,7 +199,7 @@ void* platform_shared_alloc(
     }
 
     #if __ANDROID__
-        // Android has no POSIX shared memory (shm_open) -> anonymous memory file
+        // Android has no shm_open() -> anonymous memory file
         // Other processes can only get it through the file descriptor (no lookup by name)
         *fd = memfd_create(name, MFD_CLOEXEC);
     #else
@@ -311,7 +311,7 @@ inline
 void* platform_shared_open(int32* __restrict fd, const char* __restrict name, size_t size) NO_EXCEPT
 {
     #if __ANDROID__
-        // Android: no lookup by name (see platform_shared_alloc)
+        // Android: shared memory has no name -> no lookup by name
         PSEUDO_USE(name);
         *fd = -1;
 

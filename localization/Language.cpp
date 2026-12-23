@@ -20,7 +20,7 @@
 #define LANGUAGE_KEY_MAX_LENGTH 64
 
 /**
- * FNV-1a 32 bit (hash_fnv1a_32()), 0 is reserved for empty slots -> mapped to 1
+ * FNV-1a 32 bit, 0 is reserved for empty slots -> mapped to 1
  */
 inline CONSTEXPR
 uint32 language_hash(const char* key, int32 length) NO_EXCEPT

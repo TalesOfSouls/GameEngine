@@ -71,7 +71,7 @@ struct HttpRequest {
 
     // Body information
     uint16 body_offset;
-    // uint32 body_available_size; Comes from size * chunk_size - body_offset
+    // uint32 body_available_size comes from size * chunk_size - body_offset
     uint32 body_used_size;
 };
 

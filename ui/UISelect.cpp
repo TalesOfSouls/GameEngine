@@ -88,7 +88,7 @@ UISelect* ui_select_create(
     return select;
 }
 
-// Option text incl. length, {0, 0, NULL} if the index is invalid
+// Option text incl. length, the index must be valid
 FORCE_INLINE
 SimpleString<const char> ui_select_option_string(const UILayout* const __restrict layout, const UISelect* const __restrict select, int32 index) NO_EXCEPT
 {
@@ -203,15 +203,20 @@ bool ui_select_is_checked(const UILayout* const __restrict layout, const UISelec
 }
 
 /**
- * Single selection: selects the option
+ * Single selection: selects the option (-1 = none)
  * Multi selection: sets the checked state of the option
+ *
+ * Options that don't exist are ignored (e.g. a stored selection of a select that has no options yet)
  *
  * @return bool true if the selection changed
  */
 inline
 bool ui_select_set(UILayout* const layout, UISelect* const select, int32 index, bool checked = true) NO_EXCEPT
 {
-    ASSERT_TRUE(index >= 0 && index < select->option_count);
+    ASSERT_TRUE(index >= -1);
+    if (index >= select->option_count) {
+        return false;
+    }
 
     if (select->select_flags & UI_SELECT_FLAG_MULTI) {
         if (index < 0 || !select->multi_selected || ui_select_is_checked(layout, select, index) == checked) {
@@ -240,7 +245,7 @@ bool ui_select_set(UILayout* const layout, UISelect* const select, int32 index, 
 
 /**
  * Text shown in the select box
- *      single: the selected option
+ *      single: the selected option ("" if nothing is selected, e.g. a select without options)
  *      multi:  "None", the checked option or "first checked option +n"
  */
 inline
@@ -250,6 +255,11 @@ SimpleString<const char> ui_select_display_text(
 ) NO_EXCEPT
 {
     if (!(select->select_flags & UI_SELECT_FLAG_MULTI)) {
+        if (select->selected < 0) {
+            SimpleString<const char> empty = { 0, 0, "" };
+            return empty;
+        }
+
         return ui_select_option_string(layout, select, select->selected);
     }
 

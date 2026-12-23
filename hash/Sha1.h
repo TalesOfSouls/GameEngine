@@ -10,9 +10,9 @@
 #include "../stdlib/Stdlib.h"
 #include "Sha1Definitions.h"
 
-#ifdef __SSE4_2__
-    #include "Sha1SimdX86.h"
-#elif defined(__ARM_FEATURE_SVE) || defined(__ARM_NEON)
+// x86 has no SIMD version: only the message schedule can be vectorized, but w[i] depends on w[i - 3]
+// The required corrections make SSE + AVX2 20 - 40% slower than the scalar version
+#if defined(__ARM_FEATURE_SVE) || defined(__ARM_NEON)
     #include "Sha1SimdArm.h"
 #else
     static inline

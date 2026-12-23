@@ -1,7 +1,7 @@
 /**
  * Asynchronous chunked loading of an audio asset into the AMS (thread pool job)
  *
- * A worker loads the first chunk (asset_archive_audio_load_begin()), publishes the asset (state READY) and decodes
+ * A worker loads the first chunk, publishes the asset (state READY) and decodes
  * the rest while the sound may already play. The thread that mixes the audio never reads files.
  *
  *      AssetAudioLoadRequest request = {};

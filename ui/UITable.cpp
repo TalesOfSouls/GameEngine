@@ -108,6 +108,7 @@ void ui_table_set_column_width(UILayout* const layout, UITable* const table, int
     ASSERT_TRUE(column >= 0 && column < table->column_count);
 
     ((f32 *) (layout->ui_element_buffer.memory + table->column_widths))[column] = fraction;
+    table->core.change_type |= UI_ELEMENT_CHANGE_CONTENT;
     layout->dirty |= UI_LAYOUT_DIRTY;
 }
 

@@ -421,7 +421,7 @@ void thread_pool_complete_queue(void* arg) NO_EXCEPT
 }
 
 /**
- * Waits until counter reaches 0 (see thread_pool_complete_counter)
+ * Waits until counter reaches 0, jobs decrement it with thread_pool_complete_counter()
  *
  * help_pool: If not NULL, the waiting thread executes queued jobs of that pool while waiting.
  *      This is required if you wait from inside a job (otherwise all workers may end up

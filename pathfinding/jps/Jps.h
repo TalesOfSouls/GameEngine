@@ -30,7 +30,7 @@
  *      node closest to the goal. Only jump points are generated, so that node is "close", not the closest cell.
  *
  * Memory:
- *      Provided by the caller (jps_memory_size() + jps_init()), one node per grid cell.
+ *      Provided by the caller, jps_memory_size() returns the required size, one node per grid cell.
  *      The nodes are not reset between searches (generation counter) -> a search only touches the cells it visits.
  *      One JpsSearch per thread, the grid can be shared (read only).
  *
@@ -100,7 +100,7 @@ size_t jps_memory_size(int32 node_capacity) NO_EXCEPT
 }
 
 /**
- * Initializes the search with caller provided memory (jps_memory_size())
+ * Initializes the search with caller provided memory of jps_memory_size() bytes
  *
  * @param JpsSearch*    search          Search
  * @param BufferMemory* buf             Memory
@@ -580,7 +580,7 @@ void jps_expand(JpsSearch* const search, int32 cell) NO_EXCEPT
  *
  * Result details in the search: goal_reached, cost (of the returned path), expanded
  *
- * @param JpsSearch*        search          Search state (jps_init(), node_capacity >= cell count of the grid)
+ * @param JpsSearch*        search          Search state (initialized, node_capacity >= cell count of the grid)
  * @param const JpsGrid*    grid            Grid (finalized)
  * @param v3_int32          start           Start cell (z = layer)
  * @param v3_int32          goal            Goal cell (z = layer)
@@ -697,7 +697,7 @@ int32 jps_find_path(
  * that is exactly the way the search jumped. Points on different layers are connected by a special edge.
  * Special edges inside of the same layer must connect neighbor cells (otherwise they are expanded as a walk).
  *
- * @param const v3_int32*   points      Jump points (jps_find_path())
+ * @param const v3_int32*   points      Jump points from jps_find_path()
  * @param int32             point_count Number of jump points
  * @param v3_int32*         cells       Cells (output, start ... end)
  * @param int32             capacity    Capacity of cells

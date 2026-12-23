@@ -226,7 +226,7 @@ bool gpuapi_fence_is_unlocked(GpuFence* const fence) NO_EXCEPT
     // timeout 0 == poll
     const GLenum res = glClientWaitSync(*fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
     if (res == GL_ALREADY_SIGNALED || res == GL_CONDITION_SATISFIED) {
-        // GPU is done; delete sync and mark slot free
+        // The GPU is done with this slot, so we can delete the sync and mark it as free
         glDeleteSync(*fence);
         *fence = 0;
 
@@ -464,10 +464,60 @@ void gpuapi_texture_use(const Texture* const texture) NO_EXCEPT
     glBindTextureUnit(texture->opengl_texture.sampler, (GLuint) texture->opengl_texture.texture_id);
 }
 
+// Deletes a texture and resets the id (0 is allowed, OpenGL ignores it)
+FORCE_INLINE
+void gpuapi_texture_delete(uint32* const texture) NO_EXCEPT
+{
+    glDeleteTextures(1, texture);
+    *texture = 0;
+}
+
 FORCE_INLINE
 void gpuapi_texture_delete(Texture* const texture) NO_EXCEPT
 {
-    glDeleteTextures(1, &texture->opengl_texture.texture_id);
+    gpuapi_texture_delete(&texture->opengl_texture.texture_id);
+}
+
+/**
+ * Sets the filter and the wrap mode of a 2D texture without mipmaps
+ *
+ * @param uint32    texture Texture
+ * @param GLint     filter  Min + mag filter (GL_NEAREST, GL_LINEAR)
+ * @param GLint     wrap    Wrap mode of both axes (e.g. GL_CLAMP_TO_EDGE)
+ *
+ * @return void
+ */
+inline
+void gpuapi_texture_sampling_set(uint32 texture, GLint filter, GLint wrap) NO_EXCEPT
+{
+    glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, filter);
+    glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, filter);
+    glTextureParameteri(texture, GL_TEXTURE_WRAP_S, wrap);
+    glTextureParameteri(texture, GL_TEXTURE_WRAP_T, wrap);
+}
+
+/**
+ * Creates a 2D texture with immutable storage and one mip level (render targets, data textures)
+ *
+ * Image assets use gpuapi_prepare_texture() + gpuapi_texture_to_gpu() instead.
+ *
+ * @param GLenum    format  Sized internal format (e.g. GL_RGBA16F)
+ * @param int32     width   Width
+ * @param int32     height  Height
+ * @param GLint     filter  Min + mag filter (GL_NEAREST, GL_LINEAR)
+ * @param GLint     wrap    Wrap mode of both axes (e.g. GL_CLAMP_TO_EDGE)
+ *
+ * @return uint32 Texture
+ */
+inline
+uint32 gpuapi_texture_create_2d(GLenum format, int32 width, int32 height, GLint filter, GLint wrap) NO_EXCEPT
+{
+    uint32 texture;
+    glCreateTextures(GL_TEXTURE_2D, 1, &texture);
+    glTextureStorage2D(texture, 1, format, width, height);
+    gpuapi_texture_sampling_set(texture, filter, wrap);
+
+    return texture;
 }
 
 CONSTEXPR FORCE_INLINE
@@ -541,7 +591,11 @@ uint32 gpuapi_buffer_generate_static(int32 size, const void* data) NO_EXCEPT
     // Uses fixed size buffer that can be updated
     glNamedBufferStorage(bo, size, data, GL_DYNAMIC_STORAGE_BIT);
 
-    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, size);
+    // Without data only the memory is reserved
+    if (data) {
+        STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, size);
+    }
+
     STATS_INCREMENT_BY_PERSISTENT_DEBUG(DEBUG_COUNTER_VRAM_BYTES, size);
 
     return bo;
@@ -555,7 +609,11 @@ uint32 gpuapi_buffer_generate_dynamic(int32 size, const void* data) NO_EXCEPT
     glCreateBuffers(1, &bo);
     glNamedBufferData(bo, size, data, GL_DYNAMIC_DRAW);
 
-    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, size);
+    // Without data only the memory is reserved
+    if (data) {
+        STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, size);
+    }
+
     STATS_INCREMENT_BY_PERSISTENT_DEBUG(DEBUG_COUNTER_VRAM_BYTES, size);
 
     return bo;
@@ -580,7 +638,6 @@ void gpuapi_buffer_persistent_generate(PersistentGpuBuffer* const buffer) NO_EXC
     ASSERT_GPU_API();
     ASSERT_TRUE(buffer->data);
 
-    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, buffer->size);
     STATS_INCREMENT_BY_PERSISTENT_DEBUG(DEBUG_COUNTER_VRAM_BYTES, buffer->size);
 }
 
@@ -590,6 +647,48 @@ inline
 void gpuapi_buffer_bind(int32 type, uint32 index, uint32 bo) NO_EXCEPT
 {
     glBindBufferBase(type, index, bo);
+}
+
+/**
+ * Advances a persistent buffer to its next range and waits until the gpu no longer reads that range
+ *
+ * Write the data to the returned address, then call gpuapi_buffer_persistent_bind().
+ * The fence of the range (fences[buffer->index]) has to be set with gpuapi_fence_unlock() after the last draw call that reads it.
+ *
+ * @param PersistentGpuBuffer*  buffer  Persistent buffer
+ * @param GpuFence*             fences  Fences of the ranges (one per range)
+ *
+ * @return byte* Mapped memory of the range (write only)
+ */
+inline
+byte* gpuapi_buffer_persistent_next(PersistentGpuBuffer* const __restrict buffer, GpuFence* const __restrict fences) NO_EXCEPT
+{
+    const uint32 range_count = (uint32) (buffer->size / buffer->range_stride);
+    buffer->index = (buffer->index + 1) % range_count;
+
+    gpuapi_fence_lock_wait(&fences[buffer->index]);
+
+    return buffer->data + (size_t) buffer->range_stride * buffer->index;
+}
+
+/**
+ * Flushes the current range of a persistent buffer and binds it
+ *
+ * @param GLenum                        type    GL_UNIFORM_BUFFER or GL_SHADER_STORAGE_BUFFER
+ * @param uint32                        index   Binding index in the shader
+ * @param const PersistentGpuBuffer*    buffer  Persistent buffer
+ *
+ * @return void
+ */
+inline
+void gpuapi_buffer_persistent_bind(GLenum type, uint32 index, const PersistentGpuBuffer* const buffer) NO_EXCEPT
+{
+    const GLintptr offset = (GLintptr) buffer->range_stride * buffer->index;
+
+    glFlushMappedNamedBufferRange(buffer->bo, offset, buffer->range_size);
+    glBindBufferRange(type, index, buffer->bo, offset, buffer->range_size);
+
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, buffer->range_size);
 }
 
 FORCE_INLINE
@@ -649,6 +748,31 @@ uint32 gpuapi_framebuffer_generate() NO_EXCEPT
     return fbo;
 }
 
+/**
+ * Creates a framebuffer that renders into a texture (color attachment 0, no depth buffer)
+ *
+ * @param uint32 texture Color texture
+ *
+ * @return uint32 Framebuffer
+ */
+inline
+uint32 gpuapi_framebuffer_generate(uint32 texture) NO_EXCEPT
+{
+    const uint32 fbo = gpuapi_framebuffer_generate();
+    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, texture, 0);
+    ASSERT_TRUE(glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+
+    return fbo;
+}
+
+// Deletes a framebuffer and resets the id (0 is allowed, OpenGL ignores it)
+FORCE_INLINE
+void gpuapi_framebuffer_delete(uint32* const fbo) NO_EXCEPT
+{
+    glDeleteFramebuffers(1, fbo);
+    *fbo = 0;
+}
+
 FORCE_INLINE
 uint32 gpuapi_renderbuffer_generate_legacy() NO_EXCEPT
 {
@@ -669,6 +793,14 @@ uint32 gpuapi_renderbuffer_generate() NO_EXCEPT
     return rbo;
 }
 
+// Deletes a renderbuffer and resets the id (0 is allowed, OpenGL ignores it)
+FORCE_INLINE
+void gpuapi_renderbuffer_delete(uint32* const rbo) NO_EXCEPT
+{
+    glDeleteRenderbuffers(1, rbo);
+    *rbo = 0;
+}
+
 FORCE_INLINE
 void gpuapi_buffer_update_legacy(uint32 vbo, int32 size, const void* data) NO_EXCEPT
 {
@@ -685,6 +817,26 @@ void gpuapi_buffer_update(uint32 vbo, int32 size, const void* data) NO_EXCEPT
 {
     PROFILE_START_DEBUG(PROFILE_GPU);
     glNamedBufferData(vbo, size, data, GL_DYNAMIC_DRAW);
+    PROFILE_END_DEBUG(PROFILE_GPU);
+
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, size);
+}
+
+/**
+ * Updates a part of a buffer, the rest of the buffer keeps its content (gpuapi_buffer_update() replaces the whole buffer)
+ *
+ * @param uint32        bo      Buffer
+ * @param size_t        offset  Offset in the buffer in bytes
+ * @param size_t        size    Size in bytes
+ * @param const void*   data    Data that is written at the offset
+ *
+ * @return void
+ */
+FORCE_INLINE
+void gpuapi_buffer_update_range(uint32 bo, size_t offset, size_t size, const void* const data) NO_EXCEPT
+{
+    PROFILE_START_DEBUG(PROFILE_GPU);
+    glNamedBufferSubData(bo, (GLintptr) offset, (GLsizeiptr) size, data);
     PROFILE_END_DEBUG(PROFILE_GPU);
 
     STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, size);
@@ -790,6 +942,8 @@ int32 gpuapi_free_memory_get() NO_EXCEPT
     return available;
 }
 
+// WARNING: glGet* forces drivers with a render thread to finish all queued commands first.
+//          Don't use this per frame, remember the framebuffer + viewport on the cpu side instead.
 inline
 void gpuapi_binds_cache(int* __restrict fbo, int* __restrict viewport) NO_EXCEPT
 {

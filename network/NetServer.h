@@ -12,7 +12,7 @@
  * Shards (one per network worker):
  *      The table is split into shard_count shards. A shard owns the slots [index * shard_capacity, +shard_capacity)
  *      and has its own lock, free list, list of used slots, pending handshakes, resend buffers and statistics.
- *      The shard of a connection follows from its slot (net_server_shard_index()), the slot stays globally unique
+ *      The shard of a connection follows from its slot, the slot stays globally unique
  *      (< capacity) -> applications can keep using it as index of their per connection data.
  *
  *      - A worker that only handles the connections of its own shard never waits for another worker. On Linux the
@@ -173,7 +173,7 @@ struct NetReceiveInfo {
 };
 
 /**
- * Sum of the shards (net_server_stats())
+ * Sum of the shards, returned by net_server_stats()
  */
 struct NetServerStats {
     uint32 connections;
@@ -270,7 +270,7 @@ struct NetServerMemory {
     int32* resend_next;
     uint32 resend_count;
 
-    // shard_count entries (net_server_shard_memory_size()), min. 1 (e.g. one per worker of the socket)
+    // shard_count entries, net_server_shard_memory_size() returns the size, min. 1 (e.g. one per worker of the socket)
     NetServerShard* shards;
     uint32 shard_count;
 };

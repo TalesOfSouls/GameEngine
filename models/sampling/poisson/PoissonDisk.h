@@ -30,7 +30,7 @@ CONSTEXPR size_t poisson_disk_bridson_cap(f64 width, f64 height, f64 r)
 *
 * Implementation notes for performance:
 * - grid cell size = r / intrin_sqrt_f64(2). Each occupied cell has at most one sample.
-* - grid stored as int32 array of indices into points array; -1 means empty.
+* - grid stored as int32 array of indices into points array, -1 means empty.
 * - active list stored as int32 array used as stack with random removal implementation (swap-with-last)
 */
 size_t poisson_disk_bridson(
@@ -117,7 +117,7 @@ size_t poisson_disk_bridson(
                 cgy = grid_h - 1;
             }
 
-            /* Check nearby cells for conflicts; uses macro that jumps to REJECTED label on violation */
+            /* Check nearby cells for conflicts, the macro jumps to the REJECTED label if there is one */
             int32 min_gx = (int32) oms_floor(((nx) - r) / cell_size);
             int32 max_gx = (int32) oms_floor(((nx) + r) / cell_size);
             int32 min_gy = (int32) oms_floor(((ny) - r) / cell_size);
@@ -303,7 +303,7 @@ size_t poisson_disk_bridson_importance(
                local radius (densest region) this remains safe and reasonably small. */
             int32 cell_radius = (int32) ceil(local_r_cand / cell_size);
             if (cell_radius < 1) cell_radius = 1;
-            /* also clamp to a small max to avoid huge sweeps; in practice importance maps should be bounded */
+            /* also clamp to a small max to avoid huge sweeps, even though importance maps should be bounded in practice */
             const int32 MAX_CELL_RADIUS = 8;
             if (cell_radius > MAX_CELL_RADIUS) cell_radius = MAX_CELL_RADIUS;
 

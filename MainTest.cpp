@@ -40,6 +40,7 @@
 #include "tests/math/EvaluatorTest.cpp"
 #include "tests/math/MatrixTest.cpp"
 #include "tests/hash/HashTest.cpp"
+#include "tests/compression/HuffmanTest.cpp"
 #include "tests/encoding/HexTest.cpp"
 #include "tests/encryption/EncryptionTest.cpp"
 #include "tests/network/NetTest.cpp"
@@ -137,6 +138,9 @@ int main() {
 
     // Hash
     HashUtilsTest();
+
+    // Compression
+    CompressionHuffmanTest();
 
     // Encoding
     EncodingHexTest();

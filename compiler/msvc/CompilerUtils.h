@@ -152,10 +152,14 @@ size_t compiler_div_pow2(size_t a, size_t b) NO_EXCEPT
 FORCE_INLINE
 uint64 compiler_mul_128(uint64 a, uint64 b, uint64* const high) NO_EXCEPT
 {
-    // x64 + arm64
-    *high = __umulh(a, b);
+    #ifdef __aarch64__
+        *high = __umulh(a, b);
 
-    return a * b;
+        return a * b;
+    #else
+        // One multiplication for both halves (__umulh() + a * b = 2 multiplications)
+        return _umul128(a, b, high);
+    #endif
 }
 
 // Optimized way to calculate the division where b is a power of 2

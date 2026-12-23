@@ -360,16 +360,12 @@ inline f32_4 clamp(f32 min_value, f32_4 a, f32 max_value)
     return clamp(init_value_f32_4(min_value), a, init_value_f32_4(max_value));
 }
 
-// a * b + c (only fused if the build has FMA, cpus without AVX2 don't support it)
+// a * b + c (not fused, SSE4.2 cpus don't have to support FMA)
 inline f32_4 simd_fma(f32_4 a, f32_4 b, f32_4 c)
 {
     f32_4 simd;
 
-    #if defined(__FMA__)
-        simd.s = _mm_fmadd_ps(a.s, b.s, c.s);
-    #else
-        simd.s = _mm_add_ps(_mm_mul_ps(a.s, b.s), c.s);
-    #endif
+    simd.s = _mm_add_ps(_mm_mul_ps(a.s, b.s), c.s);
 
     return simd;
 }

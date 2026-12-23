@@ -313,9 +313,8 @@ byte* ring_memory_get_nomove(RingMemory* const ring, size_t size, int32 alignmen
     size = ALIGN_UP(size, (size_t) alignment);
 
     if (pos + size > ring->end) UNLIKELY {
-        ring_reset(ring);
-
-        pos = (byte *) ALIGN_UP((uintptr_t) pos, alignment);
+        // We are back at the beginning of the ring memory
+        pos = (byte *) ALIGN_UP((uintptr_t) ring->memory, alignment);
     }
 
     DEBUG_MEMORY_WRITE((uintptr_t) pos, size);

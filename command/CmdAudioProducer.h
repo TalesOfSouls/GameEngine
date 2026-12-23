@@ -24,10 +24,10 @@
  * @param int32                         instance_id Mixer instance id (0 = asset id + 1), used by stop/effect commands
  * @param bool                          replace     Stops the instances with the same id first (restart)
  *
- * @return void
+ * @return bool false = the command buffer is full, the command is dropped
  */
 inline
-void thrd_cmd_audio_play(
+bool thrd_cmd_audio_play(
     ThrdChunkMemoryT<AppCommand>* const cb,
     int32 asset_id,
     int32 mixer_id = 0,
@@ -46,7 +46,7 @@ void thrd_cmd_audio_play(
     cmd.audio_body.instance_id = instance_id;
     cmd.audio_body.replace = replace;
 
-    thrd_cmd_insert(cb, &cmd);
+    return thrd_cmd_insert(cb, &cmd);
 }
 
 /**
@@ -56,10 +56,10 @@ void thrd_cmd_audio_play(
  * @param int32                         mixer_id    Mixer
  * @param int32                         instance_id Mixer instance id
  *
- * @return void
+ * @return bool false = the command buffer is full, the command is dropped
  */
 inline
-void thrd_cmd_audio_stop(
+bool thrd_cmd_audio_stop(
     ThrdChunkMemoryT<AppCommand>* const cb,
     int32 mixer_id,
     int32 instance_id
@@ -70,7 +70,7 @@ void thrd_cmd_audio_stop(
     cmd.audio_body.mixer_id = mixer_id;
     cmd.audio_body.instance_id = instance_id;
 
-    thrd_cmd_insert(cb, &cmd);
+    return thrd_cmd_insert(cb, &cmd);
 }
 
 /**
@@ -81,10 +81,10 @@ void thrd_cmd_audio_stop(
  * @param int32                         instance_id Mixer instance id
  * @param uint64                        effect      AudioEffect flags
  *
- * @return void
+ * @return bool false = the command buffer is full, the command is dropped
  */
 inline
-void thrd_cmd_audio_effect(
+bool thrd_cmd_audio_effect(
     ThrdChunkMemoryT<AppCommand>* const cb,
     int32 mixer_id,
     int32 instance_id,
@@ -97,7 +97,7 @@ void thrd_cmd_audio_effect(
     cmd.audio_body.instance_id = instance_id;
     cmd.audio_body.effect = effect;
 
-    thrd_cmd_insert(cb, &cmd);
+    return thrd_cmd_insert(cb, &cmd);
 }
 
 #endif

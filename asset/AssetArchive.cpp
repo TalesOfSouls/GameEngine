@@ -352,7 +352,7 @@ struct AssetArchiveLoad {
  *
  * Audio::size is always the size from the header afterwards: a damaged/truncated asset is filled with silence
  * instead of shrinking the size -> Audio::size + AUDIO_HEADER_SIZE == Asset::data_size means "fully loaded"
- * (same rule as the chunked loading, asset_archive_audio_load_begin())
+ * (same rule as in asset_archive_audio_load_begin())
  *
  * @param Audio*        audio       Audio (data must point to the reserved memory)
  * @param const byte*   data        Asset payload (header + QOA)
@@ -684,7 +684,7 @@ Asset* asset_archive_asset_load(
     // @question how to handle references if we use this in a temp way = without AMS
     const bool with_dependencies = load_dependencies && ams && load.element->dependency_count;
 
-    // 1. Start the reads of the direct dependencies (the reads run while we decode this asset)
+    // Start reading the direct dependencies now, this way the reads run while we decode this asset
     AssetArchiveLoad deps[ASSET_ARCHIVE_PREFETCH_MAX];
     uint32 dep_count = 0;
 
@@ -699,10 +699,9 @@ Asset* asset_archive_asset_load(
         }
     }
 
-    // 2. Decode this asset
     asset_archive_load_finish(archive, ams, mem, &load);
 
-    // 3. Decode the dependencies (their reads are most likely already done) and load their dependencies
+    // The reads of the dependencies are most likely done by now, decode them and load their dependencies
     for (uint32 i = 0; i < dep_count; ++i) {
         const bool was_loaded = deps[i].already_loaded;
         asset_archive_load_finish(archive, ams, mem, &deps[i]);
@@ -827,7 +826,7 @@ Asset* asset_archive_asset_load(
  * Chunked loading of an audio asset into the AMS
  *
  * The asset gets its full decoded size reserved, the QOA frames are read + decoded chunk by chunk.
- * The asset can be played after the first chunk (asset_archive_audio_load_begin()), the mixer plays
+ * The asset can be played after asset_archive_audio_load_begin() loaded the first chunk, the mixer plays
  * up to the decoded part (Audio::size) and outputs silence if it catches up with the loading.
  * The asset is fully loaded when Audio::size + AUDIO_HEADER_SIZE == Asset::data_size (= element->uncompressed),
  * afterwards it is a regular cached asset (no further disk access when it is played again).
@@ -900,7 +899,7 @@ void asset_archive_audio_read_next(
     if (!file_read_async(archive->fd_async, &load->file[buffer], load->element->start + load->read_offset, length)) {
         LOG_1("[ERROR] Couldn't read audio asset %d", load->id);
 
-        // The rest of the sound stays silent (asset_archive_audio_load_end())
+        // The rest of the sound stays silent
         load->read_offset = load->element->length;
 
         return;
@@ -1115,7 +1114,7 @@ Asset* asset_archive_audio_load_begin(
 }
 
 /**
- * Loads the next chunk of an audio asset (see asset_archive_audio_load_begin())
+ * Loads the next chunk of an audio asset, the first one is loaded by asset_archive_audio_load_begin()
  *
  * Waits for the read of the chunk, starts the read of the following chunk and decodes the chunk.
  *
@@ -1500,7 +1499,7 @@ AssetArchiveReloadResult asset_archive_asset_reload(
         case ASSET_TYPE_AUDIO: {
             Audio* const audio = (Audio *) asset->self;
 
-            // The chunked loading (asset_archive_audio_load_continue()) still writes into the asset
+            // asset_archive_audio_load_continue() still writes into the asset
             // -> the reload is tried again later
             if (atomic_get_acquire(&audio->size) + (uint32) AUDIO_HEADER_SIZE < (uint32) asset->data_size) {
                 chunk_free_elements(mem, temp_element, temp_count);

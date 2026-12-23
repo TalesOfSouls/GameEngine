@@ -1,4 +1,5 @@
 #include "../TestFramework.h"
+#include "../../thread/Atomic.h"
 #include "../../stdlib/Helper.h"
 
 // OMS_IS_ZERO_F32 / OMS_FEQUAL_F32 use an unqualified abs().
@@ -425,7 +426,6 @@ static void test_helper_bit_iterate() {
     TEST_EQUALS(empty_count, 0);
 
     // bit_iterate_continue_n skips n bits (produces 0 and 2 here)
-    // WARNING: bit_iterate_continue_n hard codes the iterator variable name `_bit_id`
     size_t skip_bits[1] = {};
     OMS_BITARRAY_SET(skip_bits, 0);
     OMS_BITARRAY_SET(skip_bits, 1);
@@ -454,6 +454,63 @@ static void test_helper_bit_iterate() {
         bit_iterate_continue;
     } bit_iterate_end
     TEST_EQUALS(continue_count, 3);
+
+    // A normal continue must not change the position of the following elements
+    uint32 sum = 0;
+    bit_id = 0;
+    bit_iterate_start(bits, 101, bit_id) {
+        if (bit_id == 5) {
+            continue;
+        }
+
+        sum += bit_id;
+    } bit_iterate_end
+    TEST_EQUALS(sum, (uint32) (word_bits - 1 + word_bits + 100));
+
+    // Start in the middle, skip into the next word (works with every variable name)
+    found_count = 0;
+    bit_id = 5;
+    bit_iterate_start(bits, 101, bit_id) {
+        found[found_count++] = bit_id;
+        if (bit_id == 5) {
+            bit_iterate_continue_n((uint32) word_bits - 5);
+        }
+    } bit_iterate_end
+    TEST_EQUALS(found_count, 3);
+    TEST_EQUALS(found[0], 5);
+    TEST_EQUALS(found[1], word_bits);
+    TEST_EQUALS(found[2], 100);
+
+    // Bits at or behind the capacity are ignored
+    found_count = 0;
+    bit_id = 0;
+    bit_iterate_start(bits, 100, bit_id) {
+        ++found_count;
+    } bit_iterate_end
+    TEST_EQUALS(found_count, 4);
+
+    // The threaded version notices changes of the following bits
+    atomic<size_t> used[2];
+    atomic<size_t> complete[2];
+    for (int32 i = 0; i < 2; ++i) {
+        used[i].store(bits[i]);
+        complete[i].store(bits[i]);
+    }
+    complete[0].fetch_and(~(size_t) 1);
+
+    found_count = 0;
+    bit_id = 0;
+    thrd_bit_iterate_start(used, complete, 101, bit_id) {
+        found[found_count++] = bit_id;
+        if (bit_id == 5) {
+            used[0].fetch_and(~(OMS_UINT_ONE << (word_bits - 1)));
+            continue;
+        }
+    } bit_iterate_end
+    TEST_EQUALS(found_count, 3);
+    TEST_EQUALS(found[0], 5);
+    TEST_EQUALS(found[1], word_bits);
+    TEST_EQUALS(found[2], 100);
 }
 
 static void test_helper_wrapped_and_swap() {

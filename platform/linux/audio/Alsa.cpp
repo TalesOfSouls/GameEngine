@@ -199,7 +199,7 @@ bool alsa_load(const AudioSetting* const __restrict setting, AlsaSetting* const 
 }
 
 /**
- * The device starts with the first write (alsa_play_buffer), the buffer would underrun if we started it empty
+ * The device starts with the first alsa_play_buffer() call, the buffer would underrun if we started it empty
  */
 inline
 void alsa_play(AlsaSetting* __restrict api_setting) NO_EXCEPT

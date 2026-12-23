@@ -257,8 +257,8 @@ inline
 bool bcrypt_hash_raw(
     const char* const __restrict password, int32 password_length,
     int32 cost,
-    const byte* const __restrict salt,
-    byte* const __restrict out
+    const byte salt[COMS_BCRYPT_SALT_LENGTH],
+    byte out[COMS_BCRYPT_HASH_BYTES]
 ) NO_EXCEPT
 {
     if (!password || password_length < 0 || !salt || !out
@@ -345,8 +345,8 @@ inline
 bool bcrypt_hash_password(
     const char* const __restrict password, int32 password_length,
     int32 cost,
-    const byte* const __restrict salt,
-    char* const __restrict out
+    const byte salt[COMS_BCRYPT_SALT_LENGTH],
+    char out[COMS_BCRYPT_HASH_LENGTH + 1]
 ) NO_EXCEPT
 {
     if (!out) {

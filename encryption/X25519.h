@@ -17,8 +17,8 @@
  * Both sides create a key pair, exchange the public keys and compute the same
  * shared secret with x25519_shared().
  *
- * The field arithmetic uses 5 limbs with 51 bits each (like curve25519-donna-c64), the products are 128 bit
- * (compiler_mul_128()). The ladder is the TweetNaCl one. Constant time (no secret dependent branches or memory
+ * The field arithmetic uses 5 limbs with 51 bits each (like curve25519-donna-c64), the products are 128 bit.
+ * The ladder is the TweetNaCl one. Constant time (no secret dependent branches or memory
  * accesses). The field functions are also used by Ed25519.h.
  */
 
@@ -66,7 +66,7 @@ void x25519_select(x25519_fe p, x25519_fe q, uint64 b) NO_EXCEPT
  * Canonical little endian representation (0 <= value < p)
  */
 static inline
-void x25519_pack(byte* const o, const x25519_fe n) NO_EXCEPT
+void x25519_pack(byte o[X25519_KEY_SIZE], const x25519_fe n) NO_EXCEPT
 {
     x25519_fe t;
     for (int32 i = 0; i < 5; ++i) {
@@ -113,7 +113,7 @@ void x25519_pack(byte* const o, const x25519_fe n) NO_EXCEPT
 }
 
 static inline
-void x25519_unpack(x25519_fe o, const byte* const n) NO_EXCEPT
+void x25519_unpack(x25519_fe o, const byte n[X25519_KEY_SIZE]) NO_EXCEPT
 {
     uint64 words[4];
     for (int32 i = 0; i < 4; ++i) {
@@ -171,7 +171,7 @@ void x25519_mul_add(uint64* const low, uint64* const high, uint64 a, uint64 b) N
  * Reduces the 5 products (128 bit each) of x25519_mul()/x25519_square() into carried limbs
  */
 static inline
-void x25519_reduce(x25519_fe o, uint64* const low, uint64* const high) NO_EXCEPT
+void x25519_reduce(x25519_fe o, uint64 low[5], uint64 high[5]) NO_EXCEPT
 {
     for (int32 i = 0; i < 4; ++i) {
         const uint64 carry = (low[i] >> 51) | (high[i] << 13);
@@ -305,7 +305,7 @@ void x25519_invert(x25519_fe o, const x25519_fe i) NO_EXCEPT
  * @param const byte* point   u coordinate (32 bytes)
  */
 inline
-void x25519(byte* const out, const byte* const scalar, const byte* const point) NO_EXCEPT
+void x25519(byte out[X25519_KEY_SIZE], const byte scalar[X25519_KEY_SIZE], const byte point[X25519_KEY_SIZE]) NO_EXCEPT
 {
     static const x25519_fe a24 = {121665};
 
@@ -384,7 +384,7 @@ void x25519(byte* const out, const byte* const scalar, const byte* const point) 
  * @param const byte* private_key Private key (32 random bytes)
  */
 inline
-void x25519_public_key(byte* const public_key, const byte* const private_key) NO_EXCEPT
+void x25519_public_key(byte public_key[X25519_KEY_SIZE], const byte private_key[X25519_KEY_SIZE]) NO_EXCEPT
 {
     static const byte base_point[32] = {9};
     x25519(public_key, private_key, base_point);
@@ -402,7 +402,7 @@ void x25519_public_key(byte* const public_key, const byte* const private_key) NO
  * @return bool False if the public key of the other side is invalid
  */
 inline
-bool x25519_shared(byte* const shared, const byte* const private_key, const byte* const public_key) NO_EXCEPT
+bool x25519_shared(byte shared[X25519_KEY_SIZE], const byte private_key[X25519_KEY_SIZE], const byte public_key[X25519_KEY_SIZE]) NO_EXCEPT
 {
     x25519(shared, private_key, public_key);
 

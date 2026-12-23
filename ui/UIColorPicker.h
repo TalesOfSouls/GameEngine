@@ -15,7 +15,7 @@ enum UIColorPickerType : byte {
 
 // Color swatch that opens a color popup when clicked
 //
-// Tree (created by ui_color_picker_create):
+// Tree created by ui_color_picker_create():
 //      color picker (swatch in your layout)
 //      popup (UIPanel, child of the root)
 //          color panel (UIColorPanel = gradient or palette)

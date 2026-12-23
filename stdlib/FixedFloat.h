@@ -559,8 +559,8 @@ CONSTEXPR BinaryAngle fixed_atan2(FixedFloat y, FixedFloat x) {
     }
 
     // Pre-rotate into the right half-plane (x >= 0) so the CORDIC
-    // vectoring loop converges; track the pi offset via BinaryAngle
-    // wraparound, which is exact by construction.
+    // vectoring loop converges. The pi offset is tracked via the BinaryAngle
+    // wraparound, which is always exact.
     uint32 result_offset = 0;
     int64 cx = x, cy = y;
 

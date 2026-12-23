@@ -162,7 +162,7 @@ bool net_packet_read(BitReader* const __restrict reader, ServiceHeartbeatRespons
 
 // Packet functions (binary payload of a message <-> packet)
 /**
- * Bit packs a ServiceHandshakeRequest (packet specific step, net_packet_write())
+ * Bit packs a ServiceHandshakeRequest
  *
  * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
  */
@@ -203,7 +203,7 @@ bool service_handshake_request_read(const byte* const __restrict in, int32 size,
 }
 
 /**
- * Bit packs a ServiceHandshakeResponse (packet specific step, net_packet_write())
+ * Bit packs a ServiceHandshakeResponse
  *
  * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
  */
@@ -244,7 +244,7 @@ bool service_handshake_response_read(const byte* const __restrict in, int32 size
 }
 
 /**
- * Bit packs a ServiceHeartbeatRequest (packet specific step, net_packet_write())
+ * Bit packs a ServiceHeartbeatRequest
  *
  * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
  */
@@ -285,7 +285,7 @@ bool service_heartbeat_request_read(const byte* const __restrict in, int32 size,
 }
 
 /**
- * Bit packs a ServiceHeartbeatResponse (packet specific step, net_packet_write())
+ * Bit packs a ServiceHeartbeatResponse
  *
  * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
  */

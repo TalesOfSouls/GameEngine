@@ -50,8 +50,8 @@ Asset* cmd_internal_audio_play_enqueue(
  * Plays an audio asset (CMD_AUDIO_PLAY, runs on the thread that mixes)
  *
  * Never waits for a file: a loaded (or already playable) asset plays immediately, otherwise the instance
- * waits in the mixer (AUDIO_INSTANCE_STATE_LOADING) while a worker loads the asset in chunks
- * (asset_audio_load_start()), the mixer starts it once the first chunk is decoded.
+ * waits in the mixer (AUDIO_INSTANCE_STATE_LOADING) while a worker loads the asset in chunks,
+ * the mixer starts it once the first chunk is decoded.
  *
  * @param AppCmdBuffer*     cb  Command buffer
  * @param const AppCommand* cmd Command

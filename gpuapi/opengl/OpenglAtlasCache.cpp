@@ -72,15 +72,15 @@
 
 void gpuapi_texture_blit_delete(OpenglAtlasBlitter* const cache) NO_EXCEPT
 {
-    glDeleteProgram(cache->blit_pipeline.id);
-    glDeleteVertexArrays(1, &cache->blit_vao);
-    glDeleteBuffers(1, &cache->blit_vbo);
+    gpuapi_pipeline_delete(&cache->blit_pipeline);
+    gpuapi_vertex_array_delete(cache->blit_vao);
+    gpuapi_buffer_delete(cache->blit_vbo);
 }
 
 void gpuapi_texture_cache_delete(OpenglAtlasCache* const cache) NO_EXCEPT
 {
-    glDeleteFramebuffers(1, &cache->fbo);
-    glDeleteTextures(1, &cache->texture.texture_id);
+    gpuapi_framebuffer_delete(&cache->fbo);
+    gpuapi_texture_delete(&cache->texture.texture_id);
 }
 
 void gpuapi_texture_cache_setup(
@@ -90,22 +90,11 @@ void gpuapi_texture_cache_setup(
 {
     ASSERT_TRUE(cpu_cache->dim > 0);
 
-    glCreateTextures(GL_TEXTURE_2D, 1, &gpu_cache->texture.texture_id);
-    glTextureStorage2D(gpu_cache->texture.texture_id, 1, GL_RGBA8, cpu_cache->dim, cpu_cache->dim);
-    glTextureParameteri(gpu_cache->texture.texture_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTextureParameteri(gpu_cache->texture.texture_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTextureParameteri(gpu_cache->texture.texture_id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(gpu_cache->texture.texture_id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    gpu_cache->fbo = gpuapi_framebuffer_generate();
-    glNamedFramebufferTexture(gpu_cache->fbo, GL_COLOR_ATTACHMENT0, gpu_cache->texture.texture_id, 0);
-    glNamedFramebufferDrawBuffer(gpu_cache->fbo, GL_COLOR_ATTACHMENT0);
+    gpu_cache->texture.texture_id = gpuapi_texture_create_2d(GL_RGBA8, cpu_cache->dim, cpu_cache->dim, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    gpu_cache->fbo = gpuapi_framebuffer_generate(gpu_cache->texture.texture_id);
 
     LABEL_GPU_API(gpu_cache->fbo, GL_FRAMEBUFFER, "AtlasCacheFramebuffer");
     LABEL_GPU_API(gpu_cache->texture.texture_id, GL_TEXTURE, "AtlasCacheTexture");
-
-    DEBUG_VAR_DEF_ASSIGN(const GLenum, status) glCheckNamedFramebufferStatus(gpu_cache->fbo, GL_FRAMEBUFFER);
-    ASSERT_TRUE(status == GL_FRAMEBUFFER_COMPLETE);
 
     ASSERT_GPU_API();
 }

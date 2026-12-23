@@ -7,7 +7,7 @@
  * The state is a single value per key, full_refill_time: the time at which the bucket is completely full again
  * (called "theoretical arrival time" in the GCRA). full_refill_time <= now = full bucket (also the initial value 0).
  *
- * The time is monotonic in microseconds (time_mu()): a wall clock jump can't reset or extend a limit.
+ * The time is monotonic in microseconds from time_mu(): a wall clock jump can't reset or extend a limit.
  * The state is only valid within one process (time_mu() isn't comparable across processes or machines).
  *
  * @copyright Jingga
@@ -26,7 +26,7 @@
  * Consumes one unit
  *
  * @param uint64* full_refill_time       State of the key (0 = full bucket)
- * @param uint64  now       Current time in microseconds (time_mu())
+ * @param uint64  now       Current time in microseconds from time_mu()
  * @param uint32  limit     Units per window (0 = nothing is allowed)
  * @param uint64  window    Window size in microseconds
  *
@@ -57,7 +57,7 @@ bool rate_limit_consume(uint64* const full_refill_time, uint64 now, uint32 limit
  * Amount of available units
  *
  * @param uint64  full_refill_time       State of the key
- * @param uint64  now       Current time in microseconds (time_mu())
+ * @param uint64  now       Current time in microseconds from time_mu()
  * @param uint32  limit     Units per window
  * @param uint64  window    Window size in microseconds
  *
@@ -80,7 +80,7 @@ uint32 rate_limit_remaining(uint64 full_refill_time, uint64 now, uint32 limit, u
     return (uint32) oms_min((window - used) / interval, (uint64) limit);
 }
 
-// Buckets that are searched for a key (rate_limiter_bucket())
+// Buckets that are searched for a key
 #define RATE_LIMITER_PROBES 16
 
 /**
@@ -244,7 +244,7 @@ RateLimitBucket* rate_limiter_find(RateLimiter* const __restrict limiter, uint64
  *
  * @param RateLimiter* limiter Limiter
  * @param uint64       key     Key
- * @param uint64       now     Current time in microseconds (time_mu())
+ * @param uint64       now     Current time in microseconds from time_mu()
  *
  * @return RateLimitBucket* Bucket of the key (never NULL)
  */
@@ -305,7 +305,7 @@ RateLimitBucket* rate_limiter_bucket(
  * @param uint64       key     Key
  * @param uint32       slot    Limit of the key (< slot_count)
  * @param uint32       limit   Units per window
- * @param uint64       now     Current time in microseconds (time_mu())
+ * @param uint64       now     Current time in microseconds from time_mu()
  * @param uint64       window  Window size in microseconds
  *
  * @return bool True if the request is allowed
@@ -340,7 +340,7 @@ bool rate_limiter_consume(
  * @param uint64       key     Key
  * @param uint32       slot    Limit of the key (< slot_count)
  * @param uint32       limit   Units per window
- * @param uint64       now     Current time in microseconds (time_mu())
+ * @param uint64       now     Current time in microseconds from time_mu()
  * @param uint64       window  Window size in microseconds
  *
  * @return bool True if the request is allowed
@@ -367,7 +367,7 @@ bool thrd_rate_limiter_consume(
  * @param uint64       key     Key
  * @param uint32       slot    Limit of the key (< slot_count)
  * @param uint32       limit   Units per window
- * @param uint64       now     Current time in microseconds (time_mu())
+ * @param uint64       now     Current time in microseconds from time_mu()
  * @param uint64       window  Window size in microseconds
  *
  * @return uint32 Remaining units

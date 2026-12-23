@@ -180,7 +180,8 @@ template <typename T>
 FORCE_INLINE FORCE_FLATTEN
 T* chunk_element_get(const ChunkMemoryT<T>* const buf, int32 element) NO_EXCEPT
 {
-    if (element >= buf->capacity) {
+    // The unsigned compare also covers -1 (= failed reservation)
+    if ((uint32) element >= (uint32) buf->capacity) {
         return NULL;
     }
 
@@ -203,7 +204,12 @@ template <typename T>
 FORCE_INLINE
 int32 chunk_reserve_one(ChunkMemoryT<T>* const buf) NO_EXCEPT
 {
-    return chunk_reserve_one(buf->free, (uint32) buf->capacity, buf->last_pos);
+    const int32 element = chunk_reserve_one(buf->free, (uint32) buf->capacity, buf->last_pos + 1);
+    if (element >= 0) {
+        buf->last_pos = element;
+    }
+
+    return element;
 }
 
 // use chunk_reserve_one if possible
@@ -212,6 +218,10 @@ FORCE_INLINE
 int32 chunk_reserve(ChunkMemoryT<T>* const buf, uint32 elements = 1) NO_EXCEPT
 {
     const int32 found = chunk_reserve_internal(buf->free, buf->capacity, buf->last_pos, elements);
+    if (found < 0) UNLIKELY {
+        return -1;
+    }
+
     buf->last_pos = found + (elements - 1);
 
     DEBUG_MEMORY_WRITE((uintptr_t) &buf->memory[found], elements * sizeof(T));
@@ -242,6 +252,8 @@ FORCE_INLINE
 void chunk_free_element(ChunkMemoryT<T>* const buf, size_t free_index, int32 bit_index) NO_EXCEPT
 {
     buf->free[free_index] &= ~(OMS_UINT_ONE << bit_index);
+    chunk_last_pos_release(&buf->last_pos, (int32) (free_index * (sizeof(size_t) * 8)) + bit_index);
+
     DEBUG_MEMORY_DELETE(
         (uintptr_t) &buf->memory[(free_index * (sizeof(size_t) * 8) + bit_index)],
         sizeof(T)
@@ -255,6 +267,7 @@ void chunk_free_element(ChunkMemoryT<T>* const buf, uint32 element) NO_EXCEPT
     const size_t free_index = element >> div_pow2(sizeof(size_t) * 8);
     const uint32 bit_index = MODULO_2(element, (sizeof(size_t) * 8));
     buf->free[free_index] &= ~(OMS_UINT_ONE << bit_index);
+    chunk_last_pos_release(&buf->last_pos, (int32) element);
 
     DEBUG_MEMORY_DELETE((uintptr_t) &buf->memory[element], sizeof(T));
 }
@@ -264,6 +277,7 @@ FORCE_INLINE
 void chunk_free_elements(ChunkMemoryT<T>* const buf, int32 element, uint32 element_count = 1) NO_EXCEPT
 {
     chunk_clear_bit_range_internal(buf->free, element, element_count);
+    chunk_last_pos_release(&buf->last_pos, element);
     DEBUG_MEMORY_DELETE((uintptr_t) &buf->memory[element], sizeof(T) * element_count);
 }
 
@@ -273,6 +287,7 @@ void chunk_free_elements(ChunkMemoryT<T>* const buf, T* data, uint32 element_cou
 {
     const int32 element = chunk_id_from_memory(buf->memory, data, sizeof(T));
     chunk_clear_bit_range_internal(buf->free, element, element_count);
+    chunk_last_pos_release(&buf->last_pos, element);
     DEBUG_MEMORY_DELETE((uintptr_t) &buf->memory[element], sizeof(T) * element_count);
 }
 
@@ -341,6 +356,10 @@ T* memory_get_temp(ChunkMemoryT<T>* const buf, size_t size) NO_EXCEPT
 {
     const uint32 element_count = (uint32) (size + sizeof(T) - 1) / sizeof(T);
     T* data = chunk_memory_get(buf, element_count);
+    if (!data) {
+        return NULL;
+    }
+
     chunk_free_elements(buf, data, element_count);
 
     return data;

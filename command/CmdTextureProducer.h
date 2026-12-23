@@ -13,7 +13,7 @@
 #include "CmdGeneralProducer.h"
 
 inline
-void thrd_cmd_texture_load(
+bool thrd_cmd_texture_load(
     ThrdChunkMemoryT<AppCommand>* const cb,
     int32 asset_id
 ) NO_EXCEPT
@@ -22,11 +22,11 @@ void thrd_cmd_texture_load(
     cmd.type = CMD_TEXTURE_LOAD;
     cmd.texture_body.asset.asset_id = asset_id;
 
-    thrd_cmd_insert(cb, &cmd);
+    return thrd_cmd_insert(cb, &cmd);
 }
 
 inline
-void thrd_cmd_texture_atlas_load(
+bool thrd_cmd_texture_atlas_load(
     ThrdChunkMemoryT<AppCommand>* const cb,
     int32 asset_id
 ) NO_EXCEPT
@@ -35,7 +35,7 @@ void thrd_cmd_texture_atlas_load(
     cmd.type = CMD_TEXTURE_ATLAS_LOAD;
     cmd.texture_body.asset.asset_id = asset_id;
 
-    thrd_cmd_insert(cb, &cmd);
+    return thrd_cmd_insert(cb, &cmd);
 }
 
 #endif

@@ -2,8 +2,8 @@
  * Linux part of the server side of the network envelope
  * (one socket per shard worker in a SO_REUSEPORT group + the kernel steering of the group)
  *
- * Included at the end of network/NetServer.cpp, the steering program itself is platform independent
- * (net_server_steering_program()) so it can be tested everywhere.
+ * Included at the end of network/NetServer.cpp, net_server_steering_program() itself is platform
+ * independent so it can be tested everywhere.
  *
  * @copyright Jingga
  * @license   OMS License 2.0

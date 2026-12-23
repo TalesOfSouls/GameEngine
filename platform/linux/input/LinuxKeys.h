@@ -111,7 +111,7 @@ LinuxKeyMapping linux_key_map(uint32 key_code) NO_EXCEPT
  * Layouts without latin letters (e.g. cyrillic) use the position of the us layout.
  * The editing keys also follow the layout, they are often remapped (e.g. caps lock -> escape/backspace).
  *
- * @param uint16 virtual_code   Virtual key of the us layout (linux_key_map)
+ * @param uint16 virtual_code   Virtual key of the us layout from linux_key_map()
  * @param uint32 keysym         X11/xkb keysym of the key without modifiers
  *
  * @return uint16

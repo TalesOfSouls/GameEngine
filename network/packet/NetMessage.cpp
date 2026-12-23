@@ -46,7 +46,7 @@ void net_message_header_read(const byte* const __restrict in, NetMessageHeader* 
  */
 inline
 int32 net_message_write(
-    byte* const __restrict out,
+    byte out[NET_MAX_PAYLOAD_SIZE],
     uint8 type,
     uint8 operation,
     uint32 request_id,

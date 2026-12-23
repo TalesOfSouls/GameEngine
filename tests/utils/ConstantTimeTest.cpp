@@ -85,6 +85,22 @@ static void test_constant_time_memzero()
     ct_memzero(full, sizeof(full));
     const byte full_zeroes[4] = {};
     TEST_MEMORY_EQUALS(full, full_zeroes, sizeof(full));
+
+    // All alignments + lengths (bytes, words, bytes), nothing outside of the range is modified
+    int32 wrong = 0;
+    for (int32 start = 0; start < 9; ++start) {
+        for (int32 length = 0; length <= 40; ++length) {
+            byte buffer[64];
+            memset(buffer, 0xAA, sizeof(buffer));
+            ct_memzero(buffer + start, length);
+
+            for (int32 i = 0; i < (int32) sizeof(buffer); ++i) {
+                wrong += buffer[i] != (i >= start && i < start + length ? 0 : 0xAA);
+            }
+        }
+    }
+
+    TEST_EQUALS(wrong, 0);
 }
 
 static void test_constant_time_select()

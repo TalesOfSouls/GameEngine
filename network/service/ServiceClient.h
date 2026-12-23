@@ -29,7 +29,7 @@
 #define SERVICE_CLIENT_REQUEST_TIMEOUT_US (2 * SEC_MICRO)
 
 struct ServiceClient {
-    // Initialized once by the application with its resend buffers from the fixed memory (net_client_init())
+    // Initialized once by the application with its resend buffers from the fixed memory
     NetClient net;
 
     uint32 service_id;
@@ -51,7 +51,7 @@ struct ServiceClient {
 /**
  * Prepare the client (the connection is created by the first request)
  *
- * The net client must already be initialized (net_client_init())
+ * The net client must already be initialized with net_client_init()
  *
  * @param ServiceClient* client Client
  * @param const char*    host   Host of the registry host's internal socket
@@ -65,7 +65,7 @@ byte service_client_init(
     ServiceClient* const __restrict client,
     const char* const __restrict host,
     uint16 port,
-    const byte* const __restrict psk
+    const byte psk[NET_KEY_SIZE]
 ) NO_EXCEPT
 {
     client->service_id = 0;
@@ -122,7 +122,7 @@ bool service_client_request_locked(
     uint8 operation,
     const byte* const __restrict payload,
     uint16 payload_size,
-    byte* const __restrict response,
+    byte response[SERVICE_MAX_PAYLOAD_SIZE],
     int32* const __restrict response_size,
     int16* const __restrict status
 ) NO_EXCEPT

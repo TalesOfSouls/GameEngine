@@ -11,6 +11,7 @@
 #include "../stdlib/Defines.h"
 #include "../camera/Camera.h"
 #include "../gpuapi/anti_aliasing/AntiAliasingType.h"
+#include "../ui/UICachePatch.h"
 
 struct RenderSettings {
     uint32 fps_limit;
@@ -39,7 +40,7 @@ struct RenderSettings {
     #endif
 };
 
-// Changed vertex/index range of one ui version
+// Changed vertex/index ranges of one ui version
 // The render frames + gpu buffers can be several versions behind -> the last versions are kept
 // and a copy only covers the ranges that changed since its version
 #define RENDER_FRAME_UI_PATCH_HISTORY 8
@@ -48,14 +49,8 @@ struct RenderFrameUiPatch {
     // The ui version this patch created (index in the history = version % RENDER_FRAME_UI_PATCH_HISTORY)
     uint16 version;
 
-    // true = everything changed (e.g. full ui re-build, other layout) -> full copy
-    bool full;
-
-    // Changed range [start, end), start >= end = nothing changed
-    uint32 vertex_start;
-    uint32 vertex_end;
-    uint32 index_start;
-    uint32 index_end;
+    // full = everything changed (e.g. full ui re-build, other layout) -> full copy
+    UICachePatch patch;
 };
 
 struct RenderFrameUi {
@@ -72,26 +67,23 @@ struct RenderFrameUi {
 };
 
 /**
- * Combines the patches of the versions (from, to] into one changed range
+ * Combines the patches of the versions (from, to]
  *
  * @param const RenderFrameUiPatch* patches Patch history (RENDER_FRAME_UI_PATCH_HISTORY entries)
  * @param uint16                    from    Version of the data that is updated
  * @param uint16                    to      Version to update to
+ * @param UICachePatch*             out     Changed ranges (at most UI_CACHE_PATCH_RANGES)
  *
  * @return bool false = a full copy is needed (too old, unknown version or a full change in between)
  */
 inline
-bool render_frame_ui_patch_range(
-    const RenderFrameUiPatch* const __restrict patches,
+bool render_frame_ui_patch_combine(
+    const RenderFrameUiPatch patches[RENDER_FRAME_UI_PATCH_HISTORY],
     uint16 from, uint16 to,
-    uint32* const __restrict vertex_start, uint32* const __restrict vertex_end,
-    uint32* const __restrict index_start, uint32* const __restrict index_end
+    UICachePatch* const __restrict out
 ) NO_EXCEPT
 {
-    *vertex_start = 0xFFFFFFFF;
-    *vertex_end = 0;
-    *index_start = 0xFFFFFFFF;
-    *index_end = 0;
+    *out = {};
 
     const uint16 count = (uint16) (to - from);
     if (count > RENDER_FRAME_UI_PATCH_HISTORY) {
@@ -100,30 +92,20 @@ bool render_frame_ui_patch_range(
 
     for (uint16 i = 1; i <= count; ++i) {
         const uint16 version = (uint16) (from + i);
-        const RenderFrameUiPatch* const patch = &patches[version % RENDER_FRAME_UI_PATCH_HISTORY];
-        if (patch->version != version || patch->full) {
+        const RenderFrameUiPatch* const entry = &patches[version % RENDER_FRAME_UI_PATCH_HISTORY];
+        if (entry->version != version || entry->patch.full) {
             return false;
         }
 
-        if (patch->vertex_start < patch->vertex_end) {
-            *vertex_start = patch->vertex_start < *vertex_start ? patch->vertex_start : *vertex_start;
-            *vertex_end = patch->vertex_end > *vertex_end ? patch->vertex_end : *vertex_end;
+        for (int32 j = 0; j < entry->patch.vertex_range_count; ++j) {
+            const UICacheRange* const range = &entry->patch.vertex_ranges[j];
+            ui_cache_range_add(out->vertex_ranges, &out->vertex_range_count, range->start, range->end);
         }
 
-        if (patch->index_start < patch->index_end) {
-            *index_start = patch->index_start < *index_start ? patch->index_start : *index_start;
-            *index_end = patch->index_end > *index_end ? patch->index_end : *index_end;
+        for (int32 j = 0; j < entry->patch.index_range_count; ++j) {
+            const UICacheRange* const range = &entry->patch.index_ranges[j];
+            ui_cache_range_add(out->index_ranges, &out->index_range_count, range->start, range->end);
         }
-    }
-
-    if (*vertex_start >= *vertex_end) {
-        *vertex_start = 0;
-        *vertex_end = 0;
-    }
-
-    if (*index_start >= *index_end) {
-        *index_start = 0;
-        *index_end = 0;
     }
 
     return true;

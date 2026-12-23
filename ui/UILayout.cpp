@@ -68,6 +68,12 @@ void ui_layout_reset(UILayout* const layout) NO_EXCEPT
     layout->dirty |= UI_LAYOUT_DIRTY;
     layout->ui_vertex_cache.count = 0;
     layout->ui_index_cache.count = 0;
+    layout->cache_nav_focus = 0;
+    layout->cache_popup = 0;
+    layout->cache_scroll_dragged = 0;
+    #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+        layout->cache_verify = 0;
+    #endif
 
     if (layout->data) {
         ui_layout_hashmap_init(
@@ -189,6 +195,15 @@ int32 layout_from_data(
     layout->ui_root = buffer_size ? (UICore *) layout->ui_element_buffer.memory : NULL;
 
     // The cached vertices of the elements don't exist anymore
+    layout->ui_vertex_cache.count = 0;
+    layout->ui_index_cache.count = 0;
+    layout->cache_nav_focus = 0;
+    layout->cache_popup = 0;
+    layout->cache_scroll_dragged = 0;
+    #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+        layout->cache_verify = 0;
+    #endif
+
     if (layout->ui_root) {
         int32 offset = 0;
         do {
@@ -230,11 +245,11 @@ int32 layout_from_data(
  *              text: Status: -
  *
  * Order in which the properties are applied:
- *      1. create arguments (e.g. columns of a table)
- *      2. type default styles of the themes ("@table")
- *      3. styles listed in "style:" (in this order)
- *      4. own properties and parts (in file order)
- *      5. child elements
+ *      - create arguments (e.g. columns of a table)
+ *      - type default styles of the themes ("@table")
+ *      - styles listed in "style:" (in this order)
+ *      - own properties and parts (in file order)
+ *      - child elements
  *
  * Values
  *      numbers:    12, -3.5, 50% (= relative to the parent for pos/size)
@@ -764,8 +779,8 @@ uint16 ui_txt_flags(const char* value, uint16 flags) NO_EXCEPT
 
     // Without +/- the flags are replaced
     bool replace = false;
-    byte add = 0;
-    byte remove = 0;
+    uint16 add = 0;
+    uint16 remove = 0;
 
     const char* pos = value;
     char word[32];
@@ -786,9 +801,9 @@ uint16 ui_txt_flags(const char* value, uint16 flags) NO_EXCEPT
         }
 
         if (is_remove) {
-            remove |= (byte) flag;
+            remove |= (uint16) flag;
         } else {
-            add |= (byte) flag;
+            add |= (uint16) flag;
         }
     }
 
@@ -1895,16 +1910,42 @@ int32 ui_layout_from_document(
         LOG_1("[WARNING] UI layout: file version %d is not supported", doc->version);
     }
 
+    // The cursor must be the last root element (= drawn on top of everything)
+    // We take it out of the tree and add it again after all other elements were created, otherwise every element
+    // addition would require moving the cursor individually. Only the links change, its memory + offset stay the same.
+    UICore* const cursor = layout->cursor ? &layout->cursor->core : NULL;
+    if (cursor) {
+        ui_element_subtree_unlink(layout, cursor);
+    }
+
     int32 count = 0;
+    int32 cursor_node = 0;
     for (int32 i = doc->first_node; i; i = doc->nodes[i].next_sibling) {
         const UIDocumentNode* const node = &doc->nodes[i];
         if (node->kind != UI_DOCUMENT_NODE_BLOCK) {
             continue;
         }
 
+        // Same for the cursor of this file: it is created last, no matter where it is in the file
+        char type[32];
+        ui_document_copy(doc, node->type, type, sizeof(type));
+        if (!cursor_node && str_compare(type, "cursor") == 0) {
+            cursor_node = i;
+
+            continue;
+        }
+
         if (ui_txt_element_create(ctx, layout, doc, node, parent)) {
             ++count;
         }
+    }
+
+    if (cursor) {
+        ui_element_subtree_insert(layout, cursor, ui_element_parent(layout, cursor));
+    }
+
+    if (cursor_node && ui_txt_element_create(ctx, layout, doc, &doc->nodes[cursor_node], parent)) {
+        ++count;
     }
 
     layout->dirty |= UI_LAYOUT_DIRTY;
@@ -2136,10 +2177,10 @@ byte* ui_layout_bin_string_write(
  * Writes a binary layout
  *
  * @param const UIDocument*   doc         Parsed layout
- * @param uint64              source_hash Hash of the original file (ui_layout_bin_source_hash, 0 = unknown)
+ * @param uint64              source_hash Hash of the original file from ui_layout_bin_source_hash() (0 = unknown)
  * @param const UILayout*     layout      Layout with the data elements of this file (NULL = empty data section)
  * @param int32               file        File of the data elements (UIData::file)
- * @param byte*               out         Output (ui_layout_bin_size bytes)
+ * @param byte*               out         Output of ui_layout_bin_size() bytes
  * @param int32               out_size    Output size
  *
  * @return int32 Size, -1 if out is too small
@@ -2241,7 +2282,7 @@ bool ui_layout_bin_string_is_valid(UIDocumentString str, int32 pool_size) NO_EXC
  * The strings of the document point into data -> data must stay valid while the document is used
  *
  * @param const byte*               data    Binary layout
- * @param const UILayoutBinHeader*  header  Header (ui_layout_bin_header_read)
+ * @param const UILayoutBinHeader*  header  Header from ui_layout_bin_header_read()
  * @param UIDocument*               doc     Output
  * @param byte*                     memory  ui_layout_bin_document_memory_size bytes, aligned to sizeof(size_t)
  *

@@ -57,7 +57,7 @@ static void test_asset_archive() {
     const size_t archive_size = header_size + payload_a_size + payload_b_size;
 
     /////////////////////////////////////////////////
-    // 1. Write the archive file
+    // Write the archive file
     /////////////////////////////////////////////////
     // Own file name (never touches a real archive) and it is written next to the executable
     // so the test doesn't litter the repository
@@ -72,7 +72,7 @@ static void test_asset_archive() {
     TEST_TRUE(file_write(archive_path, &archive_file));
 
     /////////////////////////////////////////////////
-    // 2. Load the archive file
+    // Load the archive file
     /////////////////////////////////////////////////
     BufferMemory mem = {};
     buffer_alloc(&mem, 64 * KILOBYTE, 64 * KILOBYTE);
@@ -84,7 +84,7 @@ static void test_asset_archive() {
     asset_archive_load(&archive, archive_path, &mem);
 
     /////////////////////////////////////////////////
-    // 3. Verify the archive
+    // Verify the archive
     /////////////////////////////////////////////////
     TEST_EQUALS(archive.header.version, ASSET_ARCHIVE_VERSION);
     TEST_EQUALS(archive.header.asset_count, asset_count);

@@ -1242,13 +1242,6 @@ void mat4mat4_mult_row_major(const f32* __restrict a, const f32* __restrict b, f
     result[15] = a[12] * b[3] + a[13] * b[7] + a[14] * b[11] + a[15] * b[15];
 }
 
-// FMA is no part of SSE4.2/AVX2 itself:
-//      GCC/Clang define __FMA__ (-mfma or -march=...)
-//      MSVC has no macro, /arch:AVX2 allows FMA instructions (all AVX2 CPUs support FMA3)
-#if defined(__FMA__) || (defined(_MSC_VER) && defined(__AVX2__))
-    #define MATRIX_FMA_AVAILABLE 1
-#endif
-
 // Same result as mat4mat4_mult_row_major (result row i = sum a[i][k] * b row k)
 // Uses unaligned loads/stores -> no alignment requirements
 inline
@@ -1283,7 +1276,7 @@ void mat4mat4_mult_simd_row_major(const f32* __restrict a, const f32* __restrict
             for (int32 i = 0; i < 4; ++i) {
                 __m128 r = _mm_mul_ps(_mm_set1_ps(a[i * 4 + 0]), row0);
 
-                #if defined(MATRIX_FMA_AVAILABLE)
+                #if defined(__AVX2__) || defined(__AVX512F__)
                     r = _mm_fmadd_ps(_mm_set1_ps(a[i * 4 + 1]), row1, r);
                     r = _mm_fmadd_ps(_mm_set1_ps(a[i * 4 + 2]), row2, r);
                     r = _mm_fmadd_ps(_mm_set1_ps(a[i * 4 + 3]), row3, r);
@@ -1356,15 +1349,10 @@ void mat4mat4_mult_f64_row_major(const f64* __restrict a, const f64* __restrict 
                 for (int32 i = 0; i < 4; ++i) {
                     __m256d r = _mm256_mul_pd(_mm256_set1_pd(a[i * 4 + 0]), row0);
 
-                    #if defined(MATRIX_FMA_AVAILABLE)
-                        r = _mm256_fmadd_pd(_mm256_set1_pd(a[i * 4 + 1]), row1, r);
-                        r = _mm256_fmadd_pd(_mm256_set1_pd(a[i * 4 + 2]), row2, r);
-                        r = _mm256_fmadd_pd(_mm256_set1_pd(a[i * 4 + 3]), row3, r);
-                    #else
-                        r = _mm256_add_pd(r, _mm256_mul_pd(_mm256_set1_pd(a[i * 4 + 1]), row1));
-                        r = _mm256_add_pd(r, _mm256_mul_pd(_mm256_set1_pd(a[i * 4 + 2]), row2));
-                        r = _mm256_add_pd(r, _mm256_mul_pd(_mm256_set1_pd(a[i * 4 + 3]), row3));
-                    #endif
+                    // All relevant AVX2 cpus support FMA
+                    r = _mm256_fmadd_pd(_mm256_set1_pd(a[i * 4 + 1]), row1, r);
+                    r = _mm256_fmadd_pd(_mm256_set1_pd(a[i * 4 + 2]), row2, r);
+                    r = _mm256_fmadd_pd(_mm256_set1_pd(a[i * 4 + 3]), row3, r);
 
                     _mm256_storeu_pd(&result[i * 4], r);
                 }
@@ -1934,7 +1922,7 @@ void mat4vec4_mult(
         if (steps >= 4) {
             __m128 r = _mm_mul_ps(_mm_loadu_ps(&matrix[0]), _mm_set1_ps(vector[0]));
 
-            #if defined(MATRIX_FMA_AVAILABLE)
+            #if defined(__AVX2__) || defined(__AVX512F__)
                 r = _mm_fmadd_ps(_mm_loadu_ps(&matrix[4]), _mm_set1_ps(vector[1]), r);
                 r = _mm_fmadd_ps(_mm_loadu_ps(&matrix[8]), _mm_set1_ps(vector[2]), r);
                 r = _mm_fmadd_ps(_mm_loadu_ps(&matrix[12]), _mm_set1_ps(vector[3]), r);

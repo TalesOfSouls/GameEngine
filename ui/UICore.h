@@ -51,6 +51,10 @@ enum UIState : byte {
 enum UIElementChangeType : byte {
     UI_ELEMENT_CHANGE_NONE = 0,
 
+    // Everything that changes how an element looks MUST set one of these flags (+ UILayout::dirty),
+    // ui_cache() doesn't detect changes on its own.
+    // Exception: changes that are caused by the parent (e.g. a moved window), ui_cache() passes them on to the children
+
     // Dimensions changed
     UI_ELEMENT_CHANGE_DIM_OTHER = 1 << 0,
 
@@ -59,8 +63,8 @@ enum UIElementChangeType : byte {
     // Z-axis changed
     UI_ELEMENT_CHANGE_ORDER = 1 << 2,
 
-    // This is the most complex change since it also results in different vertex counts
-    // We now have to change the entire vertex cache/index cache after this element as well
+    // This is the most complex change since it can also result in different vertex counts
+    // If the element outgrows its reserved range everything after this element has to be moved as well
     UI_ELEMENT_CHANGE_CONTENT = 1 << 3,
 };
 
@@ -91,7 +95,7 @@ struct UICore {
     // UIElementChangeType
     byte change_type;
 
-    // Explicit padding, for optimized 8 byte hashing algorithm
+    // Explicit padding
     byte _reserved[3];
 
     // 1-indexed, 0 = no function defined
@@ -112,28 +116,35 @@ struct UICore {
     // If next_offset == skip_offset the element has no children
     int32 skip_offset;
 
+    // Last direct child (0 = no children), new children are linked behind it
+    int32 last_child_offset;
+
     // Incremental caching
-    // Where the vertices of this element are in the output of the last ui_cache() (= UILayout::ui_vertex_total)
-    // These members MUST stay at the end, they are not part of the change detection
+    // Where the vertices of this element are in the output of the last ui_cache() (= UILayout::ui_vertex_cache)
 
     // UILayout::cache_frame of the last ui_cache() that emitted this element (= copied or generated it)
     // The ranges below point into the output of exactly that ui_cache() call.
     // This does NOT mean the element is only re-usable for one frame: an unchanged element is copied every
     // ui_cache() and gets the new cache_frame each time, so it can be re-used for any number of frames.
     // It only becomes invalid if the element was NOT emitted by the last ui_cache() (e.g. it or a parent was hidden):
-    // the ranges then still point into an older output, which ui_vertex_total doesn't contain anymore.
+    // the ranges then still point into an older output, which doesn't exist anymore.
     uint32 cache_frame;
+
+    // The counts are the reserved size (>= the used size)
     int32 cache_vertex_start;
     int32 cache_vertex_count;
     int32 cache_index_start;
     int32 cache_index_count;
 
     // zindex of the first vertex and the zindex after the element
+    // @performance We could drop z from the ui, the elements are already drawn from back to front in one draw call.
+    // This means the depth test is disabled for the ui and every vertex gets the same z. The vertex format and the
+    // shaders stay the same.
+    // It would remove the depth writes, the depth clear before the ui, the z shift of copied elements and all zindex
+    // parameters. The performance gain is probably small, the main benefit is simpler code.
+    // Afterwards everything (incl. custom render functions) must be created from back to front.
     f32 cache_zindex_start;
     f32 cache_zindex_end;
-
-    // Hash of everything the vertices depend on
-    uint64 cache_hash;
 };
 
 #endif

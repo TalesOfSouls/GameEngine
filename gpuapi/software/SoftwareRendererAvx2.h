@@ -107,23 +107,67 @@ f32_8 soft_bayer(const SoftFragment& f) NO_EXCEPT
 }
 
 /**
+ * Texels + weights of a bilinear sample (clamp to edge) of 8 pixels
+ */
+struct SoftBilinear {
+    // Texel indices: top left, top right, bottom left, bottom right
+    int32_8 index[4];
+
+    // Position between the texels
+    f32_8 tx;
+    f32_8 ty;
+};
+
+FORCE_INLINE
+SoftBilinear soft_bilinear8(const SoftTexture* const tex, f32_8 u, f32_8 v) NO_EXCEPT
+{
+    const f32_8 fx = u * (f32) tex->width - 0.5f;
+    const f32_8 fy = v * (f32) tex->height - 0.5f;
+    const f32_8 x0f = floor(fx);
+    const f32_8 y0f = floor(fy);
+
+    const int32_8 zero = init_zero_int32_8();
+    const int32_8 one = init_value_int32_8(1);
+    const int32_8 x_max = init_value_int32_8(tex->width - 1);
+    const int32_8 y_max = init_value_int32_8(tex->height - 1);
+    const int32_8 xi = to_int32_8(x0f);
+    const int32_8 yi = to_int32_8(y0f);
+
+    const int32_8 x0 = clamp(zero, xi, x_max);
+    const int32_8 x1 = clamp(zero, xi + one, x_max);
+    const int32_8 row0 = clamp(zero, yi, y_max) * tex->width;
+    const int32_8 row1 = clamp(zero, yi + one, y_max) * tex->width;
+
+    SoftBilinear out;
+    out.index[0] = row0 + x0;
+    out.index[1] = row0 + x1;
+    out.index[2] = row1 + x0;
+    out.index[3] = row1 + x1;
+    out.tx = fx - x0f;
+    out.ty = fy - y0f;
+
+    return out;
+}
+
+/**
  * soft_sample_alpha() for the lanes of mask (other lanes = 0)
  */
 static inline
 f32_8 soft_sample_alpha8(const SoftTexture* const tex, f32_8 u, f32_8 v, f32_8 mask) NO_EXCEPT
 {
-    alignas(32) f32 us[SOFT_LANES];
-    alignas(32) f32 vs[SOFT_LANES];
-    alignas(32) f32 out[SOFT_LANES];
-    unload_f32_8(u, us);
-    unload_f32_8(v, vs);
+    const SoftBilinear s = soft_bilinear8(tex, u, v);
+    const int32* const texels = (const int32 *) tex->pixels;
 
-    const int32 bits = which_true(mask);
-    for (int32 l = 0; l < SOFT_LANES; ++l) {
-        out[l] = (bits & (1 << l)) ? soft_sample_alpha(tex, us[l], vs[l]) : 0.0f;
+    // Alpha = highest byte of the (little endian) texel
+    f32_8 a[4];
+    for (int32 i = 0; i < 4; ++i) {
+        a[i] = to_f32_8((gather_int32_8(texels, s.index[i]) >> 24) & 0xFF);
     }
 
-    return load_f32_8(out);
+    const f32_8 top = a[0] + (a[1] - a[0]) * s.tx;
+    const f32_8 bottom = a[2] + (a[3] - a[2]) * s.tx;
+
+    return ((top + (bottom - top) * s.ty) * (1.0f / 255.0f)) & mask;
 }
 
 /**
@@ -135,28 +179,35 @@ void soft_sample_rgba8(
     f32_8 u, f32_8 v, f32_8 mask, f32_8* const rgba
 ) NO_EXCEPT
 {
-    alignas(32) f32 us[SOFT_LANES];
-    alignas(32) f32 vs[SOFT_LANES];
-    alignas(32) f32 out[4][SOFT_LANES];
-    unload_f32_8(u, us);
-    unload_f32_8(v, vs);
+    const SoftBilinear s = soft_bilinear8(tex, u, v);
+    const int32* const texels = (const int32 *) tex->pixels;
 
-    const int32 bits = which_true(mask);
-    for (int32 l = 0; l < SOFT_LANES; ++l) {
-        f32 texel[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        if (bits & (1 << l)) {
-            soft_sample_rgba(r, tex, us[l], vs[l], texel);
-        }
-
-        out[0][l] = texel[0];
-        out[1][l] = texel[1];
-        out[2][l] = texel[2];
-        out[3][l] = texel[3];
-    }
+    const f32_8 one = init_value_f32_8(1.0f);
+    const f32_8 weights[4] = {
+        (one - s.tx) * (one - s.ty),
+        s.tx * (one - s.ty),
+        (one - s.tx) * s.ty,
+        s.tx * s.ty
+    };
 
     for (int32 c = 0; c < 4; ++c) {
-        rgba[c] = load_f32_8(out[c]);
+        rgba[c] = init_zero_f32_8();
     }
+
+    for (int32 i = 0; i < 4; ++i) {
+        const int32_8 texel = gather_int32_8(texels, s.index[i]);
+
+        rgba[0] = rgba[0] + gather_f32_8(r->srgb_decode, texel & 0xFF) * weights[i];
+        rgba[1] = rgba[1] + gather_f32_8(r->srgb_decode, (texel >> 8) & 0xFF) * weights[i];
+        rgba[2] = rgba[2] + gather_f32_8(r->srgb_decode, (texel >> 16) & 0xFF) * weights[i];
+        rgba[3] = rgba[3] + to_f32_8((texel >> 24) & 0xFF) * weights[i];
+    }
+
+    for (int32 c = 0; c < 3; ++c) {
+        rgba[c] = rgba[c] & mask;
+    }
+
+    rgba[3] = (rgba[3] * (1.0f / 255.0f)) & mask;
 }
 
 /**
@@ -222,7 +273,7 @@ void soft_raster_tri8(
         f.py = y;
         f.y = init_value_f32_8((f32) y + 0.5f);
 
-        // Row part of the edge functions (same operation order for every primitive, see soft_setup_polygon())
+        // Row part of the edge functions (same operation order for every primitive)
         f32_8 er[4];
         for (int32 i = 0; i < 4; ++i) {
             er[i] = simd_fma(eb[i], f.y, ec[i]);

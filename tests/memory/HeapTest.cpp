@@ -168,7 +168,7 @@ static void test_heap_push_pop_mixed() {
 }
 
 static void test_heap_swap() {
-    // heap_swap is part of the API and is also used by heapify_up/down
+    // heap_swap is part of the API
     int32 a = 1;
     int32 b = 2;
     int32 helper = 0;
@@ -279,6 +279,77 @@ static void test_heap_duplicates() {
     heap_free(&heap);
 }
 
+struct HeapTestElement {
+    int32 value;
+    byte data[36];
+};
+
+// Many elements that are bigger than the compared value
+static void test_heap_random() {
+    Heap heap = {};
+    heap_alloc(&heap, sizeof(HeapTestElement), 500, 500, heap_compare_int);
+
+    uint32 seed = 7;
+    int32 wrong = 0;
+    for (int32 round = 0; round < 4; ++round) {
+        while (heap.size < heap.capacity) {
+            seed = seed * 1664525 + 1013904223;
+
+            HeapTestElement element = {};
+            element.value = (int32) (seed >> 16) % 300;
+            memset(element.data, element.value & 0xFF, sizeof(element.data));
+            heap_push(&heap, &element);
+        }
+
+        // The last round removes all elements
+        const uint64 remaining = round == 3 ? 0 : 200;
+        int32 last = INT32_MAX;
+        while (heap.size > remaining) {
+            HeapTestElement out = {};
+            heap_pop(&heap, &out);
+
+            wrong += out.value > last;
+            wrong += out.data[0] != (byte) (out.value & 0xFF) || out.data[35] != (byte) (out.value & 0xFF);
+            last = out.value;
+        }
+    }
+
+    TEST_EQUALS(wrong, 0);
+    TEST_EQUALS(heap.size, 0);
+
+    heap_free(&heap);
+}
+
+// Restore the order after changing an element inside of the heap
+static void test_heap_heapify() {
+    Heap heap = {};
+    heap_alloc(&heap, sizeof(int32), 8, 8, heap_compare_int);
+
+    const int32 values[] = {50, 40, 30, 20, 10};
+    for (uint32 i = 0; i < ARRAY_COUNT(values); ++i) {
+        heap_push(&heap, &values[i]);
+    }
+
+    ((int32 *) heap.elements)[4] = 60;
+    heapify_up(&heap, 4);
+    TEST_EQUALS(*(int32 *) heap_peek(&heap), 60);
+
+    ((int32 *) heap.elements)[0] = 5;
+    heapify_down(&heap, 0);
+
+    const int32 expected[] = {50, 40, 30, 20, 5};
+    int32 wrong = 0;
+    for (uint32 i = 0; i < ARRAY_COUNT(expected); ++i) {
+        int32 out = 0;
+        heap_pop(&heap, &out);
+        wrong += out != expected[i];
+    }
+
+    TEST_EQUALS(wrong, 0);
+
+    heap_free(&heap);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -300,6 +371,8 @@ int main() {
     TEST_RUN(test_heap_init);
     TEST_RUN(test_heap_peek);
     TEST_RUN(test_heap_duplicates);
+    TEST_RUN(test_heap_random);
+    TEST_RUN(test_heap_heapify);
 
     TEST_FINALIZE();
 

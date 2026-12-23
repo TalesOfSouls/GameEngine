@@ -3,7 +3,7 @@
  *
  * Same api as platform/linux/DisplayServer.cpp, which is used by platform/linux/SystemInfo.cpp.
  * Android has exactly one display for the application: the screen, its size = size of the native window.
- * The size is updated by the window (android_display_update), resolution changes aren't possible.
+ * The size is updated by the window with android_display_update(), resolution changes aren't possible.
  *
  * @copyright Jingga
  * @license   OMS License 2.0

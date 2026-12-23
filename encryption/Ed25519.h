@@ -175,7 +175,7 @@ void ed25519_point_select(ed25519_point p, ed25519_point q, byte b) NO_EXCEPT
  * Compressed form: y with the parity of x in the top bit
  */
 static inline
-void ed25519_point_pack(byte* const r, ed25519_point p) NO_EXCEPT
+void ed25519_point_pack(byte r[32], ed25519_point p) NO_EXCEPT
 {
     x25519_fe tx;
     x25519_fe ty;
@@ -192,7 +192,7 @@ void ed25519_point_pack(byte* const r, ed25519_point p) NO_EXCEPT
  * p = s * q (constant time ladder, q is modified)
  */
 static inline
-void ed25519_scalar_mult(ed25519_point p, ed25519_point q, const byte* const s) NO_EXCEPT
+void ed25519_scalar_mult(ed25519_point p, ed25519_point q, const byte s[32]) NO_EXCEPT
 {
     ed25519_fe_set(p[0], 0);
     ed25519_fe_set(p[1], 1);
@@ -213,7 +213,7 @@ void ed25519_scalar_mult(ed25519_point p, ed25519_point q, const byte* const s) 
  * p = s * B
  */
 static inline
-void ed25519_scalar_base(ed25519_point p, const byte* const s) NO_EXCEPT
+void ed25519_scalar_base(ed25519_point p, const byte s[32]) NO_EXCEPT
 {
     ed25519_point q;
     ed25519_fe_copy(q[0], ED25519_BASE_X);
@@ -228,7 +228,7 @@ void ed25519_scalar_base(ed25519_point p, const byte* const s) NO_EXCEPT
  * r = x mod L (x is a 512 bit number in 64 limbs of 8 bits, it's destroyed)
  */
 static inline
-void ed25519_mod_l(byte* const r, int64* const x) NO_EXCEPT
+void ed25519_mod_l(byte r[32], int64 x[64]) NO_EXCEPT
 {
     for (int32 i = 63; i >= 32; --i) {
         int64 carry = 0;
@@ -265,7 +265,7 @@ void ed25519_mod_l(byte* const r, int64* const x) NO_EXCEPT
  * Reduces a 64 byte hash mod L (in place, the result are the first 32 bytes)
  */
 static inline
-void ed25519_reduce(byte* const r) NO_EXCEPT
+void ed25519_reduce(byte r[64]) NO_EXCEPT
 {
     int64 x[64];
     for (int32 i = 0; i < 64; ++i) {
@@ -282,7 +282,7 @@ void ed25519_reduce(byte* const r) NO_EXCEPT
  * @return bool False if the bytes are not a point on the curve
  */
 static inline
-bool ed25519_point_unpack_negative(ed25519_point r, const byte* const p) NO_EXCEPT
+bool ed25519_point_unpack_negative(ed25519_point r, const byte p[32]) NO_EXCEPT
 {
     x25519_fe t;
     x25519_fe chk;
@@ -340,7 +340,7 @@ bool ed25519_point_unpack_negative(ed25519_point r, const byte* const p) NO_EXCE
  * Secret scalar and nonce prefix of a seed
  */
 static inline
-void ed25519_expand_seed(byte* const expanded, const byte* const seed) NO_EXCEPT
+void ed25519_expand_seed(byte expanded[SHA512_DIGEST_SIZE], const byte seed[ED25519_SEED_SIZE]) NO_EXCEPT
 {
     sha512_hash(seed, ED25519_SEED_SIZE, expanded);
 
@@ -357,7 +357,7 @@ void ed25519_expand_seed(byte* const expanded, const byte* const seed) NO_EXCEPT
  * @param const byte* seed       Private key (ED25519_SEED_SIZE random bytes)
  */
 inline
-void ed25519_public_key(byte* const __restrict public_key, const byte* const __restrict seed) NO_EXCEPT
+void ed25519_public_key(byte public_key[ED25519_PUBLIC_KEY_SIZE], const byte seed[ED25519_SEED_SIZE]) NO_EXCEPT
 {
     byte expanded[SHA512_DIGEST_SIZE];
     ed25519_expand_seed(expanded, seed);
@@ -376,15 +376,15 @@ void ed25519_public_key(byte* const __restrict public_key, const byte* const __r
  * @param const byte* message    Message
  * @param size_t      length     Message length
  * @param const byte* seed       Private key
- * @param const byte* public_key Public key of the seed (ed25519_public_key(), passed in so it isn't computed again)
+ * @param const byte* public_key Public key of the seed from ed25519_public_key() (passed in so it isn't computed again)
  */
 inline
 void ed25519_sign(
-    byte* const __restrict signature,
+    byte signature[ED25519_SIGNATURE_SIZE],
     const byte* const __restrict message,
     size_t length,
-    const byte* const __restrict seed,
-    const byte* const __restrict public_key
+    const byte seed[ED25519_SEED_SIZE],
+    const byte public_key[ED25519_PUBLIC_KEY_SIZE]
 ) NO_EXCEPT
 {
     byte expanded[SHA512_DIGEST_SIZE];
@@ -449,10 +449,10 @@ void ed25519_sign(
  */
 inline
 bool ed25519_verify(
-    const byte* const __restrict signature,
+    const byte signature[ED25519_SIGNATURE_SIZE],
     const byte* const __restrict message,
     size_t length,
-    const byte* const __restrict public_key
+    const byte public_key[ED25519_PUBLIC_KEY_SIZE]
 ) NO_EXCEPT
 {
     // S must be canonical (S < L), otherwise S + L would be a second valid signature

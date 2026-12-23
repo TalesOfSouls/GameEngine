@@ -23,9 +23,9 @@
 //      footer:         footer cell strings (0 = no footer)
 // Static tables store the cell strings of a row as string list, dynamic tables as fixed size cells
 //
-// Static tables (cell_capacity = 0): every added row stores its strings once (ui_table_add_row)
+// Static tables (cell_capacity = 0): every added row stores its strings once
 // Dynamic tables (cell_capacity > 0): every cell has a fixed size buffer that is reserved at creation
-//      -> the content can be changed at any time without using more memory (ui_table_set_cell, ui_table_set_row_count)
+//      -> the content can be changed at any time without using more memory
 //      e.g. profiler, log output, stats that change every frame
 //
 // Virtual tables (dynamic table with row_count > row_capacity, e.g. a list with thousands of entries):

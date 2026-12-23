@@ -83,7 +83,7 @@ struct DisplayInfo {
     bool is_primary;
 };
 
-// Desktop area of a monitor (created by display_monitor_get)
+// Desktop area of a monitor from display_monitor_get()
 struct DisplayMonitor {
     // Platform name of the monitor (e.g. \\.\DISPLAY1 on windows), same as DisplayInfo::name
     char name[48];

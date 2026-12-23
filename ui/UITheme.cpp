@@ -43,7 +43,7 @@
  *          atlas: 04000002     <- ui texture atlas (.atlastxt asset) for the images of the layouts
  * The archive is part of the id (high byte) -> a theme can use its own assets or the assets of the application
  * Not defined = the font/atlas of another theme is used (e.g. a scene theme uses the general theme font)
- * The assets are loaded or re-used (if already loaded) by the theme loader (cmd_theme_assets_load_sync()),
+ * The assets are loaded or re-used (if already loaded) by the theme loader cmd_theme_assets_load_sync(),
  * incl. the font/atlas textures (UITheme::font_texture, atlas_texture) that the render thread uploads.
  * Nothing else loads the font/ui atlas.
  */
@@ -214,7 +214,7 @@ bool ui_theme_from_txt(UITheme* const __restrict theme, const char* __restrict t
     }
 
     // Everything is zeroed, not only the hash map: the memory (incl. alignment gaps + unused nodes) is written into
-    // .themebin files + asset archives (theme_to_data), otherwise the files contain random memory
+    // .themebin files + asset archives, otherwise the files contain random memory
     memset(theme->data, 0, total);
     hashmap_init(&theme->hash_map, capacity, theme->data, UI_THEME_HASHMAP_ALIGNMENT);
 

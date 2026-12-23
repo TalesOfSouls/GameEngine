@@ -91,7 +91,7 @@ void hmac_sha256_update(HmacSha256Context* const __restrict ctx, const void* con
  * @param byte*              digest Output buffer (HMAC_SHA256_DIGEST_SIZE bytes)
  */
 inline
-void hmac_sha256_final(HmacSha256Context* const __restrict ctx, byte* const __restrict digest) NO_EXCEPT
+void hmac_sha256_final(HmacSha256Context* const __restrict ctx, byte digest[HMAC_SHA256_DIGEST_SIZE]) NO_EXCEPT
 {
     byte inner_digest[SHA256_DIGEST_SIZE];
     sha256_final(&ctx->inner, inner_digest);
@@ -117,7 +117,7 @@ void hmac_sha256(
     size_t key_size,
     const void* const __restrict data,
     size_t length,
-    byte* const __restrict digest
+    byte digest[HMAC_SHA256_DIGEST_SIZE]
 ) NO_EXCEPT
 {
     HmacSha256Context ctx;
@@ -143,7 +143,7 @@ bool hmac_sha256_verify(
     size_t key_size,
     const void* const __restrict data,
     size_t length,
-    const byte* const __restrict expected
+    const byte expected[HMAC_SHA256_DIGEST_SIZE]
 ) NO_EXCEPT
 {
     byte digest[HMAC_SHA256_DIGEST_SIZE];

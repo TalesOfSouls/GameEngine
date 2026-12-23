@@ -15,7 +15,7 @@
 
 #include "../architecture/Intrinsics.h"
 
-// rdtsc ticks (intrin_timestamp_counter(), unit of the performance profiler) per microsecond
+// rdtsc ticks from intrin_timestamp_counter() (unit of the performance profiler) per microsecond
 // Set once by time_ticks_per_us_init() (0 = not measured), libraries get it from the app (DebugContainer::ticks_per_us)
 static f64 _time_ticks_per_us = 0.0;
 

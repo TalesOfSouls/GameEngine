@@ -23,7 +23,7 @@
  * On other systems we handle this at compile time. This means all the SIMD code is usually written in a way
  * that supports runtime paths (if possible) or compiletime paths (if not possible).
  *
- * @param uint64 cpu_features Cpu information (cpu_info_features())
+ * @param uint64 cpu_features Cpu information from cpu_info_features()
  *
  * @return int32 16 (AVX512), 8 (AVX2), 4 (SSE4.2/NEON), SVE width or 1, limited to what the program was compiled with
  */

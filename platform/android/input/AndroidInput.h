@@ -354,8 +354,8 @@ void input_android_mouse_buttons(Input* const input, int32 buttons, uint64 time)
  * Converts the input events of the window into the input states
  *
  * The touch controls of the input (Input::touch_controls, on screen sticks + buttons) take the pointers that
- * start on them first, the other pointers emulate the mouse (input_android_touch)
- * The caller creates the controller state of the touch controls (touch_controls_controller())
+ * start on them first, the other pointers emulate the mouse
+ * The caller creates the controller state of the touch controls with touch_controls_controller()
  *
  * @param WindowPlatform*   platform_window Window (the events are consumed)
  * @param Input*            states          Input states

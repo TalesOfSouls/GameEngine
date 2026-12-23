@@ -70,8 +70,9 @@ uint64 cpu_info_features() {
     uint32 edx81 = (uint32) cpu_info[3];
 
     // Map ECX extended features
-    if (ecx81 & (1 << 5)) feature_bitfield |= CPU_FEATURE_LZCNT;
-    if (ecx81 & (1 << 6)) feature_bitfield |= CPU_FEATURE_ABM;
+    // ABM = LZCNT + POPCNT, both vendors report it with the LZCNT bit
+    if (ecx81 & (1 << 5)) feature_bitfield |= CPU_FEATURE_LZCNT | CPU_FEATURE_ABM;
+    if (ecx81 & (1 << 6)) feature_bitfield |= CPU_FEATURE_SSE4a;
     if (ecx81 & (1 << 11)) feature_bitfield |= CPU_FEATURE_XOP;
     if (ecx81 & (1 << 21)) feature_bitfield |= CPU_FEATURE_TBM;
 
@@ -81,6 +82,25 @@ uint64 cpu_info_features() {
     if (edx81 & (1 << 27)) feature_bitfield |= CPU_FEATURE_RDTSCP;
     if (edx81 & (1 << 30)) feature_bitfield |= CPU_FEATURE_3DNOWEXT;
     if (edx81 & (1U << 31)) feature_bitfield |= CPU_FEATURE_3DNOW;
+
+    // The AVX2 and AVX512 code paths assume FMA without checking for it
+    // Otherwise we would have to handle another branch in SIMD code for very rare situations
+    // -> The CPU kind of must support FMA when using AVX2/AVX512F
+    ASSERT_TRUE(
+        !(feature_bitfield & (CPU_FEATURE_AVX2 | CPU_FEATURE_AVX512F))
+        || (feature_bitfield & CPU_FEATURE_FMA)
+    );
+
+    // Release builds fall back to SSE instead of crashing with an illegal instruction
+    // However, this is only an indirect fix because we calculate the step size based on this
+    // If a developer is not relying on the step size but on the macros, that dev is doomed!
+    if (!(feature_bitfield & CPU_FEATURE_FMA)) {
+        feature_bitfield &= ~(uint64) (
+            CPU_FEATURE_AVX2
+            | CPU_FEATURE_AVX512F | CPU_FEATURE_AVX512PF
+            | CPU_FEATURE_AVX512ER | CPU_FEATURE_AVX512CD
+        );
+    }
 
     return feature_bitfield;
 }

@@ -444,8 +444,8 @@ void ui_panel_cache(
 
 /**
  * Called by ui_cache() after the subtree of a scroll panel was cached
- *      1. updates the content size (the children are calculated now)
- *      2. draws the scrollbars on top of the content
+ *
+ * The children are calculated now, so we can update the content size and draw the scrollbars on top of the content.
  *
  * @return bool true if the content size changed (-> the ui needs another ui_cache() since the scrollbars may change)
  */
@@ -460,6 +460,7 @@ bool ui_panel_scroll_finish(
 {
     PROFILE_DEBUG(PROFILE_UI_CACHE_SCROLLBAR);
 
+    const v4_f32 old_viewport = ui_panel_viewport(panel);
     const v2_f32 content_size = ui_panel_content_extent(layout, panel);
     const bool changed = content_size.x != panel->content_size.x || content_size.y != panel->content_size.y;
     panel->content_size = content_size;
@@ -472,6 +473,11 @@ bool ui_panel_scroll_finish(
     };
     const bool scroll_changed = scroll.x != panel->scroll.x || scroll.y != panel->scroll.y;
     panel->scroll = scroll;
+
+    // The children were calculated + clipped for the old viewport -> the next ui_cache() has to re-generate them
+    if (scroll_changed || viewport.width != old_viewport.width || viewport.height != old_viewport.height) {
+        panel->core.change_type |= UI_ELEMENT_CHANGE_POS;
+    }
 
     UIScrollInfo info;
 

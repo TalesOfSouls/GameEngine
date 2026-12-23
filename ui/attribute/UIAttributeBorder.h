@@ -33,9 +33,8 @@ enum UIBorderCorner : byte {
     UI_BORDER_CORNER_SIZE,
 };
 
-// A border is either
-//      1. a solid color border (sampler == UI_SAMPLER_NONE), the width of every side is the thickness of its edge
-//      2. a 9-slice border made from 8 atlas images (corners keep their size, edges get stretched)
+// A border is either a solid color border (sampler == UI_SAMPLER_NONE), where the width of every side is the thickness
+// of its edge, or a 9-slice border made from 8 atlas images (corners keep their size, edges get stretched)
 //
 // The atlas data is resolved once and stored inline (unorm16 uv)
 // This way rendering never has to look up the atlas

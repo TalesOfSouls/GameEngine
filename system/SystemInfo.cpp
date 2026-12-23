@@ -73,7 +73,7 @@ void hardware_id_cpu_fill(HardwareId* const id) NO_EXCEPT
 {
     ASSERT_TRUE(id);
     #if defined(__aarch64__) || defined(_M_ARM64)
-        // CPUID isn't available on ARM; the system UUID remains the primary id.
+        // ARM has no CPUID, so we have to rely on the system UUID as primary id
         id->cpu_id[0] = '\0';
     #else
     uint32 regs[4];

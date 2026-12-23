@@ -3,7 +3,7 @@
 #define COMS_NETWORK_PACKET_TYPES_H
 
 // Message types of the game protocol: the type of a message in a NetBatch (NetBatch.h), every datagram is a network
-// envelope (NetPacket.h). Implemented messages (net_packet_write()/net_packet_read()):
+// envelope (NetPacket.h). Messages with net_packet_write()/net_packet_read() functions:
 //      PACKET_TYPE_MOB_STATE_SNAPSHOT  MobStateSnapshot    mob/MobStatePacket.h
 //      PACKET_TYPE_MOB_STATE_DELTA     MobStateDelta       mob/MobStatePacket.h
 //      PACKET_TYPE_MOB_LOOKS           PlayerInfo          mob/player/PlayerInfoPacket.h

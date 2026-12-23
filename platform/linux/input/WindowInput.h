@@ -1,7 +1,7 @@
 /**
  * Input events of the linux windows (X11 + Wayland)
  *
- * The X11 events/wayland listeners add their events to WindowPlatform::input_events (window_events_process),
+ * The X11 events/wayland listeners add their events to WindowPlatform::input_events,
  * the input handling (LinuxInput.h) converts them into the Input states once per tick
  * (same purpose as the raw input buffer on windows).
  *
@@ -227,7 +227,7 @@ void x11_input_context_create(DisplayServer* const __restrict server, WindowPlat
 static inline
 void x11_input_pointer_position(WindowPlatform* const platform_window, int32 x, int32 y) NO_EXCEPT
 {
-    // Our own pointer movement (window_mouse_warp) is no mouse movement
+    // A pointer movement by window_mouse_warp() is no mouse movement
     // Events that were created before the warp still belong to the old position
     const bool warped = platform_window->mouse_warp_pending
         && x == platform_window->mouse_warp_x
@@ -431,7 +431,7 @@ bool x11_input_event_handle(WindowPlatform* const __restrict platform_window, X1
         } return true;
         case X11_ENTER_NOTIFY: {
             // The pointer was moved outside of the window -> new position but no mouse movement
-            // Grabs (window_mouse_clip) also create crossing events
+            // Grabs by window_mouse_clip() also create crossing events
             if (event->xcrossing.mode == X11_NOTIFY_NORMAL) {
                 platform_window->mouse_x = event->xcrossing.x;
                 platform_window->mouse_y = event->xcrossing.y;
@@ -659,7 +659,7 @@ static void zwp_relative_pointer_handle_motion(void*, void*, uint32, uint32, int
     platform_window->mouse_rest_y -= y * 256;
 
     if (x || y) {
-        // The compositor keeps the cursor inside of the window (window_mouse_clip)
+        // The compositor keeps the cursor inside of the window
         platform_window->mouse_x += x;
         platform_window->mouse_y += y;
         window_input_mouse_move(platform_window, WINDOW_INPUT_EVENT_MOUSE_MOVE_RELATIVE, x, y);
@@ -904,7 +904,7 @@ static const WlDataSourceListener _wl_data_source_listener = {
 };
 
 /**
- * Publishes our clipboard text (clipboard_set)
+ * Publishes our clipboard text
  */
 static inline
 void wl_clipboard_publish(DisplayServer* const server) NO_EXCEPT
@@ -1053,7 +1053,7 @@ void wl_input_objects_update(DisplayServer* const server) NO_EXCEPT
 }
 
 /**
- * Applies the requested states of the window + key repeat (window_events_process)
+ * Applies the requested states of the window + key repeat
  */
 static inline
 void wl_input_update(DisplayServer* const __restrict server, WindowPlatform* const __restrict platform_window) NO_EXCEPT

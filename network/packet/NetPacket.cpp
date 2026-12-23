@@ -151,7 +151,7 @@ bool net_packet_peek(const byte* const __restrict in, int32 size, NetHeader* con
  * Unique per key since every direction has its own key and the sequence is never reused.
  */
 FORCE_INLINE
-void net_nonce(byte* const nonce, uint32 connection_id, uint32 sequence) NO_EXCEPT
+void net_nonce(byte nonce[AEAD_CHACHA20_POLY1305_NONCE_SIZE], uint32 connection_id, uint32 sequence) NO_EXCEPT
 {
     write_le(nonce, (uint32) 0);
     write_le(nonce + 4, connection_id);
@@ -176,7 +176,7 @@ void net_nonce(byte* const nonce, uint32 connection_id, uint32 sequence) NO_EXCE
  */
 inline
 int32 net_packet_seal(
-    byte* const __restrict out,
+    byte out[NET_MAX_PACKET_SIZE],
     NetHeader* const __restrict header,
     const byte* const __restrict payload,
     uint16 size,
@@ -259,7 +259,7 @@ int32 net_packet_open(
     NetHeader* const __restrict header,
     const byte* const __restrict key,
     uint32 sequence,
-    byte* const __restrict payload
+    byte payload[NET_MAX_PAYLOAD_SIZE]
 ) NO_EXCEPT
 {
     if (!net_packet_peek(in, size, header)) {

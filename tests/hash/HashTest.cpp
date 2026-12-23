@@ -61,6 +61,25 @@ static void test_crc32_software() {
     TEST_MEMORY_EQUALS(generated, crc_table, sizeof(crc_table));
 }
 
+// crc32_hash() uses PCLMULQDQ if the build supports it (/arch:AVX2, -mpclmul): same result for all lengths + alignments
+static void test_crc32_hash() {
+    TEST_EQUALS(crc32_hash((const byte *) "123456789", 9), 0xCBF43926);
+    TEST_EQUALS(crc32_hash((const byte *) "", 0), 0x00000000);
+
+    byte data[600 + 16];
+    for (int32 i = 0; i < (int32) sizeof(data); ++i) {
+        data[i] = (byte) ((i * 31) ^ (i >> 3));
+    }
+
+    int32 wrong = 0;
+    for (uint32 length = 0; length <= 600; ++length) {
+        const byte* const start = data + (length & 15);
+        wrong += crc32_hash(start, length) != crc32_software_u8(start, length);
+    }
+
+    TEST_EQUALS(wrong, 0);
+}
+
 // crc32_intrin_* uses the CRC32C instruction (Castagnoli), so it is NOT interchangeable
 // with crc32_software_* (CRC-32). The different word sizes however have to agree.
 static void test_crc32_intrin_consistency() {
@@ -453,6 +472,7 @@ int main() {
     TEST_INIT(128);
 
     TEST_RUN(test_crc32_software);
+    TEST_RUN(test_crc32_hash);
     TEST_RUN(test_crc32_intrin_consistency);
     TEST_RUN(test_hash_downscale_64);
     TEST_RUN(test_general_hash_strings);

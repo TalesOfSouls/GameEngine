@@ -42,7 +42,7 @@ int32 ui_buffer_reserve(UILayout* const layout, int32 size, int32 alignment) NO_
  *      characters[capacity]    <- the returned offset, always \0 terminated
  *
  * The offset points to a normal C string -> code that only reads the text doesn't have to care about the header.
- * The length is available without strlen (ui_string_get).
+ * The length is available without strlen, ui_string_get() returns it with the text.
  *
  * WARNING: Code that changes the characters directly must update the length
  *

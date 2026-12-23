@@ -10,8 +10,11 @@
 #include "../../stdlib/Stdlib.h"
 #include <d3d12.h>
 
-struct FrameInFlight {
-    ID3D12Resource* framebuffer;
+struct DirectXFrame {
+    ID3D12CommandAllocator* allocator;
+
+    // Fence value of the last submit of this slot (0 = never submitted)
+    uint64 fence_value;
 };
 
 #endif

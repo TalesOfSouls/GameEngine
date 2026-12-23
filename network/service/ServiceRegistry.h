@@ -179,9 +179,9 @@ ServiceEntry* service_registry_find_by_server(
  *
  * @param ServiceRegistry*               registry      Registry
  * @param const ServiceHandshakeRequest* request       Handshake
- * @param const byte*                    ip            Service ip (16 bytes)
+ * @param const byte*                    ip            Service ip (16 bytes), optional
  * @param uint32                         connection_id Internal connection of the handshake
- * @param uint64                         now_us        Monotonic time (time_mu())
+ * @param uint64                         now_us        Monotonic time from time_mu()
  *
  * @return ServiceEntry* Registered service or NULL if the registry is full
  */
@@ -253,7 +253,7 @@ ServiceEntry* service_registry_register(
  * @param uint32           service_id Service id
  * @param uint32           players    Active players
  * @param uint8            state      ServiceState
- * @param uint64           now_us     Monotonic time (time_mu())
+ * @param uint64           now_us     Monotonic time from time_mu()
  *
  * @return bool True if the service exists
  */
@@ -282,7 +282,7 @@ bool service_registry_heartbeat(
  * Remove services that did not heartbeat in time
  *
  * @param ServiceRegistry* registry   Registry
- * @param uint64           now_us     Monotonic time (time_mu())
+ * @param uint64           now_us     Monotonic time from time_mu()
  * @param uint64           timeout_us Time without heartbeat before removal (microseconds)
  *
  * @return uint32 Amount of removed services

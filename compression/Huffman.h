@@ -1,4 +1,9 @@
 /**
+ * Huffman coding for 0-terminated texts
+ *
+ * Only the code lengths are stored, the codes are canonical: they are assigned in the order
+ * of the code length + character. Therefore, the lengths are sufficient to create the same codes again.
+ *
  * @copyright Jingga
  * @license   OMS License 2.0
  * @link      https://jingga.app
@@ -8,222 +13,293 @@
 #define COMS_COMPRESSION_HUFFMAN_H
 
 #include "../stdlib/Stdlib.h"
-#include "../utils/BitUtils.h"
 
-struct HuffmanNode {
-    HuffmanNode* left;
-    HuffmanNode* right;
-    int32 frequency;
-    byte character;
-};
+// Size of the dumped table (1 code length per character)
+#define HUFFMAN_TABLE_SIZE 256
+
+// Longest supported code. The depth of the tree is limited by the text size (fibonacci frequencies are the worst case):
+// int32 frequencies can't create codes with more than 45 bits
+#define HUFFMAN_CODE_LENGTH_MAX 56
 
 struct Huffman {
-    HuffmanNode pool[512];
-    HuffmanNode priority_queue[511];
-    HuffmanNode** pq; // 1 indexed array (see huffman_init)
-    int32 node_count;
-    int32 pq_end;
+    // Codes, the first bit of the code is the highest of the code_length bits
+    uint64 code[256];
 
-    char buffer[1024]; // Contains the actual table data
-    char* code[256];   // Contains a pointer per ASCII character to the huffman code sequence
+    // 0 = character is not part of the table
+    byte code_length[256];
+
+    // Decoding tree, root = 0, child[bit]: > 0 = inner node, < 0 = character (~child), 0 = invalid code
+    int16 tree[256][2];
 };
 
-// We could combine this function with the one below but this would introduce a if != 0 check for the frequency
-// I would assume the current version is faster since we avoid a branch
+/**
+ * Creates the codes + the decoding tree based on the code lengths
+ *
+ * @param Huffman* hf Huffman table with code lengths
+ */
 static inline
-HuffmanNode* huffman_node_create(Huffman* hf, int32 frequency, byte character, HuffmanNode* left, HuffmanNode* right) NO_EXCEPT
+void huffman_codes_build(Huffman* const hf) NO_EXCEPT
 {
-    HuffmanNode* node = hf->pool + hf->node_count++;
-    node->character = character;
-    node->frequency = frequency;
+    memset(hf->code, 0, sizeof(hf->code));
+    memset(hf->tree, 0, sizeof(hf->tree));
 
-    return node;
-}
+    uint64 code = 0;
+    int16 node_count = 1;
 
-// Same as other function but frequency = 0
-static inline
-HuffmanNode* huffman_node_create(Huffman* hf, byte character, HuffmanNode* left, HuffmanNode* right) NO_EXCEPT
-{
-    HuffmanNode* node = hf->pool + hf->node_count++;
-    node->left = left;
-    node->right = right;
-    node->frequency = left->frequency + right->frequency;
+    for (int32 length = 1; length <= HUFFMAN_CODE_LENGTH_MAX; ++length) {
+        code <<= 1;
 
-    return node;
-}
-
-static inline
-void huffman_node_insert(Huffman* hf, HuffmanNode* node) NO_EXCEPT
-{
-    int32 child_id;
-    int32 parent_id = hf->pq_end++;
-
-    while ((child_id = parent_id / 2) && hf->pq[child_id]->frequency <= node->frequency) {
-        hf->pq[parent_id] = hf->pq[child_id];
-        parent_id = child_id;
-    }
-
-    hf->pq[parent_id] = node;
-}
-
-static
-HuffmanNode* huffman_node_remove(Huffman* hf) NO_EXCEPT
-{
-    int32 parent_id = 1;
-    int32 left_child_id;
-    HuffmanNode* min_node = hf->pq[parent_id];
-
-    if (hf->pq_end < 2) {
-        return 0;
-    }
-
-    --hf->pq_end;
-
-    while ((left_child_id = parent_id * 2) < hf->pq_end) {
-        // Branchless increment
-        left_child_id += (int32) (left_child_id + 1 < hf->pq_end
-            && hf->pq[left_child_id + 1]->frequency < hf->pq[left_child_id]->frequency
-        );
-
-        hf->pq[parent_id] = hf->pq[left_child_id];
-        parent_id = left_child_id;
-    }
-
-    hf->pq[parent_id] = hf->pq[hf->pq_end];
-
-    return min_node;
-}
-
-static
-int64 huffman_code_build(Huffman* hf, HuffmanNode* root, char* code, int32 length, char* code_buffer, int32* buffer_position) NO_EXCEPT
-{
-    if (root->character) {
-        code[length] = 0;
-        memcpy(&code_buffer[*buffer_position], code, length + 1);
-        hf->code[root->character] = &code_buffer[*buffer_position];
-        *buffer_position += length + 1;
-
-        return;
-    }
-
-    code[length] = '0'; huffman_code_build(hf, root->left,  code, length + 1, code_buffer, buffer_position);
-    code[length] = '1'; huffman_code_build(hf, root->right, code, length + 1, code_buffer, buffer_position);
-}
-
-void huffman_init(Huffman* hf, const byte* in) NO_EXCEPT
-{
-    int32 frequency[256] = {};
-    int32 buffer_position = 0;
-    char temp_code[16];
-
-    // We artificially force the root element (usually the 0 element) to have the index 1.
-    hf->pq = (HuffmanNode **) (hf->priority_queue - 1);
-
-    while (*in) {
-        ++frequency[(byte) *in++];
-    }
-
-    for (int32 i = 0; i < 256; ++i) {
-        if (frequency[i]) {
-            huffman_node_insert(hf, huffman_node_create(hf, frequency[i], i, NULL, NULL));
-        }
-    }
-
-    while (hf->pq_end > 2) {
-        huffman_node_insert(hf, huffman_node_create(hf, 0, huffman_node_remove(hf), huffman_node_remove(hf)));
-    }
-
-    huffman_code_build(hf, hf->pq[1], temp_code, 0, hf->buffer, &buffer_position);
-}
-
-inline
-void huffman_dump(const Huffman* hf, byte* out)
-{
-    // dump the char -> code relations as relative indices
-    for (int i = 0; i < ARRAY_COUNT(hf->code); ++i) {
-        *((int64 *) out) = hf->code[i]
-            ? SWAP_ENDIAN_LITTLE(hf->code[i] - hf->buffer)
-            : SWAP_ENDIAN_LITTLE(-1);
-
-        out += sizeof(int64);
-    }
-
-    // dump the table codes
-    memcpy(out, hf->buffer, sizeof(char) * ARRAY_COUNT(hf->buffer));
-}
-
-inline
-void huffman_load(Huffman* hf, const byte* in)
-{
-    // load the char -> code relations and convert relative indices to pointers
-    for (int i = 0; i < ARRAY_COUNT(hf->code); ++i) {
-        const int64 value = SWAP_ENDIAN_LITTLE(*((int64 *) in));
-        in += sizeof(value);
-
-        if (value > -1) {
-            hf->code[i] = hf->buffer + value;
-        }
-    }
-
-    // load the table codes
-    memcpy(hf->buffer, in, sizeof(char) * ARRAY_COUNT(hf->buffer));
-}
-
-inline
-int64 huffman_encode(Huffman* hf, const byte* in, byte* out) NO_EXCEPT
-{
-    uint64 bit_length = 0;
-    int32 pos_bit = 0;
-
-    while (*in) {
-        const char* code = hf->code[*in++];
-
-        while (*code) {
-            if (*code == '1') {
-                BIT_SET_L2R(*out, pos_bit, 1);
+        for (int32 i = 0; i < 256; ++i) {
+            if (hf->code_length[i] != length) {
+                continue;
             }
 
+            hf->code[i] = code;
+
+            int32 node = 0;
+            for (int32 bit = length - 1; bit > 0; --bit) {
+                int16* const child = &hf->tree[node][(code >> bit) & 1];
+                if (!*child) {
+                    *child = node_count++;
+                }
+
+                node = *child;
+            }
+
+            hf->tree[node][code & 1] = (int16) ~i;
             ++code;
-            ++bit_length;
+        }
+    }
+}
 
-            // Make sure it wraps around to 0 for pos_bit > 7
-            pos_bit = MODULO_2(++pos_bit, 8);
-            if (pos_bit == 0) {
-                ++out;
+// Min heap of node indices, the root has the index 1
+static inline
+void huffman_heap_insert(int16* const heap, int32* const heap_size, const int32* const frequency, int16 node) NO_EXCEPT
+{
+    int32 id = ++(*heap_size);
+    while (id > 1 && frequency[heap[id / 2]] > frequency[node]) {
+        heap[id] = heap[id / 2];
+        id /= 2;
+    }
+
+    heap[id] = node;
+}
+
+static inline
+int16 huffman_heap_remove(int16* const heap, int32* const heap_size, const int32* const frequency) NO_EXCEPT
+{
+    const int16 result = heap[1];
+    const int16 last = heap[(*heap_size)--];
+
+    int32 id = 1;
+    int32 child;
+    while ((child = id * 2) <= *heap_size) {
+        // Branchless increment
+        child += (int32) (child < *heap_size && frequency[heap[child + 1]] < frequency[heap[child]]);
+
+        if (frequency[last] <= frequency[heap[child]]) {
+            break;
+        }
+
+        heap[id] = heap[child];
+        id = child;
+    }
+
+    heap[id] = last;
+
+    return result;
+}
+
+/**
+ * Creates the table for a text
+ *
+ * @param Huffman*      hf  Huffman table
+ * @param const byte*   in  0-terminated text
+ */
+inline
+void huffman_init(Huffman* const __restrict hf, const byte* __restrict in) NO_EXCEPT
+{
+    // 0 - 255 = characters, followed by the inner nodes
+    int32 frequency[511] = {};
+    int16 parent[511] = {};
+    int16 heap[257];
+    int32 heap_size = 0;
+
+    memset(hf->code_length, 0, sizeof(hf->code_length));
+
+    while (*in) {
+        ++frequency[*in++];
+    }
+
+    for (int16 i = 0; i < 256; ++i) {
+        if (frequency[i]) {
+            huffman_heap_insert(heap, &heap_size, frequency, i);
+        }
+    }
+
+    if (heap_size == 1) {
+        // A single character has no inner node but still needs a code
+        hf->code_length[heap[1]] = 1;
+    } else if (heap_size > 1) {
+        // Combine the two rarest nodes until only the root is left
+        int16 node_count = 256;
+        while (heap_size > 1) {
+            const int16 left = huffman_heap_remove(heap, &heap_size, frequency);
+            const int16 right = huffman_heap_remove(heap, &heap_size, frequency);
+
+            frequency[node_count] = frequency[left] + frequency[right];
+            parent[left] = node_count;
+            parent[right] = node_count;
+
+            huffman_heap_insert(heap, &heap_size, frequency, node_count++);
+        }
+
+        // Parents are always created after their children -> their depth is already known
+        byte depth[511] = {};
+        for (int32 i = node_count - 2; i >= 0; --i) {
+            if (frequency[i]) {
+                depth[i] = (byte) (depth[parent[i]] + 1);
             }
         }
+
+        memcpy(hf->code_length, depth, sizeof(hf->code_length));
+    }
+
+    huffman_codes_build(hf);
+}
+
+/**
+ * Stores the table
+ *
+ * @param const Huffman*    hf  Huffman table
+ * @param byte*             out Output (HUFFMAN_TABLE_SIZE bytes)
+ */
+inline
+void huffman_dump(const Huffman* const __restrict hf, byte out[HUFFMAN_TABLE_SIZE]) NO_EXCEPT
+{
+    memcpy(out, hf->code_length, HUFFMAN_TABLE_SIZE);
+}
+
+/**
+ * Loads a table created by huffman_dump()
+ *
+ * @param Huffman*      hf  Huffman table
+ * @param const byte*   in  Stored table (HUFFMAN_TABLE_SIZE bytes)
+ *
+ * @return bool False if the data is no valid table
+ */
+inline
+bool huffman_load(Huffman* const __restrict hf, const byte in[HUFFMAN_TABLE_SIZE]) NO_EXCEPT
+{
+    // Every code uses 1 / 2^length of the available codes (Kraft inequality)
+    uint64 used = 0;
+    for (int32 i = 0; i < HUFFMAN_TABLE_SIZE; ++i) {
+        if (in[i] > HUFFMAN_CODE_LENGTH_MAX) {
+            return false;
+        }
+
+        used += in[i] ? 1ULL << (HUFFMAN_CODE_LENGTH_MAX - in[i]) : 0;
+    }
+
+    // A table with unused codes is only created for a single character (1 bit)
+    // Everything else could require more than the 255 inner nodes of the tree
+    const uint64 available = 1ULL << HUFFMAN_CODE_LENGTH_MAX;
+    if (used && used != available && used != available / 2) {
+        return false;
+    }
+
+    if (used == available / 2) {
+        int32 characters = 0;
+        for (int32 i = 0; i < HUFFMAN_TABLE_SIZE; ++i) {
+            characters += in[i] != 0;
+        }
+
+        if (characters != 1) {
+            return false;
+        }
+    }
+
+    memcpy(hf->code_length, in, HUFFMAN_TABLE_SIZE);
+    huffman_codes_build(hf);
+
+    return true;
+}
+
+/**
+ * Encodes a text
+ *
+ * @param const Huffman*    hf  Huffman table
+ * @param const byte*       in  0-terminated text
+ * @param byte*             out Output, the last byte is filled with 0 bits
+ *
+ * @return int64 Size in bits, -1 if the text has a character that is not part of the table
+ */
+inline
+int64 huffman_encode(const Huffman* const __restrict hf, const byte* __restrict in, byte* __restrict out) NO_EXCEPT
+{
+    int64 bit_length = 0;
+
+    // The lowest "pending" bits are not written yet: max. 7 + HUFFMAN_CODE_LENGTH_MAX bits
+    uint64 bits = 0;
+    int32 pending = 0;
+
+    while (*in) {
+        const byte character = *in++;
+        const int32 length = hf->code_length[character];
+        if (!length) {
+            return -1;
+        }
+
+        bits = (bits << length) | hf->code[character];
+        pending += length;
+        bit_length += length;
+
+        while (pending >= 8) {
+            pending -= 8;
+            *out++ = (byte) (bits >> pending);
+        }
+    }
+
+    if (pending) {
+        *out = (byte) (bits << (8 - pending));
     }
 
     return bit_length;
 }
 
+/**
+ * Decodes a text
+ *
+ * @param const Huffman*    hf          Huffman table
+ * @param const byte*       in          Encoded text
+ * @param byte*             out         Output incl. 0-terminator (max. bit_length + 1 bytes)
+ * @param uint64            bit_length  Size of the encoded text in bits
+ *
+ * @return int64 Text length without the 0-terminator, -1 if the data is invalid
+ */
 inline
-int64 huffman_decode(Huffman* hf, const byte* in, byte* out, uint64 bit_length) NO_EXCEPT
+int64 huffman_decode(const Huffman* const __restrict hf, const byte* const __restrict in, byte* __restrict out, uint64 bit_length) NO_EXCEPT
 {
-    HuffmanNode* current = hf->pq[1];
-    int32 pos_bit = 0;
     const byte* const start = out;
+    int32 node = 0;
 
-    while (pos_bit < bit_length) {
-        // Branchless version of checking if bit is set and then updating current
-        const int32 bit = BITS_GET_8_L2R(*in, pos_bit, 1);
-        current = (HuffmanNode *) (((uintptr_t) current->left & ~bit) | ((uintptr_t) current->right & bit));
+    for (uint64 pos = 0; pos < bit_length; ++pos) {
+        const int32 bit = (in[pos / 8] >> (7 - (pos & 7))) & 1;
+        node = hf->tree[node][bit];
 
-        if (current->character) {
-            *out++ = current->character;
-            current = hf->pq[1];
-        }
-
-        pos_bit = MODULO_2(++pos_bit, 8);
-        if (pos_bit == 0) {
-            ++in;
+        if (node < 0) {
+            *out++ = (byte) ~node;
+            node = 0;
+        } else if (!node) {
+            *out = '\0';
+            return -1;
         }
     }
 
     *out = '\0';
 
-    // -1 for the \0 character which is not part of the length
-    return out - start - 1;
+    // The data must end with a full code
+    return node ? -1 : out - start;
 }
 
 #endif

@@ -13,8 +13,8 @@
  * Linux file handles are plain file descriptors.
  *
  * The typedefs are repeated in platform/linux/FileUtils.cpp because the
- * implementation is header only; duplicate typedefs of the same type are
- * allowed in C++.
+ * implementation is header only. C++ allows duplicate typedefs as long as
+ * the type is the same.
  */
 typedef int32 FileHandle;
 

@@ -573,7 +573,7 @@ v2_f32 vertex_text_create(
  * Converts an utf8 string to glyph indices of the font
  * 0x7FFF = offset, 0x8000 = either base (= 0) or extended (= 1)
  *
- * The glyphs array is temporary memory (memory_get_temp) of mem
+ * The glyphs array is temporary memory of mem
  *
  * @param int32 length Max. length of the text in bytes (stops earlier at \0, e.g. Utf8String isn't \0 terminated)
  */

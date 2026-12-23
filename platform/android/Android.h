@@ -3,7 +3,7 @@
  *
  * Android has no executable + working directory like windows/linux. The application is a shared library
  * (lib<name>.so) that is loaded by the NativeActivity of the Android framework (android_native_app_glue).
- * The entry point of the application (android_main) fills this state before anything else runs:
+ * The entry point android_main() of the application fills this state before anything else runs:
  *      files_dir       internal storage of the app (/data/user/0/<package>/files/), the assets are extracted to it
  *                      self_directory_path() returns this directory -> all "./" paths are relative to it
  *      native_lib_dir  directory of the libraries of the apk (read only), the libraries are loaded by their name
@@ -44,7 +44,7 @@ struct AndroidPlatform {
     char native_lib_dir[PATH_MAX_LENGTH];
     int32 native_lib_dir_length;
 
-    // Name of the virtual executable in files_dir (self_file_path()), set by the application
+    // Name of the virtual executable in files_dir that self_file_path() returns, set by the application
     // The process is the java vm (app_process) -> there is no executable of the application
     SimpleString<char> self_name;
 

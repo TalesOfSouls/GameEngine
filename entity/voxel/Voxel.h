@@ -67,7 +67,7 @@ bool voxel_is_solid(int32 type) NO_EXCEPT
 struct VoxelChunkMesh {
     // Interleaved vertex: position (f323), normal (packed int8x3),
     // type (uint16), rotation (uint8), padding (uint8)
-    // Layout kept simple; adjust to your renderer.
+    // The layout is kept simple and may need to be adjusted to your renderer
     // @question Consider to change some of the types below vectors (vertices and normals at least)
     v3_f32 vertices[VOXEL_CHUNK_SIZE * VOXEL_CHUNK_SIZE * 3]; // [num_vertices * 3]
     uint16 types[VOXEL_CHUNK_SIZE * VOXEL_CHUNK_SIZE]; // [num_vertices] // @question not sure i need this information here

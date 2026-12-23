@@ -82,10 +82,22 @@ bool ct_strcmp(
 inline
 void ct_memzero(void* const data, size_t length) NO_EXCEPT
 {
-    volatile byte* const p = (volatile byte *) data;
+    volatile byte* p = (volatile byte *) data;
 
-    for (size_t i = 0; i < length; ++i) {
-        p[i] = 0;
+    // Bytes until the memory is aligned for the words
+    while (length && ((uintptr_t) p & (sizeof(uint64) - 1))) {
+        *p++ = 0;
+        --length;
+    }
+
+    // The volatile stores can't be combined by the compiler -> words are 8 times faster than bytes
+    for (; length >= sizeof(uint64); length -= sizeof(uint64)) {
+        *((volatile uint64 *) p) = 0;
+        p += sizeof(uint64);
+    }
+
+    while (length--) {
+        *p++ = 0;
     }
 
     #if defined(__GNUC__) || defined(__clang__)

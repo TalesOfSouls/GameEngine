@@ -657,7 +657,7 @@ void x11_lib_unload() NO_EXCEPT
  * Binds the functions of the loaded libraries (_x11_lib, _xrandr_lib, _xext_lib)
  *
  * The function pointers are per module (executable, every hot reloadable library)
- * -> the libraries of an application only bind them again (x11_lib_bind), the executable owns the library handles
+ * -> the libraries of an application only bind them again with x11_lib_bind(), the executable owns the library handles
  *
  * @return bool True if all required functions of libX11 exist
  */

@@ -17,7 +17,7 @@
 
 // @question Why are we passing all this data instead of just cb? this is mental
 inline
-void thrd_cmd_ui_load(
+bool thrd_cmd_ui_load(
     AppCmdBuffer* const __restrict cb,
     void* app,
     AssetManagementSystem* const __restrict ams,
@@ -53,7 +53,7 @@ void thrd_cmd_ui_load(
     cmd.layout_body.gpu_api_type = gpu_api_type;
     cmd.layout_body.mem = cb->mem;
 
-    thrd_cmd_insert(&cb->commands, &cmd);
+    return thrd_cmd_insert(&cb->commands, &cmd);
 }
 
 #endif

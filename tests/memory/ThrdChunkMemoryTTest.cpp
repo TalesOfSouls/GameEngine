@@ -293,6 +293,31 @@ static void test_thrd_chunk_t_element_insert() {
     chunk_free(&mem);
 }
 
+static void test_thrd_chunk_t_element_insert_full() {
+    ThrdChunkMemoryT<ThrdChunkTElement> mem = {};
+    chunk_alloc(&mem, 4, 4);
+
+    for (int32 i = 0; i < 4; ++i) {
+        const ThrdChunkTElement element = {i, i * 10};
+        TEST_TRUE(chunk_element_insert(&mem, element));
+    }
+
+    // Nothing is written if no element is free
+    const ThrdChunkTElement overflow = {9, 90};
+    TEST_FALSE(chunk_element_insert(&mem, overflow));
+    TEST_FALSE(chunk_element_insert(&mem, &overflow));
+    for (int32 i = 0; i < 4; ++i) {
+        TEST_EQUALS(chunk_element_get(&mem, i)->id, i);
+    }
+
+    // A released element can be used again
+    chunk_free_element(&mem, (uint32) 2);
+    TEST_TRUE(chunk_element_insert(&mem, &overflow));
+    TEST_EQUALS(chunk_element_get(&mem, 2)->id, 9);
+
+    chunk_free(&mem);
+}
+
 static void test_thrd_chunk_t_memory_get() {
     ThrdChunkMemoryT<ThrdChunkTElement> mem = {};
     chunk_alloc(&mem, 8, 8);
@@ -388,6 +413,41 @@ static void test_thrd_chunk_t_arena() {
     platform_aligned_free(&base);
 }
 
+static void test_thrd_chunk_t_full_word() {
+    ThrdChunkMemoryT<ThrdChunkTElement> mem = {};
+    chunk_alloc(&mem, 256, 256);
+
+    TEST_EQUALS(chunk_reserve(&mem, 130), 0);
+    TEST_EQUALS(mem.free[0].load(memory_order_relaxed), OMS_UINT_MAX);
+    TEST_EQUALS(mem.free[1].load(memory_order_relaxed), OMS_UINT_MAX);
+    TEST_EQUALS(mem.free[2].load(memory_order_relaxed), 0b11);
+
+    chunk_free_elements(&mem, 0, 130);
+    TEST_EQUALS(mem.free[0].load(memory_order_relaxed), 0);
+    TEST_EQUALS(mem.free[1].load(memory_order_relaxed), 0);
+    TEST_EQUALS(mem.free[2].load(memory_order_relaxed), 0);
+
+    chunk_free(&mem);
+}
+
+static void test_thrd_chunk_t_reserve_fragmented() {
+    ThrdChunkMemoryT<ThrdChunkTElement> mem = {};
+    chunk_alloc(&mem, 128, 128);
+
+    TEST_EQUALS(chunk_element_get(&mem, -1), NULL);
+
+    // The free elements between the used elements are too small
+    mem.free[0].store(OMS_UINT_MAX >> 2, memory_order_relaxed);
+    mem.free[1].store(0b1001, memory_order_relaxed);
+    TEST_EQUALS(chunk_reserve(&mem, 3), 68);
+    TEST_EQUALS(mem.free[1].load(memory_order_relaxed), 0b1111001);
+
+    // No range is big enough
+    TEST_EQUALS(chunk_reserve(&mem, 100), -1);
+
+    chunk_free(&mem);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -409,8 +469,11 @@ int main() {
     TEST_RUN(test_thrd_chunk_t_free_elements);
     TEST_RUN(test_thrd_chunk_t_completeness);
     TEST_RUN(test_thrd_chunk_t_element_insert);
+    TEST_RUN(test_thrd_chunk_t_element_insert_full);
     TEST_RUN(test_thrd_chunk_t_memory_get);
     TEST_RUN(test_thrd_chunk_t_dump_load);
+    TEST_RUN(test_thrd_chunk_t_full_word);
+    TEST_RUN(test_thrd_chunk_t_reserve_fragmented);
     TEST_RUN(test_thrd_chunk_t_arena);
 
     TEST_FINALIZE();

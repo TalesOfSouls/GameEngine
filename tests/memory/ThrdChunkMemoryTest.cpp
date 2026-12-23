@@ -422,6 +422,41 @@ static void test_thrd_chunk_arena() {
     platform_aligned_free(&base);
 }
 
+static void test_thrd_chunk_full_word() {
+    ThrdChunkMemory mem = {};
+    chunk_alloc(&mem, 256, 256, 8);
+
+    TEST_EQUALS(chunk_reserve(&mem, 130), 0);
+    TEST_EQUALS(mem.free[0].load(memory_order_relaxed), OMS_UINT_MAX);
+    TEST_EQUALS(mem.free[1].load(memory_order_relaxed), OMS_UINT_MAX);
+    TEST_EQUALS(mem.free[2].load(memory_order_relaxed), 0b11);
+
+    chunk_free_elements(&mem, 0, 130);
+    TEST_EQUALS(mem.free[0].load(memory_order_relaxed), 0);
+    TEST_EQUALS(mem.free[1].load(memory_order_relaxed), 0);
+    TEST_EQUALS(mem.free[2].load(memory_order_relaxed), 0);
+
+    chunk_free(&mem);
+}
+
+static void test_thrd_chunk_reserve_fragmented() {
+    ThrdChunkMemory mem = {};
+    chunk_alloc(&mem, 128, 128, 8);
+
+    TEST_EQUALS(chunk_element_get(&mem, -1), NULL);
+
+    // The free elements between the used elements are too small
+    mem.free[0].store(OMS_UINT_MAX >> 2, memory_order_relaxed);
+    mem.free[1].store(0b1001, memory_order_relaxed);
+    TEST_EQUALS(chunk_reserve(&mem, 3), 68);
+    TEST_EQUALS(mem.free[1].load(memory_order_relaxed), 0b1111001);
+
+    // No range is big enough
+    TEST_EQUALS(chunk_reserve(&mem, 100), -1);
+
+    chunk_free(&mem);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -447,6 +482,8 @@ int main() {
     TEST_RUN(test_thrd_chunk_memory_get);
     TEST_RUN(test_thrd_chunk_dump_load);
     TEST_RUN(test_thrd_chunk_iterate);
+    TEST_RUN(test_thrd_chunk_full_word);
+    TEST_RUN(test_thrd_chunk_reserve_fragmented);
     TEST_RUN(test_thrd_chunk_arena);
 
     TEST_FINALIZE();

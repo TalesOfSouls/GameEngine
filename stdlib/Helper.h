@@ -261,69 +261,87 @@ static inline To bitcast(From src)
         ++obj;       \
     }}
 
-#define bit_iterate_start(_bit_field, _capacity, _bit_id) {                                                     \
-    uint32 _field_index = (uint32) (_bit_id / (sizeof(size_t) * 8));                                             \
-    uint32 _bit_index = (uint32) (_bit_id & (sizeof(size_t) * 8 - 1));                                          \
-                                                                                                                 \
-    for (; _bit_id < _capacity; ++_bit_id) {                                                                     \
-        const size_t _bf_rest = _bit_field[_field_index] >> _bit_index;                                          \
-        if (!_bf_rest) {                                                                                         \
-            /* Skip rest of this word, end_internal wraps to the next field */                                   \
-            _bit_id += (uint32) (sizeof(size_t) * 8 - 1 - _bit_index); /* -1 since the loop also increases by 1 */ \
-            _bit_index += (uint32) (sizeof(size_t) * 8 - 1 - _bit_index);                                        \
-        } else {                                                                                                 \
-            const uint32 _bf_skip = compiler_find_first_bit_r2l(_bf_rest);                                       \
-            _bit_id += _bf_skip;                                                                                 \
-            _bit_index += _bf_skip;                                                                              \
-        }                                                                                                        \
-                                                                                                                 \
-        if (_bf_rest && _bit_id < _capacity)
+// _bf_index points to the word in front of the next word to load and _bf_mask removes the bits
+// of that word that we don't want to visit (anymore).
+// INTERNAL: Not intended for use by any programmer
+#define bit_iterate_position_internal(_bit_start)                                                       \
+    _bf_index = (uint32) (_bit_start) / (uint32) (sizeof(size_t) * 8) - 1;                              \
+    _bf_mask = OMS_UINT_MAX << ((uint32) (_bit_start) & (uint32) (sizeof(size_t) * 8 - 1));             \
+    _bf_word = 0
+
+/**
+ * Iterates all set bits, _bit_id is the index of the current bit
+ *
+ * WARNING: Every word is only loaded once. Bits that are set/cleared in the current word during the iteration
+ *          are not noticed (the current bit itself can be changed). Use thrd_bit_iterate_start if other
+ *          threads change the bits.
+ */
+#define bit_iterate_start(_bit_field, _capacity, _bit_id) {                                             \
+    uint32 _bf_index;                                                                                   \
+    size_t _bf_mask;                                                                                    \
+    size_t _bf_word;                                                                                    \
+    bit_iterate_position_internal(_bit_id);                                                             \
+                                                                                                        \
+    for (;;) {                                                                                          \
+        while (!_bf_word && ++_bf_index * (uint32) (sizeof(size_t) * 8) < (uint32) (_capacity)) {       \
+            _bf_word = _bit_field[_bf_index] & _bf_mask;                                                \
+            _bf_mask = OMS_UINT_MAX;                                                                    \
+        }                                                                                               \
+                                                                                                        \
+        if (!_bf_word) {                                                                                \
+            break;                                                                                      \
+        }                                                                                               \
+                                                                                                        \
+        const uint32 _bf_id = _bf_index * (uint32) (sizeof(size_t) * 8)                                 \
+            + (uint32) compiler_find_first_bit_r2l(_bf_word);                                           \
+        if (_bf_id >= (uint32) (_capacity)) {                                                           \
+            break;                                                                                      \
+        }                                                                                               \
+                                                                                                        \
+        _bit_id = _bf_id;                                                                               \
+                                                                                                        \
+        /* Remove the current bit */                                                                    \
+        _bf_word &= _bf_word - 1;
 
 // The completeness field specifies if the element is even completely written (important for lockless threaded content)
-#define thrd_bit_iterate_start(_bit_field, _completeness_field, _capacity, _bit_id) {                           \
-    uint32 _field_index = (uint32) (_bit_id / (sizeof(size_t) * 8));                                             \
-    uint32 _bit_index = (uint32) (_bit_id & (sizeof(size_t) * 8 - 1));                                          \
-                                                                                                                 \
-    for (; _bit_id < _capacity; ++_bit_id) {                                                                     \
-        const size_t chunk_iter_word = _bit_field[_field_index].load(memory_order_relaxed);                      \
-        const size_t complete_iter_word = _completeness_field[_field_index].load(memory_order_relaxed);          \
-                                                                                                                 \
-        const size_t _bf_rest = (chunk_iter_word & complete_iter_word) >> _bit_index;                            \
-        if (!_bf_rest) {                                                                                         \
-            /* Skip rest of this word, end_internal wraps to the next field */                                   \
-            _bit_id += (uint32) (sizeof(size_t) * 8 - 1 - _bit_index); /* -1 since the loop also increases by 1 */ \
-            _bit_index += (uint32) (sizeof(size_t) * 8 - 1 - _bit_index);                                        \
-        } else {                                                                                                 \
-            const uint32 _bf_skip = compiler_find_first_bit_r2l(_bf_rest);                                       \
-            _bit_id += _bf_skip;                                                                                 \
-            _bit_index += _bf_skip;                                                                              \
-        }                                                                                                        \
-                                                                                                                 \
-        if (_bf_rest && _bit_id < _capacity)
+// Other threads can change the bits at any time -> the word is loaded again for every element
+#define thrd_bit_iterate_start(_bit_field, _completeness_field, _capacity, _bit_id) {                   \
+    uint32 _bf_index;                                                                                   \
+    size_t _bf_mask;                                                                                    \
+    size_t _bf_word;                                                                                    \
+    bit_iterate_position_internal(_bit_id);                                                             \
+                                                                                                        \
+    for (;;) {                                                                                          \
+        while (!_bf_word && ++_bf_index * (uint32) (sizeof(size_t) * 8) < (uint32) (_capacity)) {       \
+            _bf_word = _bit_field[_bf_index].load(memory_order_relaxed)                                 \
+                & _completeness_field[_bf_index].load(memory_order_acquire)                             \
+                & _bf_mask;                                                                             \
+            _bf_mask = OMS_UINT_MAX;                                                                    \
+        }                                                                                               \
+                                                                                                        \
+        if (!_bf_word) {                                                                                \
+            break;                                                                                      \
+        }                                                                                               \
+                                                                                                        \
+        const uint32 _bf_id = _bf_index * (uint32) (sizeof(size_t) * 8)                                 \
+            + (uint32) compiler_find_first_bit_r2l(_bf_word);                                           \
+        if (_bf_id >= (uint32) (_capacity)) {                                                           \
+            break;                                                                                      \
+        }                                                                                               \
+                                                                                                        \
+        _bit_id = _bf_id;                                                                               \
+        bit_iterate_position_internal(_bf_id + 1);
 
-// INTERNAL: Not intended for use by any programmer
-#define bit_iterate_end_internal {                  \
-        if (++_bit_index > (sizeof(size_t) * 8 - 1)) { \
-            _bit_index = 0;                            \
-            ++_field_index;                             \
-        }                                             \
-    }
+// Skip this element (a normal continue does the same)
+#define bit_iterate_continue continue
 
-// Skip this element (uses continue, like you would use in a normal loop)
-#define bit_iterate_continue bit_iterate_end_internal continue
-
-// This is the fix to the skip from bit_iterate_small_skip.
-// Use only when actually needed.
-// If the skip is guaranteed by the algorithm to be <=elements use bit_iterate_small_skip
-#define bit_iterate_continue_n(n) {            \
-        _bit_index += (n);                        \
-        _field_index += _bit_index / (sizeof(size_t) * 8);                        \
-        _bit_index &= ((sizeof(size_t) * 8) - 1); \
-        _bit_id += (n) - 1; \
+// Continues with the first set bit at or after the current bit + n (n >= 1)
+#define bit_iterate_continue_n(n) {                                                                     \
+        bit_iterate_position_internal(_bf_id + (uint32) (n));                                           \
     } continue
 
 // Ends the for loop from bit_iterate_start
-#define bit_iterate_end bit_iterate_end_internal }}
+#define bit_iterate_end }}
 
 /*
 #define SWAP_ENDIAN_16(val) ((((val) << 8) | ((val) >> 8)))

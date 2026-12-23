@@ -14,7 +14,7 @@
  *      connect:    hid_controller_add() with the device path (e.g. from WM_DEVICECHANGE)
  *      disconnect: device path from WM_DEVICECHANGE or a failed read in hid_controller_poll()
  *
- * WARNING: The setup functions (hid_init_controllers, hid_controller_add) require hid_init() + setupapi_init()
+ * WARNING: hid_init_controllers() and hid_controller_add() require hid_init() + setupapi_init()
  *          in the same module (dynamic linking). The poll/close functions only use kernel32.
  */
 #pragma once

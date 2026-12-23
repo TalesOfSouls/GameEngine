@@ -44,18 +44,23 @@
 #include "UITooltip.cpp"
 #include "UIClip.h"
 #include "UIScrollbar.h"
-#include "../hash/GeneralHash.h"
 #include "../input/Input.cpp"
+
+// The switches over the element type have no default on purpose: a new UIElementType doesn't compile until
+// it is handled in all of them (or is added to the types that do nothing there)
+#if _MSC_VER
+    #pragma warning(push)
+    #pragma warning(error: 4062)
+#else
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic error "-Wswitch"
+#endif
 
 // Starting z index of the UI, every element moves a step closer to the camera
 #define UI_ZINDEX_START 10.0f
 
 // Max nesting of clipping panels (e.g. scroll panel in a scroll panel)
 #define UI_CLIP_STACK_SIZE 4
-
-// Input state that holds the cursor/pointer
-// @question Consider to move to UILayout instead of global state
-static int32 _ui_pointer_input = 0;
 
 // Is the element and all of its parents visible?
 CONSTEXPR static inline
@@ -145,9 +150,33 @@ bool ui_element_scroll_info(
         case UI_ELEMENT_TYPE_TABLE:
             return axis == UI_SCROLL_AXIS_Y
                 && ui_table_scroll_info((const UITable *) element, info);
-        default:
+
+        // Can't be scrolled
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_SELECT:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_TAB:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_CHECKBOX:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_SLIDER:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
+
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
+
+    UNREACHABLE();
 }
 
 /**
@@ -167,9 +196,33 @@ bool ui_element_scroll_set(UILayout* const layout, UICore* const element, UIScro
         case UI_ELEMENT_TYPE_TABLE:
             return axis == UI_SCROLL_AXIS_Y
                 && ui_table_scroll_set(layout, (UITable *) element, scroll);
-        default:
+
+        // Can't be scrolled
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_SELECT:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_TAB:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_CHECKBOX:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_SLIDER:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
+
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
+
+    UNREACHABLE();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -208,6 +261,9 @@ struct UICacheClip {
     int32 element;
 
     UIClipRect clip;
+
+    // The clip rect is different from the last ui_cache() -> the whole subtree has to be re-generated
+    bool moved;
 };
 
 ////////////////////////////////////////////////////////////////
@@ -215,19 +271,33 @@ struct UICacheClip {
 ////////////////////////////////////////////////////////////////
 // Generating the vertices (especially text) is the expensive part of ui_cache().
 // Most of the time only a few elements change (e.g. a label of the hud, a hovered button)
-// -> ui_cache() copies the vertices of unchanged elements from the output of the last ui_cache()
+// -> the vertices of unchanged elements are re-used from the output of the last ui_cache()
 //
-//      ui_vertex_total/ui_index_total  = copy of the output of the last ui_cache()
-//      UICore::cache_*                 = vertex/index range + zindex of the element in that output
-//      UICore::cache_hash              = hash of everything the vertices of the element depend on
+//      ui_vertex_cache/ui_index_cache  = output of the last ui_cache()
+//      ui_vertex_total/ui_index_total  = back buffer, swapped with the output at the start of every ui_cache()
+//      UICore::cache_*                 = vertex/index range + zindex of the element in the output
 //
-// An element is re-generated if its hash changed (element data, parent position/size, clipping, text, ...),
-// it was marked as changed (UICore::change_type, e.g. custom elements)
-// or it wasn't visible in the last ui_cache() (no cached vertices).
-// Copied elements get their indices rebased and their zindex shifted (if the zindex steps of previous elements changed).
+// An element is re-generated if
+//      - it is marked as changed (UICore::change_type).
+//        Everyone who changes an element has to mark it, there is no other change detection.
+//      - the position/size of its parent changed
+//      - the visible area of a clipping panel it is in changed (UICacheClip::moved)
+//      - the interaction state that isn't stored in the element changed
+//      - it wasn't visible in the last ui_cache() (no cached vertices)
+// There are two ways to re-use the unchanged elements:
+//      - ui_cache_in_place() only replaces the changed elements in the last output (most changes)
+//      - otherwise the output is re-built. Unchanged elements are copied, their indices are rebased and their zindex is
+//        shifted (if the zindex steps of previous elements changed).
 //
-// The output is the same as re-generating everything
-// The gpu upload still uploads the whole vertex buffer.
+// The visible output is the same as re-generating everything
+// Debug + internal builds check if a change wasn't marked and log it
+
+// Changes that affect the position/size of an element
+#define UI_ELEMENT_CHANGE_GEOMETRY (UI_ELEMENT_CHANGE_DIM_OTHER | UI_ELEMENT_CHANGE_POS)
+
+// Reserved vertices/indices for elements with a changing vertex count grow in these steps (8 glyphs)
+#define UI_CACHE_RESERVE_VERTICES 32
+#define UI_CACHE_RESERVE_INDICES 48
 
 // Elements that are always re-generated since they depend on other elements (e.g. the option list on its select)
 // They only exist in popups, so this is rare
@@ -244,176 +314,163 @@ bool ui_element_is_volatile(const UICore* const element) NO_EXCEPT
         case UI_ELEMENT_TYPE_VIEW_PANEL:
             // Popups are placed relative to their owner
             return ((const UIPanel *) element)->panel_flags & UI_PANEL_FLAG_POPUP;
-        default:
+
+        // Only depend on their own state
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_SELECT:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_TABLE:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_TAB:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_CHECKBOX:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_SLIDER:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
-    }
-}
 
-FORCE_INLINE
-uint64 ui_cache_hash_bytes(uint64 hash, const void* const data, size_t size) NO_EXCEPT
-{
-    return size ? hash_murmur3_64(data, size, hash) : hash;
-}
-
-FORCE_INLINE
-uint64 ui_cache_hash_str(uint64 hash, const char* const str) NO_EXCEPT
-{
-    // + 1 = including the \0, otherwise "ab" + "c" == "a" + "bc"
-    // NULL = only a distinct value is mixed in (no need to actually hash anything)
-    // 0x9E3779B97F4A7C15 = 2^64 = golden ratio
-    // Any value with well mixed bits works, it only has to make NULL different from ""
-    return str
-        ? hash_murmur3_64(str, str_length(str) + 1, hash)
-        : hash ^ 0x9E3779B97F4A7C15ULL;
-}
-
-// Same as ui_cache_hash_str but with a known length (the string must be \0 terminated)
-// NULL mixes in the same golden ratio constant as above
-FORCE_INLINE
-uint64 ui_cache_hash_str(uint64 hash, SimpleString<const char> str) NO_EXCEPT
-{
-    // 0x9E3779B97F4A7C15 = 2^64 = golden ratio
-    // Any value with well mixed bits works, it only has to make NULL different from ""
-    return str.str
-        ? hash_murmur3_64(str.str, (size_t) str.length + 1, hash)
-        : hash ^ 0x9E3779B97F4A7C15ULL;
-}
-
-static inline
-uint64 ui_cache_hash_text(
-    uint64 hash,
-    const UILayout* const layout,
-    int32 offset,
-    CharType char_type
-) NO_EXCEPT
-{
-    if (!offset) {
-        return hash;
-    } else if (char_type == CHAR_TYPE_CHAR) {
-        // The length of the text is stored with the text -> no strlen
-        return ui_cache_hash_str(hash, ui_string_get(layout, offset));
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
 
-    const char* const text = (const char *) (layout->ui_element_buffer.memory + offset);
-
-    return ui_cache_hash_bytes(
-        hash,
-        text,
-        (size_t) ui_string_length(layout, offset) * char_type_size(char_type)
-    );
+    UNREACHABLE();
 }
 
 /**
- * Hash of everything the vertices of an element depend on
- *
- * Called before caching the element (did something change?) and after (stored for the next ui_cache())
- * since caching also calculates values that are stored in the element (e.g. the dimension)
- *
- * WARNING: If you add an element that reads other elements or layout data while caching, add it here
+ * Marks the direct children of an element whose position, size or scroll offset changed
+ * The deeper levels follow while the children are cached, but only if a child really moved
+ * (CONTENT instead of POS, e.g. most elements don't move if their window is resized)
  */
-static
-uint64 ui_element_cache_hash(
-    const UILayout* const layout,
-    const UICore* const element,
-    int32 offset,
-    const UICacheClip* const clip
-) NO_EXCEPT
+static inline
+void ui_element_children_mark(UILayout* const layout, const UICore* const element) NO_EXCEPT
 {
-    PROFILE_DEBUG(PROFILE_UI_CACHE_ELEMENT_HASH);
+    UICore* child;
+    ui_element_children_iterate_start(layout, element, child) {
+        child->change_type |= UI_ELEMENT_CHANGE_CONTENT;
+    } ui_element_children_iterate_end;
+}
 
-    // Element data incl. state, styles, scroll offsets, ...
-    // without the change flags and the cache members at the end of UICore
-    const byte* const data = (const byte *) element;
-    uint64 hash = ui_cache_hash_bytes(0, data, offsetof(UICore, change_type));
-    hash = ui_cache_hash_bytes(
-        hash,
-        data + offsetof(UICore, change_type) + sizeof(element->change_type),
-        offsetof(UICore, cache_frame) - offsetof(UICore, change_type) - sizeof(element->change_type)
-    );
-
-    const int32 type_size = ui_element_type_size(element->type);
-    if (type_size > (int32) sizeof(UICore)) {
-        hash = ui_cache_hash_bytes(hash, data + sizeof(UICore), type_size - sizeof(UICore));
-    }
-
-    // The position/size is calculated from the parent
-    const UICore* const parent = ui_element_get(layout, element->parent_offset);
-    hash = ui_cache_hash_bytes(hash, &parent->dimension.pos, sizeof(parent->dimension.pos));
-    hash = ui_cache_hash_bytes(hash, &parent->dimension.dim, sizeof(parent->dimension.dim));
-
-    if (parent->type == UI_ELEMENT_TYPE_VIEW_PANEL) {
-        // The content of a scroll panel depends on the scroll offset + scrollbars
-        const UIPanel* const parent_panel = (const UIPanel *) parent;
-        hash = ui_cache_hash_bytes(hash, &parent_panel->scroll, sizeof(parent_panel->scroll));
-        hash = ui_cache_hash_bytes(hash, &parent_panel->content_size, sizeof(parent_panel->content_size));
-    }
-
-    // Clipping (e.g. scroll panel viewport)
-    if (clip) {
-        hash = ui_cache_hash_bytes(hash, &clip->clip, sizeof(clip->clip));
-    }
-
-    // Interaction state that is not stored in the element
+/**
+ * Marks the elements that look different because of a changed interaction state (UIInteraction)
+ *
+ * This is done here instead of the functions that change the state, so nobody can forget it
+ *
+ * @return bool true if the scrollbar of a scroll panel has to be re-generated (only possible by re-building the output)
+ */
+static inline
+bool ui_cache_interaction_mark(UILayout* const layout) NO_EXCEPT
+{
     const UIInteraction* const interaction = &layout->interaction;
-    const uint32 interaction_state = (interaction->nav_focus == offset ? 1 : 0)
-        | (interaction->scroll_dragged == offset ? (2 | (interaction->scroll_drag_axis << 2)) : 0);
-    hash = ui_cache_hash_bytes(hash, &interaction_state, sizeof(interaction_state));
 
-    // Content that is stored outside of the element (e.g. text) or in other elements
-    switch (element->type) {
-        case UI_ELEMENT_TYPE_LABEL: {
-            const UILabel* const label = (const UILabel *) element;
-            hash = ui_cache_hash_text(hash, layout, label->content, label->char_type);
-            hash = ui_cache_hash_text(hash, layout, label->pattern, label->char_type);
-        } break;
-        case UI_ELEMENT_TYPE_INPUT:
-        case UI_ELEMENT_TYPE_TEXTAREA: {
-            const UIInput* const input = (const UIInput *) element;
-            hash = ui_cache_hash_text(hash, layout, input->content, CHAR_TYPE_CHAR);
-            hash = ui_cache_hash_text(hash, layout, input->placeholder, CHAR_TYPE_CHAR);
-        } break;
-        case UI_ELEMENT_TYPE_SELECT: {
-            const UISelect* const select = (const UISelect *) element;
-
-            char buffer[128];
-            hash = ui_cache_hash_str(hash, ui_select_display_text(layout, select, buffer, (int32) sizeof(buffer)));
-
-            const bool is_open = select->popup && interaction->popup == select->popup;
-            hash = ui_cache_hash_bytes(hash, &is_open, sizeof(is_open));
-        } break;
-        // Tab titles and table columns are string lists that are never changed in place
-        // (new texts = new list = new offset in the element data, which is already hashed above)
-        case UI_ELEMENT_TYPE_TABLE: {
-            const UITable* const table = (const UITable *) element;
-            if (table->column_widths) {
-                hash = ui_cache_hash_bytes(
-                    hash,
-                    layout->ui_element_buffer.memory + table->column_widths,
-                    sizeof(f32) * table->column_count
-                );
+    // Focus frame
+    if (interaction->nav_focus != layout->cache_nav_focus) {
+        const int32 elements[] = {layout->cache_nav_focus, interaction->nav_focus};
+        for (int32 i = 0; i < ARRAY_COUNT(elements); ++i) {
+            if (elements[i]) {
+                ui_element_get(layout, elements[i])->change_type |= UI_ELEMENT_CHANGE_CONTENT;
             }
+        }
 
-            // The cells and the footer are not hashed (can be thousands), every cell/row/footer change goes through
-            // the ui_table_*() functions which set UI_ELEMENT_CHANGE_CONTENT
-        } break;
-        case UI_ELEMENT_TYPE_COLOR_PICKER: {
-            const UIColorPicker* const picker = (const UIColorPicker *) element;
-            const bool is_open = picker->popup && interaction->popup == picker->popup;
-            hash = ui_cache_hash_bytes(hash, &is_open, sizeof(is_open));
-        } break;
-        case UI_ELEMENT_TYPE_CHECKBOX:
-        case UI_ELEMENT_TYPE_RADIO: {
-            // The size includes the label
-            const UICheckbox* const checkbox = (const UICheckbox *) element;
-            if (checkbox->label) {
-                const UICore* const label = ui_element_get(layout, checkbox->label);
-                hash = ui_cache_hash_bytes(hash, &label->dimension.dim, sizeof(label->dimension.dim));
-            }
-        } break;
-        default: {}
+        layout->cache_nav_focus = interaction->nav_focus;
     }
 
-    return hash;
+    // The owner of an open popup is highlighted (select, color picker)
+    if (interaction->popup != layout->cache_popup) {
+        const int32 elements[] = {layout->cache_popup, interaction->popup};
+        for (int32 i = 0; i < ARRAY_COUNT(elements); ++i) {
+            const int32 owner = elements[i]
+                ? ((const UIPanel *) ui_element_get(layout, elements[i]))->popup_owner
+                : 0;
+
+            if (owner) {
+                ui_element_get(layout, owner)->change_type |= UI_ELEMENT_CHANGE_CONTENT;
+            }
+        }
+
+        layout->cache_popup = interaction->popup;
+    }
+
+    // Dragged scrollbar
+    bool scroll_panel = false;
+    if (interaction->scroll_dragged != layout->cache_scroll_dragged
+        || interaction->scroll_drag_axis != layout->cache_scroll_drag_axis
+    ) {
+        const int32 elements[] = {layout->cache_scroll_dragged, interaction->scroll_dragged};
+        for (int32 i = 0; i < ARRAY_COUNT(elements); ++i) {
+            if (!elements[i]) {
+                continue;
+            }
+
+            UICore* const element = ui_element_get(layout, elements[i]);
+            if (element->type == UI_ELEMENT_TYPE_VIEW_PANEL) {
+                scroll_panel = true;
+            } else {
+                element->change_type |= UI_ELEMENT_CHANGE_CONTENT;
+            }
+        }
+
+        layout->cache_scroll_dragged = interaction->scroll_dragged;
+        layout->cache_scroll_drag_axis = interaction->scroll_drag_axis;
+    }
+
+    return scroll_panel;
+}
+
+// Swaps the output of the last ui_cache() with the back buffer
+static inline
+void ui_cache_buffers_swap(UILayout* const layout) NO_EXCEPT
+{
+    const ArrayVector<Vertex3DSamplerTextureColor> vertices = layout->ui_vertex_cache;
+    layout->ui_vertex_cache = layout->ui_vertex_total;
+    layout->ui_vertex_total = vertices;
+
+    const ArrayVector<int32> indices = layout->ui_index_cache;
+    layout->ui_index_cache = layout->ui_index_total;
+    layout->ui_index_total = indices;
+}
+
+/**
+ * Amount of vertices/indices an element reserves in the output
+ *
+ * Elements whose amount changes (e.g. a label "99" -> "100") reserve more than they need,
+ * otherwise every change of the text length would move all following elements (= re-build of the output).
+ * Elements that never change don't reserve anything extra.
+ *
+ * @param int32 count       Used amount
+ * @param int32 reserved    Reserved amount in the last output
+ * @param int32 step        The reserved amount grows in these steps
+ */
+CONSTEXPR static inline
+int32 ui_cache_reserve_size(int32 count, int32 reserved, int32 step) NO_EXCEPT
+{
+    const bool is_too_large = reserved > 8 * step && count < reserved / 4;
+    if (count <= reserved && !is_too_large) {
+        return reserved;
+    }
+
+    // Large elements reserve more (e.g. a table), at least 1 to avoid that the next small change doesn't fit
+    const int32 size = count + oms_max(count / 8, 1);
+
+    return (size + step - 1) / step * step;
+}
+
+/**
+ * Fills reserved but unused indices with invisible triangles (all 3 indices are the same vertex)
+ * The vertices don't need to be initialized since no index uses them
+ */
+static inline
+void ui_cache_indices_fill(int32* const indices, int32 start, int32 end, int32 vertex) NO_EXCEPT
+{
+    for (int32 i = start; i < end; ++i) {
+        indices[i] = vertex;
+    }
 }
 
 /**
@@ -574,8 +631,10 @@ void ui_element_cache_element(
             // @todo Not implemented yet, we still need the dimension for the children and hit testing
             ui_dimension_calculate(layout, element);
         } break;
-        default:
+
+        case UI_ELEMENT_TYPE_SIZE: {
             UNREACHABLE();
+        }
     }
 
     // Keyboard focus (e.g. tab navigation) is shown as a frame around the element
@@ -591,6 +650,206 @@ void ui_element_cache_element(
     }
 }
 
+/**
+ * Generates the vertices of an element and clips them to the panel it is in
+ *
+ * Passes a changed position/size on to the elements that depend on it (children, checkbox of a label)
+ *
+ * @param bool* needs_recache Set to true if an already cached element depends on this one -> another ui_cache() is needed
+ *
+ * @return bool true if the position, size or scroll offset of the element changed
+ */
+static
+bool ui_element_cache_generate(
+    void* app,
+    GpuApiType gpu_api_type,
+    UILayout* const layout,
+    UICore* const element,
+    int32 offset,
+    const UICacheClip* const clip,
+    f32* const zindex,
+    bool* const needs_recache,
+    BufferMemory* const __restrict mem
+) NO_EXCEPT
+{
+    ArrayVector<Vertex3DSamplerTextureColor>* const vertices = &layout->ui_vertex_cache;
+    ArrayVector<int32>* const indices = &layout->ui_index_cache;
+
+    const int32 vertex_start = vertices->count;
+    const int32 index_start = indices->count;
+
+    const v2_f32 old_pos = element->dimension.pos;
+    const v2_f32 old_dim = element->dimension.dim;
+
+    ui_element_cache_element(app, gpu_api_type, layout, element, offset, zindex, mem);
+
+    if (clip) {
+        ui_vertices_clip_or_remove(vertices, indices, vertex_start, index_start, clip->clip);
+    }
+
+    const bool resized = old_dim.x != element->dimension.dim.x || old_dim.y != element->dimension.dim.y;
+
+    // The content of a scroll panel also depends on its scroll offset -> every change of the panel counts
+    const bool moved = resized
+        || old_pos.x != element->dimension.pos.x || old_pos.y != element->dimension.pos.y
+        || (element->change_type & UI_ELEMENT_CHANGE_GEOMETRY)
+        || (element->change_type
+            && element->type == UI_ELEMENT_TYPE_VIEW_PANEL
+            && (((const UIPanel *) element)->panel_flags & UI_PANEL_FLAG_SCROLL)
+        );
+
+    if (moved) {
+        ui_element_children_mark(layout, element);
+    }
+
+    // The size of a checkbox includes its label but the checkbox is cached before its label
+    if (resized && element->type == UI_ELEMENT_TYPE_LABEL) {
+        UICore* const parent = ui_element_get(layout, element->parent_offset);
+        if (parent->type == UI_ELEMENT_TYPE_CHECKBOX || parent->type == UI_ELEMENT_TYPE_RADIO) {
+            parent->change_type |= UI_ELEMENT_CHANGE_CONTENT;
+            *needs_recache = true;
+        }
+    }
+
+    return moved;
+}
+
+/**
+ * Clip area of the subtree of a clipping panel
+ *
+ * @param const UICacheClip*    outer   Clip area the panel is in (NULL = none)
+ * @param bool                  moved   The position, size or scroll offset of the panel changed
+ */
+static inline
+UICacheClip ui_cache_clip_create(const UICore* const element, int32 offset, const UICacheClip* const outer, bool moved) NO_EXCEPT
+{
+    const UIPanel* const panel = (const UIPanel *) element;
+    UICacheClip clip = {
+        element->skip_offset,
+        offset,
+        ui_clip_from_rect(
+            (panel->panel_flags & UI_PANEL_FLAG_SCROLL)
+                ? ui_panel_viewport(panel)
+                : ui_dimension_rect(&element->dimension)
+        ),
+        moved
+    };
+
+    if (outer) {
+        clip.clip = ui_clip_intersect(clip.clip, outer->clip);
+        clip.moved |= outer->moved;
+    }
+
+    return clip;
+}
+
+#if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+    /**
+     * Compares the cached vertices of an unchanged element with newly generated vertices
+     *
+     * A difference means that somebody changed the element (or something it depends on) without marking it as changed.
+     * The user would see the old state until something else changes the element -> it is only reported, not fixed.
+     *
+     * @return bool false if the cached vertices are outdated
+     */
+    static
+    bool ui_element_cache_is_valid(
+        void* app,
+        GpuApiType gpu_api_type,
+        UILayout* const layout,
+        UICore* const element,
+        BufferMemory* const __restrict mem
+    ) NO_EXCEPT
+    {
+        // Custom elements decide when they are re-generated (e.g. a chart always has new data)
+        if (element->cache_frame != layout->cache_frame
+            || element->change_type
+            || element->type == UI_ELEMENT_TYPE_CUSTOM
+            || ui_element_is_volatile(element)
+        ) {
+            return true;
+        }
+
+        // Clip area of all parents
+        UICacheClip clip = {};
+        bool has_clip = false;
+        for (const UICore* parent = ui_element_parent(layout, element); parent; parent = ui_element_parent(layout, parent)) {
+            // Hidden or another ui_cache() is already needed (e.g. the visible area of a scroll panel changed)
+            if ((parent->cache_frame != layout->cache_frame && parent != layout->ui_root) || parent->change_type) {
+                return true;
+            }
+
+            if (ui_panel_is_clipping(parent)) {
+                clip = ui_cache_clip_create(parent, 0, has_clip ? &clip : NULL, false);
+                has_clip = true;
+            }
+        }
+
+        // The back buffer isn't used between two ui_cache() calls
+        ui_cache_buffers_swap(layout);
+
+        ArrayVector<Vertex3DSamplerTextureColor>* const vertices = &layout->ui_vertex_cache;
+        ArrayVector<int32>* const indices = &layout->ui_index_cache;
+        vertices->count = 0;
+        indices->count = 0;
+
+        const UIAttributeDimension dimension = element->dimension;
+        f32 zindex = element->cache_zindex_start;
+        ui_element_cache_element(app, gpu_api_type, layout, element, ui_element_offset(layout, element), &zindex, mem);
+        element->dimension = dimension;
+
+        if (has_clip) {
+            ui_vertices_clip_or_remove(vertices, indices, 0, 0, clip.clip);
+        }
+
+        bool is_valid = vertices->count <= element->cache_vertex_count && indices->count <= element->cache_index_count;
+        for (int32 i = 0; i < element->cache_index_count && is_valid; ++i) {
+            const int32 index = layout->ui_index_total.elements[element->cache_index_start + i] - element->cache_vertex_start;
+            is_valid = index == (i < indices->count ? indices->elements[i] : 0);
+        }
+
+        // Without the zindex, a shifted zindex can have a different rounding
+        const Vertex3DSamplerTextureColor* const cached = layout->ui_vertex_total.elements + element->cache_vertex_start;
+        for (int32 i = 0; i < vertices->count && is_valid; ++i) {
+            const Vertex3DSamplerTextureColor* const vertex = &vertices->elements[i];
+            is_valid = vertex->position.x == cached[i].position.x
+                && vertex->position.y == cached[i].position.y
+                && vertex->sampler == cached[i].sampler
+                && vertex->tex_coord.x == cached[i].tex_coord.x
+                && vertex->tex_coord.y == cached[i].tex_coord.y
+                && vertex->color == cached[i].color;
+        }
+
+        ui_cache_buffers_swap(layout);
+
+        return is_valid;
+    }
+
+    /**
+     * Checks one element per ui_cache() (round robin), too slow to check all of them every time
+     */
+    static
+    void ui_cache_verify(
+        void* app,
+        GpuApiType gpu_api_type,
+        UILayout* const layout,
+        BufferMemory* const __restrict mem
+    ) NO_EXCEPT
+    {
+        const int32 offset = layout->cache_verify ? layout->cache_verify : layout->ui_root->next_offset;
+        if (!offset) {
+            return;
+        }
+
+        UICore* const element = ui_element_get(layout, offset);
+        layout->cache_verify = element->next_offset;
+
+        if (!ui_element_cache_is_valid(app, gpu_api_type, layout, element, mem)) {
+            LOG_1("[ERROR] UI element at offset %d (type %d) changed without setting change_type", offset, (int32) element->type);
+        }
+    }
+#endif
+
 // Max. elements a patch re-generates, more changes = the normal ui_cache()
 #define UI_CACHE_PATCH_MAX_ELEMENTS 64
 
@@ -602,19 +861,22 @@ struct UICachePatchClip {
 };
 
 /**
- * Fast path of ui_cache(): patches the output of the last ui_cache() in place
+ * Fast path of ui_cache(): patches the output of the last ui_cache()
  *
  * Most changes don't change the structure of the output (e.g. the cursor moved, a hovered button changed its color,
- * a label got a text of the same length). The changed elements are re-generated with their old zindex and written over
- * their old vertex/index range -> the unchanged elements are neither copied nor re-generated and the application only
- * has to copy/upload the changed ranges.
+ * a label got a text that fits into its reserved range). The changed elements are re-generated with their old zindex and
+ * written over their old vertex/index range -> the unchanged elements are neither copied nor re-generated and the
+ * application only has to copy/upload the changed ranges.
  *
- * The elements a rejected patch already re-generated are marked as changed, the normal ui_cache re-generates them.
- * A rejected patch means the vertex count differs.
+ * The buffers are already swapped: the last output is in ui_vertex_total/ui_index_total and patched there,
+ * ui_vertex_cache/ui_index_cache is the scratch memory of the re-generated elements.
  *
- * The cache_frame of the layout stays the same: the output is still the output of the last normal ui_cache
+ * A rejected patch isn't lost, the normal ui_cache() copies the already patched elements like every other
+ * unchanged element. Only the element that didn't fit is generated a second time.
  *
- * @return bool false = not patched (the normal ui_cache re-builds the output)
+ * The cache_frame of the layout stays the same: the output is still the output of the last normal ui_cache()
+ *
+ * @return bool false = not or only partially patched (the normal ui_cache() re-builds the output)
  */
 static
 bool ui_cache_in_place(
@@ -627,21 +889,8 @@ bool ui_cache_in_place(
     ArrayVector<Vertex3DSamplerTextureColor>* const vertices = &layout->ui_vertex_cache;
     ArrayVector<int32>* const indices = &layout->ui_index_cache;
 
-    const int32 vertex_count = vertices->count;
-    const int32 index_count = indices->count;
-
-    // The changed elements are generated behind the output first (scratch area)
-    // -> as much free space as the output itself
-    if (vertices->capacity - vertex_count < vertex_count || indices->capacity - index_count < index_count) {
-        return false;
-    }
-
-    const UIInteraction* const interaction = &layout->interaction;
-    if (interaction->scroll_dragged != layout->cache_scroll_dragged
-        || interaction->scroll_drag_axis != layout->cache_scroll_drag_axis
-    ) {
-        return false;
-    }
+    Vertex3DSamplerTextureColor* const output_vertices = layout->ui_vertex_total.elements;
+    int32* const output_indices = layout->ui_index_total.elements;
 
     const uint32 frame = layout->cache_frame;
 
@@ -649,15 +898,15 @@ bool ui_cache_in_place(
     UICachePatchClip clips[UI_CLIP_STACK_SIZE];
     int32 clip_count = 0;
 
-    UICore* regenerated[UI_CACHE_PATCH_MAX_ELEMENTS];
-    int32 regenerated_count = 0;
+    int32 regenerated = 0;
     int32 visited = 0;
+    bool needs_recache = false;
 
-    UICachePatch patch = {false, INT32_MAX, 0, INT32_MAX, 0};
+    UICachePatch patch = {};
 
     bool ok = true;
     int32 offset = layout->ui_root->next_offset;
-    while (ok) {
+    while (true) {
         // Leaving clipped subtrees
         while (clip_count > 0 && clips[clip_count - 1].clip.end == offset) {
             const UICachePatchClip* const left = &clips[--clip_count];
@@ -676,14 +925,15 @@ bool ui_cache_in_place(
             }
         }
 
-        if (!ok | !offset) {
+        if (!ok || !offset) {
             break;
         }
 
         UICore* const element = ui_element_get(layout, offset);
+        const bool is_cached = element->cache_frame == frame;
         if (element->state & UI_STATE_HIDDEN) {
             // Was visible in the output -> its vertices would have to be removed
-            if (element->cache_frame == frame) {
+            if (is_cached) {
                 ok = false;
                 break;
             }
@@ -692,8 +942,8 @@ bool ui_cache_in_place(
             continue;
         }
 
-        // Not part of the output (newly visible)
-        if (element->cache_frame != frame) {
+        // Not part of the output (newly visible) or drawn at a different position in the output (e.g. moved to the front)
+        if (!is_cached || (element->change_type & UI_ELEMENT_CHANGE_ORDER)) {
             ok = false;
             break;
         }
@@ -701,77 +951,68 @@ bool ui_cache_in_place(
         ++visited;
 
         const UICacheClip* const clip = clip_count ? &clips[clip_count - 1].clip : NULL;
-        const bool changed = element->change_type
-            || ui_element_is_volatile(element)
-            || element->cache_hash != ui_element_cache_hash(layout, element, offset, clip);
+        bool moved = false;
 
-        if (changed) {
+        if (element->change_type || (clip && clip->moved) || ui_element_is_volatile(element)) {
             const bool scroll_panel = element->type == UI_ELEMENT_TYPE_VIEW_PANEL
                 && (((const UIPanel *) element)->panel_flags & UI_PANEL_FLAG_SCROLL);
 
-            if (scroll_panel || regenerated_count >= UI_CACHE_PATCH_MAX_ELEMENTS) {
+            if (scroll_panel || regenerated >= UI_CACHE_PATCH_MAX_ELEMENTS) {
                 ok = false;
                 break;
             }
 
-            regenerated[regenerated_count++] = element;
+            ++regenerated;
+
+            // Generated in the empty scratch memory with the old zindex
+            vertices->count = 0;
+            indices->count = 0;
+            f32 zindex = element->cache_zindex_start;
+
+            moved = ui_element_cache_generate(
+                app, gpu_api_type, layout, element, offset, clip, &zindex, &needs_recache, mem
+            );
+
+            // The structure must stay the same (fits into its range in the output, same zindex steps for the following elements)
+            if (vertices->count > element->cache_vertex_count
+                || indices->count > element->cache_index_count
+                || zindex != element->cache_zindex_end
+            ) {
+                // The new position/size is already calculated -> remember that it changed
+                element->change_type |= moved ? UI_ELEMENT_CHANGE_GEOMETRY : UI_ELEMENT_CHANGE_CONTENT;
+                ok = false;
+                break;
+            }
+
+            memcpy(
+                output_vertices + element->cache_vertex_start,
+                vertices->elements,
+                vertices->count * sizeof(Vertex3DSamplerTextureColor)
+            );
+
+            // The indices are rebased from the scratch memory to the range of the element
+            int32* const index_dst = output_indices + element->cache_index_start;
+            for (int32 i = 0; i < indices->count; ++i) {
+                index_dst[i] = indices->elements[i] + element->cache_vertex_start;
+            }
+
+            // The element may have used more of its range before
+            ui_cache_indices_fill(index_dst, indices->count, element->cache_index_count, element->cache_vertex_start);
+
+            ui_cache_range_add(
+                patch.vertex_ranges, &patch.vertex_range_count,
+                element->cache_vertex_start, element->cache_vertex_start + vertices->count
+            );
+            ui_cache_range_add(
+                patch.index_ranges, &patch.index_range_count,
+                element->cache_index_start, element->cache_index_start + element->cache_index_count
+            );
+
+            element->change_type = UI_ELEMENT_CHANGE_NONE;
+
             if (clip_count) {
                 clips[clip_count - 1].changed = true;
             }
-
-            // Re-generate the element behind the output with its old zindex
-            const int32 vertex_start = vertices->count;
-            const int32 index_start = indices->count;
-            f32 zindex = element->cache_zindex_start;
-
-            ui_element_cache_element(app, gpu_api_type, layout, element, offset, &zindex, mem);
-
-            if (clip) {
-                ui_vertices_clip_or_remove(vertices, indices, vertex_start, index_start, clip->clip);
-            }
-
-            const int32 new_vertex_count = vertices->count - vertex_start;
-            const int32 new_index_count = indices->count - index_start;
-
-            // The structure must stay the same (same range in the output, same zindex steps for the following elements)
-            if (new_vertex_count != element->cache_vertex_count
-                || new_index_count != element->cache_index_count
-                || zindex != element->cache_zindex_end
-            ) {
-                ok = false;
-                break;
-            }
-
-            // Write over the old range, the indices are rebased from the scratch area to the old range
-            if (new_vertex_count) {
-                memcpy(
-                    vertices->elements + element->cache_vertex_start,
-                    vertices->elements + vertex_start,
-                    new_vertex_count * sizeof(Vertex3DSamplerTextureColor)
-                );
-
-                patch.vertex_start = oms_min(patch.vertex_start, element->cache_vertex_start);
-                patch.vertex_end = oms_max(patch.vertex_end, element->cache_vertex_start + new_vertex_count);
-            }
-
-            if (new_index_count) {
-                const int32 index_shift = element->cache_vertex_start - vertex_start;
-                int32* const index_dst = indices->elements + element->cache_index_start;
-                const int32* const index_src = indices->elements + index_start;
-                for (int32 i = 0; i < new_index_count; ++i) {
-                    index_dst[i] = index_src[i] + index_shift;
-                }
-
-                patch.index_start = oms_min(patch.index_start, element->cache_index_start);
-                patch.index_end = oms_max(patch.index_end, element->cache_index_start + new_index_count);
-            }
-
-            // Drop the scratch area
-            vertices->count = vertex_start;
-            indices->count = index_start;
-
-            element->cache_hash = ui_element_cache_hash(layout, element, offset, clip);
-            element->change_type = UI_ELEMENT_CHANGE_NONE;
         }
 
         // Entering the subtree of a clipping panel (same as ui_cache)
@@ -779,20 +1020,9 @@ bool ui_cache_in_place(
             && element->next_offset != element->skip_offset
             && clip_count < UI_CLIP_STACK_SIZE
         ) {
-            const UIPanel* const panel = (const UIPanel *) element;
-            UIClipRect panel_clip = ui_clip_from_rect(
-                (panel->panel_flags & UI_PANEL_FLAG_SCROLL)
-                    ? ui_panel_viewport(panel)
-                    : ui_dimension_rect(&element->dimension)
-            );
-
-            if (clip_count) {
-                panel_clip = ui_clip_intersect(panel_clip, clips[clip_count - 1].clip.clip);
-            }
-
             UICachePatchClip* const entry = &clips[clip_count++];
-            entry->clip = {element->skip_offset, offset, panel_clip};
-            entry->scroll = (panel->panel_flags & UI_PANEL_FLAG_SCROLL) != 0;
+            entry->clip = ui_cache_clip_create(element, offset, clip, moved);
+            entry->scroll = (((const UIPanel *) element)->panel_flags & UI_PANEL_FLAG_SCROLL) != 0;
             entry->changed = false;
         }
 
@@ -800,46 +1030,20 @@ bool ui_cache_in_place(
     }
 
     if (!ok) {
-        // The normal ui_cache re-builds the output. The elements re-generated here only exist in the patched
-        // output, not in ui_vertex_total -> they must be re-generated again
-        vertices->count = vertex_count;
-        indices->count = index_count;
-
-        for (int32 i = 0; i < regenerated_count; ++i) {
-            regenerated[i]->cache_frame = 0;
-            regenerated[i]->change_type |= UI_ELEMENT_CHANGE_CONTENT;
+        // The remaining elements of these subtrees still have the old clipping
+        for (int32 i = 0; i < clip_count; ++i) {
+            if (clips[i].clip.moved) {
+                ui_element_get(layout, clips[i].clip.element)->change_type |= UI_ELEMENT_CHANGE_GEOMETRY;
+            }
         }
 
         return false;
     }
 
-    // Keep the copy of the output in sync (the next normal ui_cache copies the unchanged elements from there)
-    if (patch.vertex_start < patch.vertex_end) {
-        memcpy(
-            layout->ui_vertex_total.elements + patch.vertex_start,
-            vertices->elements + patch.vertex_start,
-            (patch.vertex_end - patch.vertex_start) * sizeof(Vertex3DSamplerTextureColor)
-        );
-    } else {
-        patch.vertex_start = 0;
-        patch.vertex_end = 0;
-    }
-
-    if (patch.index_start < patch.index_end) {
-        memcpy(
-            layout->ui_index_total.elements + patch.index_start,
-            indices->elements + patch.index_start,
-            (patch.index_end - patch.index_start) * sizeof(int32)
-        );
-    } else {
-        patch.index_start = 0;
-        patch.index_end = 0;
-    }
-
     layout->cache_patch = patch;
-    layout->cache_elements_generated = regenerated_count;
-    layout->cache_elements_reused = visited - regenerated_count;
-    layout->dirty = 0;
+    layout->cache_elements_generated = regenerated;
+    layout->cache_elements_reused = visited - regenerated;
+    layout->dirty = needs_recache ? UI_LAYOUT_DIRTY : UI_LAYOUT_DIRTY_NONE;
     ++layout->hit_epoch;
 
     return true;
@@ -848,16 +1052,15 @@ bool ui_cache_in_place(
 /**
  * Creates the vertices for all visible elements
  *
- * The tree is traversed in pre-order which means:
- *      1. a parent is always calculated before its children (dimension calculation only needs the parent)
- *      2. later elements are drawn on top of earlier elements (zindex moves closer with every element)
+ * The tree is traversed in pre-order, so a parent is always calculated before its children (the dimension calculation
+ * only needs the parent) and later elements are drawn on top of earlier elements (zindex moves closer with every element).
  *
  * Children of clipping panels (e.g. scroll panels) are clipped on the cpu.
  * The clip rects are a stack, a subtree ends when the traversal reaches the skip_offset of the panel.
  *
- * Unchanged elements are copied from the last output (ui_vertex_total/ui_index_total)
+ * Unchanged elements are re-used from the last output (see "Incremental caching")
  *
- * ui_cache() only renders the current state, it never changes it (ui_input_pointer)
+ * ui_cache() only renders the current state, the ui_input_* functions change it
  * Exception: calculated values like dimensions or the content size of scroll panels.
  * If such a value changed in a way that affects other elements (e.g. scrollbars appear) the layout stays dirty.
  */
@@ -876,8 +1079,9 @@ void ui_cache(
         && layout->ui_index_total.elements
     );
 
-    ArrayVector<Vertex3DSamplerTextureColor>* const vertices = &layout->ui_vertex_cache;
-    ArrayVector<int32>* const indices = &layout->ui_index_cache;
+    // The buffers are swapped, the output must fit into both
+    ASSERT_TRUE(layout->ui_vertex_total.capacity == layout->ui_vertex_cache.capacity);
+    ASSERT_TRUE(layout->ui_index_total.capacity == layout->ui_index_cache.capacity);
 
     // Values that affect every element, if one of them changed nothing can be re-used
     // (no need to hash them, the font pointer, font scale + gpu api fit into one value)
@@ -888,17 +1092,42 @@ void ui_cache(
         ^ ((uint64) font_scale_bits << 16)
         ^ ((uint64) gpu_api_type << 56);
 
-    // Fast path: patch the last output in place
-    // Only if the last output + its copy (ui_vertex_total) are valid for the current global values
-    if (layout->cache_frame
-        && layout->cache_global_hash == cache_global_hash
-        && layout->ui_vertex_total.count == vertices->count
-        && layout->ui_index_total.count == indices->count
-        && vertices->count > 1
+    // Is there an output of the last ui_cache() that is valid for the current global values?
+    // 0 = never cached, a reset layout has no output
+    const bool has_output = layout->cache_frame
+        && layout->ui_vertex_cache.count
+        && layout->cache_global_hash == cache_global_hash;
+
+    const bool scrollbars_changed = ui_cache_interaction_mark(layout);
+
+    // The size of the screen changed
+    UICore* const root = layout->ui_root;
+    const bool root_changed = root->change_type != UI_ELEMENT_CHANGE_NONE;
+    if (root_changed) {
+        ui_element_children_mark(layout, root);
+        root->change_type = UI_ELEMENT_CHANGE_NONE;
+    }
+
+    // The last output is the source of the unchanged elements from here on
+    ui_cache_buffers_swap(layout);
+
+    if (has_output
+        && !scrollbars_changed
+        && !root_changed
         && ui_cache_in_place(app, gpu_api_type, layout, mem)
     ) {
+        // The patched last output is the new output
+        ui_cache_buffers_swap(layout);
+
+        #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+            ui_cache_verify(app, gpu_api_type, layout, mem);
+        #endif
+
         return;
     }
+
+    ArrayVector<Vertex3DSamplerTextureColor>* const vertices = &layout->ui_vertex_cache;
+    ArrayVector<int32>* const indices = &layout->ui_index_cache;
 
     vertices->count = 0;
     indices->count = 0;
@@ -913,10 +1142,8 @@ void ui_cache(
     const uint32 previous_frame = layout->cache_frame;
     const uint32 frame = ++layout->cache_frame;
 
-    const bool incremental = layout->cache_global_hash == cache_global_hash
-        // 0 = never cached, overflow of the frame counter -> old cache data might look valid
-        && previous_frame
-        && frame > previous_frame;
+    // Overflow of the frame counter -> old cache data might look valid
+    const bool incremental = has_output && frame > previous_frame;
 
     layout->cache_global_hash = cache_global_hash;
 
@@ -929,14 +1156,16 @@ void ui_cache(
     // -> its children were laid out for the old viewport and must be laid out again.
     // -> In that case the layout stays dirty.
     bool needs_recache = false;
+    bool needs_element_recache = false;
 
     UICacheClip clips[UI_CLIP_STACK_SIZE];
     int32 clip_count = 0;
 
-    // The root itself is never rendered
-    layout->ui_root->change_type = UI_ELEMENT_CHANGE_NONE;
+    // Reserved but unused space of all elements
+    int32 unused_vertices = 0;
+    int32 unused_indices = 0;
 
-    int32 offset = layout->ui_root->next_offset;
+    int32 offset = root->next_offset;
     while (true) {
         // Leaving clipped subtrees
         while (clip_count > 0 && clips[clip_count - 1].end == offset) {
@@ -965,14 +1194,6 @@ void ui_cache(
                         clips[clip_count - 1].clip
                     );
                 }
-
-                // The panel data changed (content size) -> update the hash, otherwise it would be re-generated every time
-                if (panel->core.cache_frame == frame) {
-                    panel->core.cache_hash = ui_element_cache_hash(
-                        layout, &panel->core, panel_offset,
-                        clip_count ? &clips[clip_count - 1] : NULL
-                    );
-                }
             }
         }
 
@@ -991,14 +1212,14 @@ void ui_cache(
         zindex = camera_step_closer(gpu_api_type, zindex);
 
         const UICacheClip* const clip = clip_count ? &clips[clip_count - 1] : NULL;
+        const bool is_cached = incremental && element->cache_frame == previous_frame;
+        bool moved = false;
 
-        bool reuse = false;
-        if (incremental) {
-            reuse = !element->change_type
-                && element->cache_frame == previous_frame
-                && !ui_element_is_volatile(element)
-                && element->cache_hash == ui_element_cache_hash(layout, element, offset, clip);
-        }
+        // A different order only changes the zindex + the position in the output
+        const bool reuse = is_cached
+            && !(element->change_type & ~UI_ELEMENT_CHANGE_ORDER)
+            && !(clip && clip->moved)
+            && !ui_element_is_volatile(element);
 
         if (reuse) {
             ui_element_cache_copy(layout, element, zindex - element->cache_zindex_start);
@@ -1010,15 +1231,35 @@ void ui_cache(
             const int32 index_start = indices->count;
             const f32 zindex_start = zindex;
 
-            ui_element_cache_element(app, gpu_api_type, layout, element, offset, &zindex, mem);
+            moved = ui_element_cache_generate(
+                app, gpu_api_type, layout, element, offset, clip, &zindex, &needs_element_recache, mem
+            );
 
-            // Clip everything this element created to the clipping panels it is in
-            if (clip) {
-                ui_vertices_clip_or_remove(
-                    vertices, indices,
-                    vertex_start, index_start,
-                    clip->clip
+            ASSERT_TRUE(vertices->count <= vertices->capacity);
+            ASSERT_TRUE(indices->count <= indices->capacity);
+
+            // The amount changed since the last ui_cache() -> it probably changes again
+            // Clipped elements don't need it, a change inside of a scroll panel always re-builds the output
+            if (is_cached && !clip && element->cache_vertex_count) {
+                const int32 vertex_end = vertex_start + ui_cache_reserve_size(
+                    vertices->count - vertex_start, element->cache_vertex_count, UI_CACHE_RESERVE_VERTICES
                 );
+                const int32 index_end = index_start + ui_cache_reserve_size(
+                    indices->count - index_start, element->cache_index_count, UI_CACHE_RESERVE_INDICES
+                );
+
+                // The extra space must never take the space of elements that really need it
+                unused_vertices += vertex_end - vertices->count;
+                unused_indices += index_end - indices->count;
+                if (unused_vertices <= vertices->capacity / 8
+                    && unused_indices <= indices->capacity / 8
+                    && vertex_end <= vertices->capacity
+                    && index_end <= indices->capacity
+                ) {
+                    ui_cache_indices_fill(indices->elements, indices->count, index_end, vertex_start);
+                    vertices->count = vertex_end;
+                    indices->count = index_end;
+                }
             }
 
             element->cache_vertex_start = vertex_start;
@@ -1027,8 +1268,6 @@ void ui_cache(
             element->cache_index_count = indices->count - index_start;
             element->cache_zindex_start = zindex_start;
             element->cache_zindex_end = zindex;
-
-            element->cache_hash = ui_element_cache_hash(layout, element, offset, clip);
 
             ++layout->cache_elements_generated;
         }
@@ -1040,55 +1279,29 @@ void ui_cache(
             && element->next_offset != element->skip_offset
             && clip_count < UI_CLIP_STACK_SIZE
         ) {
-            const UIPanel* const panel = (const UIPanel *) element;
-            UIClipRect panel_clip = ui_clip_from_rect(
-                (panel->panel_flags & UI_PANEL_FLAG_SCROLL)
-                    ? ui_panel_viewport(panel)
-                    : ui_dimension_rect(&element->dimension)
-            );
-
-            if (clip_count) {
-                panel_clip = ui_clip_intersect(panel_clip, clips[clip_count - 1].clip);
-            }
-
-            clips[clip_count++] = {element->skip_offset, offset, panel_clip};
+            clips[clip_count++] = ui_cache_clip_create(element, offset, clip, moved);
         }
 
         element->change_type = UI_ELEMENT_CHANGE_NONE;
         offset = element->next_offset;
     }
 
-    // Keep the output for the next ui_cache() (unchanged elements are copied from here)
-    if (layout->ui_vertex_total.capacity >= vertices->count
-        && layout->ui_index_total.capacity >= indices->count
-    ) {
-        PROFILE_SCOPE_DEBUG(PROFILE_UI_CACHE_TOTAL_COPY, "ui_cache_total_copy");
-
-        memcpy(
-            layout->ui_vertex_total.elements,
-            vertices->elements,
-            vertices->count * sizeof(Vertex3DSamplerTextureColor)
-        );
-        memcpy(
-            layout->ui_index_total.elements,
-            indices->elements,
-            indices->count * sizeof(int32)
-        );
-        layout->ui_vertex_total.count = vertices->count;
-        layout->ui_index_total.count = indices->count;
-    } else {
-        // Nothing to copy from -> the next ui_cache() re-generates everything
-        layout->cache_frame += 1;
-    }
-
     // The whole output changed
-    layout->cache_patch = {true, 0, vertices->count, 0, indices->count};
-    layout->cache_scroll_dragged = interaction->scroll_dragged;
-    layout->cache_scroll_drag_axis = interaction->scroll_drag_axis;
+    layout->cache_patch = {};
+    layout->cache_patch.full = true;
 
     // A needed re-cache (e.g. scrollbars appeared) should converge immediately
-    layout->dirty = needs_recache ? (byte) (UI_LAYOUT_DIRTY | UI_LAYOUT_DIRTY_INTERACTION) : (byte) 0;
+    layout->dirty = UI_LAYOUT_DIRTY_NONE;
+    if (needs_recache) {
+        layout->dirty = UI_LAYOUT_DIRTY | UI_LAYOUT_DIRTY_INTERACTION;
+    } else if (needs_element_recache) {
+        layout->dirty = UI_LAYOUT_DIRTY;
+    }
     ++layout->hit_epoch;
+
+    #if (defined(DEBUG) && DEBUG) || (defined(INTERNAL) && INTERNAL)
+        ui_cache_verify(app, gpu_api_type, layout, mem);
+    #endif
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1225,13 +1438,11 @@ UICore* ui_scrollbar_owner_at(
 // Input handling
 ////////////////////////////////////////////////////////////////
 //
-// Order per update tick:
-//      1. poll input                                   (on_update_input)
-//      2. update the ui state from the input           (ui_input_*), uses the rects of the last ui_cache()
-//      3. game logic                                   (may also change ui state)
-//      4. rebuild the vertices from the current state  (ui_cache)
+// Every update tick polls the input first and then updates the ui state with the ui_input_* functions.
+// This uses the rects of the last ui_cache(). The game logic runs afterwards and may also change the ui state,
+// that's why the vertices are only rebuilt at the end by ui_cache().
 //
-// Rendering (ui_cache) only reads the state, it never changes it.
+// ui_cache() only reads the state, it never changes it.
 // This keeps ui_cache independent from the input and allows to throttle it (e.g. gpu_ui_fps)
 // while the state is still updated every tick.
 // The hit test uses the rects of the previous ui_cache() call -> 1 frame latency in accuracy
@@ -1767,7 +1978,26 @@ void ui_element_click(void* app, UILayout* const layout, UICore* const element, 
                 ui_popup_close(layout);
             }
         } break;
-        default: {}
+
+        // No click behavior
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_SLIDER:
+        case UI_ELEMENT_TYPE_DATA:
+            break;
+
+        case UI_ELEMENT_TYPE_SIZE: {
+            UNREACHABLE();
+        }
     }
 }
 
@@ -1790,8 +2020,33 @@ f32 ui_element_value_get(const UICore* const element) NO_EXCEPT
         case UI_ELEMENT_TYPE_CHECKBOX: return ((const UICheckbox *) element)->checked ? 1.0f : 0.0f;
         case UI_ELEMENT_TYPE_SELECT: return (f32) ((const UISelect *) element)->selected;
         case UI_ELEMENT_TYPE_VIEW_TAB: return (f32) ((const UITab *) element)->active;
-        default: return 0.0f;
+
+        // No value
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_TABLE:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_OPTION_LIST:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
+            return 0.0f;
+
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
+
+    UNREACHABLE();
 }
 
 /**
@@ -1825,8 +2080,30 @@ bool ui_element_value_set(UILayout* const layout, UICore* const element, f32 val
                 ui_tab_set_active(layout, tab, oms_clamp((int32) (value + 0.5f), 0, tab->tab_count - 1));
             }
         } break;
-        default: {
+
+        // No value
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_TABLE:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_OPTION_LIST:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
+
+        case UI_ELEMENT_TYPE_SIZE: {
+            UNREACHABLE();
         }
     }
 
@@ -1868,7 +2145,31 @@ bool ui_element_drag_value(void* app, UILayout* const layout, UICore* const elem
                 return true;
             }
         } break;
-        default: {}
+
+        // Don't follow the pointer
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_SELECT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_TABLE:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_VIEW_TAB:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_CHECKBOX:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_OPTION_LIST:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_DATA:
+            break;
+
+        case UI_ELEMENT_TYPE_SIZE: {
+            UNREACHABLE();
+        }
     }
 
     return false;
@@ -1902,9 +2203,33 @@ bool ui_element_hover_item(UILayout* const layout, UICore* const element, f32 x,
             UIColorPanel* const panel = (UIColorPanel *) element;
             return ui_color_panel_hover(layout, panel, reset ? -1 : ui_color_panel_cell_at(layout, panel, x, y));
         }
-        default:
+
+        // Only one item
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_SELECT:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_CHECKBOX:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_SLIDER:
+        case UI_ELEMENT_TYPE_COLOR_PICKER:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
+
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
+
+    UNREACHABLE();
 }
 
 /**
@@ -1977,7 +2302,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
     interaction->pointer_down = input->down;
     interaction->pointer = {input->x, input->y};
 
-    // 1. Ongoing drags
+    // Ongoing drags
     // They only depend on the pointer movement since the drag started
     ////////////////////////////////////////////////////////
     if (interaction->scroll_dragged && ui_scroll_drag_update(layout, x, y)) {
@@ -2023,7 +2348,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
         interaction->hit_action = action ? ui_element_offset(layout, action) : 0;
     }
 
-    // 2. Popup
+    // Popup
     // It is on top of everything -> the hit test already prefers it
     // Pressing outside of it closes it (pressing the owner toggles it through the click)
     ////////////////////////////////////////////////////////
@@ -2045,7 +2370,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
         }
     }
 
-    // 3. Hover
+    // Hover
     ////////////////////////////////////////////////////////
     if (!(interaction->dragged | interaction->resized | interaction->scroll_dragged)) {
         UICore* const hovered = ui_element_closest_with_flag(layout, hit, UI_ELEMENT_FLAG_HOVERABLE);
@@ -2071,7 +2396,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
         }
     }
 
-    // 4. Mouse wheel
+    // Mouse wheel
     // Scrolls the closest element under the pointer that can still scroll in that direction
     ////////////////////////////////////////////////////////
     if ((input->wheel_x != 0.0f) | (input->wheel_y != 0.0f)) {
@@ -2101,14 +2426,14 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
         }
     }
 
-    // 5. Secondary button (e.g. context menu)
+    // Secondary button (e.g. context menu)
     ////////////////////////////////////////////////////////
     if (input->secondary_pressed && hit) {
         interaction->context_target = ui_element_offset(layout, hit);
         result |= UI_INPUT_RESULT_CONTEXT;
     }
 
-    // 6. Press
+    // Press
     ////////////////////////////////////////////////////////
     if (pressed) {
         // The pointer takes over -> no navigation focus anymore (text elements use editing below)
@@ -2222,7 +2547,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
         }
     }
 
-    // 7. Release
+    // Release
     ////////////////////////////////////////////////////////
     if (released) {
         if (interaction->active) {
@@ -2293,7 +2618,7 @@ byte ui_input_pointer(void* app, UILayout* const layout, const UIPointerInput* c
 //
 // Text elements receive the keyboard input through interaction.editing.
 // Other elements can only get the focus through navigation (interaction.nav_focus),
-// regardless of the device (e.g. tab on the keyboard, d-pad on a controller, see ui_input_navigate()),
+// regardless of the device (e.g. tab on the keyboard, d-pad on a controller),
 // clicking them with the pointer doesn't focus them (otherwise every button click would block the game hotkeys).
 // The application should enable its typing context while interaction.editing is set
 // and its ui navigation context while ui_input_wants_navigation() is true.
@@ -2329,9 +2654,27 @@ bool ui_element_is_focusable(const UICore* const element) NO_EXCEPT
         case UI_ELEMENT_TYPE_VIEW_TAB:
         case UI_ELEMENT_TYPE_TABLE:
             return true;
-        default:
+
+        // No focus
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_OPTION_LIST:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
+
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
+
+    UNREACHABLE();
 }
 
 /**
@@ -2672,7 +3015,7 @@ bool ui_element_key(void* app, UILayout* const layout, UICore* const element, UI
                 && !(select->select_flags & UI_SELECT_FLAG_MULTI)
             ) {
                 // Closed single select: up/down changes the selection directly
-                const int32 index = oms_clamp(select->selected + delta, 0, select->option_count - 1);
+                const int32 index = oms_clamp(select->selected + delta, 0, oms_max(select->option_count - 1, 0));
                 if (ui_select_set(layout, select, index)) {
                     ui_element_action(app, layout, element, select->on_change);
                 }
@@ -2736,9 +3079,29 @@ bool ui_element_key(void* app, UILayout* const layout, UICore* const element, UI
 
             return true;
         }
-        default:
+
+        // No keyboard control
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_OPTION_LIST:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
             return false;
+
+        case UI_ELEMENT_TYPE_SIZE:
+            break;
     }
+
+    UNREACHABLE();
 }
 
 /**
@@ -2765,7 +3128,33 @@ void ui_input_owner_changed(void* app, UILayout* const layout, UIInput* const in
                 ui_element_action(app, layout, owner, picker->on_change);
             }
         } break;
-        default: {}
+
+        // Don't depend on the text of an input
+        case UI_ELEMENT_TYPE_BUTTON:
+        case UI_ELEMENT_TYPE_INPUT:
+        case UI_ELEMENT_TYPE_LABEL:
+        case UI_ELEMENT_TYPE_TEXTAREA:
+        case UI_ELEMENT_TYPE_IMAGE:
+        case UI_ELEMENT_TYPE_TEXT:
+        case UI_ELEMENT_TYPE_LINK:
+        case UI_ELEMENT_TYPE_TABLE:
+        case UI_ELEMENT_TYPE_VIEW_WINDOW:
+        case UI_ELEMENT_TYPE_VIEW_PANEL:
+        case UI_ELEMENT_TYPE_VIEW_TAB:
+        case UI_ELEMENT_TYPE_CURSOR:
+        case UI_ELEMENT_TYPE_CUSTOM:
+        case UI_ELEMENT_TYPE_MANUAL:
+        case UI_ELEMENT_TYPE_CHECKBOX:
+        case UI_ELEMENT_TYPE_RADIO:
+        case UI_ELEMENT_TYPE_SLIDER:
+        case UI_ELEMENT_TYPE_OPTION_LIST:
+        case UI_ELEMENT_TYPE_COLOR_PANEL:
+        case UI_ELEMENT_TYPE_DATA:
+            break;
+
+        case UI_ELEMENT_TYPE_SIZE: {
+            UNREACHABLE();
+        }
     }
 }
 
@@ -3143,18 +3532,18 @@ byte ui_input(
         if ((input_state->state.dx[0] || input_state->state.dy[0])
             && (input_state->mouse.handle[0] || frames[i].cursor_movement)
         ) {
-            _ui_pointer_input = i;
+            ui_layout->pointer_input = i;
             break;
         }
     }
 
-    if (_ui_pointer_input < 0 || _ui_pointer_input >= state_count) {
+    if (ui_layout->pointer_input < 0 || ui_layout->pointer_input >= state_count) {
         Input* const kbm = input_kbm_find(states, state_count);
-        _ui_pointer_input = kbm ? (int32) (kbm - states) : 0;
+        ui_layout->pointer_input = kbm ? (int32) (kbm - states) : 0;
     }
 
-    const Input* const pointer_input = &states[_ui_pointer_input];
-    const UIInputFrame* const frame = &frames[_ui_pointer_input];
+    const Input* const pointer_input = &states[ui_layout->pointer_input];
+    const UIInputFrame* const frame = &frames[ui_layout->pointer_input];
     const v2_f32 position = ui_window_to_ui_position(
         ui_layout,
         (f32) pointer_input->state.x[0],
@@ -3212,5 +3601,11 @@ void ui_input_navigation(
         }
     }
 }
+
+#if _MSC_VER
+    #pragma warning(pop)
+#else
+    #pragma GCC diagnostic pop
+#endif
 
 #endif

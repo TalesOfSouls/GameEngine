@@ -34,7 +34,6 @@
  *              __AVX512F__, __AVX2__, __SSE4_2__
  *                  on Windows you should always define all,
  *                  because it doesn't break the ABI opposite to Linux):
- *              __FMA__
  *          ARM:
  *              __ARM_FEATURE_SVE, __ARM_NEON
  *

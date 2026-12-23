@@ -5,15 +5,15 @@
  * Every pass writes a timestamp before + after its commands, the results are read frame_count frames later
  * (the GPU is usually 1-3 frames behind -> no stall).
  *
- * This file contains the backend independent part (memory, profiler output; GPU ns -> ticks with
- * _time_ticks_per_us of utils/TimeUtils.h),
+ * This file contains the backend independent part (memory, profiler output and the conversion of GPU ns
+ * to ticks with _time_ticks_per_us of utils/TimeUtils.h),
  * the queries themselves are implemented per backend (e.g. gpuapi/opengl/GpuTimer.h):
  *      gpu_timer_frame()   once per frame before the first gpu_timer_begin(), reads the results of an older frame
  *      gpu_timer_begin()   timestamp before the commands of a pass
  *      gpu_timer_end()     timestamp after the commands of a pass
  *
  * The passes are defined by the application (pass index 0 ... pass_count - 1).
- * The memory is provided by the caller (gpu_timer_memory_size() + gpu_timer_init()).
+ * The memory is provided by the caller, gpu_timer_memory_size() returns the required size.
  * Only active while the performance profiler is active.
  * Call the functions through the GPU_TIMER_* macros (end of this file): they are empty in release builds,
  * so the arguments aren't evaluated either.
@@ -70,7 +70,7 @@ size_t gpu_timer_memory_size(int32 pass_count, int32 frame_count) NO_EXCEPT
 }
 
 /**
- * Initializes the timer with caller provided memory (gpu_timer_memory_size())
+ * Initializes the timer with caller provided memory of gpu_timer_memory_size() bytes
  *
  * @param GpuTimer*     timer       Timer
  * @param BufferMemory* buf         Memory

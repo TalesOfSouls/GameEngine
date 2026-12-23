@@ -20,10 +20,12 @@
 #define UI_COLOR_BAR_WIDTH 20.0f
 #define UI_COLOR_GAP 8.0f
 
-// Amount of cells per axis used to approximate the gradients
-// (the vertex color can't be interpolated since it is packed into the texture coordinates)
-#define UI_COLOR_GRADIENT_CELLS 16
-#define UI_COLOR_HUE_CELLS 32
+// The gpu interpolates the vertex color inside of every triangle.
+// The hue is linear between the 6 primary/secondary colors -> 6 rects are exact.
+// The color of the saturation/value area isn't linear over a triangle (saturation * value)
+// -> it is split into rows, the error of 32 rows is < 1%
+#define UI_COLOR_GRADIENT_ROWS 32
+#define UI_COLOR_HUE_ROWS 6
 
 #define UI_COLOR_PALETTE_COLUMNS 16
 #define UI_COLOR_PALETTE_CELL 15.0f
@@ -144,8 +146,8 @@ void ui_color_to_hsv(uint32 color, f32* const __restrict hue, f32* const __restr
 
 /**
  * Default palette: the 256 ansi (xterm) colors in display order (UI_COLOR_PALETTE_COLUMNS cells per row, 0 = empty cell)
- *      1. grey colors (dark -> light)
- *      2. other colors: columns = hue (equal amount of colors per column), rows = light -> dark
+ * The grey colors come first (dark -> light). For all other colors the columns are the hue (equal amount of colors per
+ * column) and the rows go from light to dark.
  *
  * The ansi palette repeats colors (the system colors 0 - 15 are also part of the 6x6x6 color cube / grey ramp),
  * only the 247 unique colors are listed.
@@ -554,6 +556,46 @@ void ui_color_checker_vertices(
     }
 }
 
+/**
+ * Vertical color gradient made of rows (top to bottom), the colors are interpolated between the rows
+ *
+ * @param const uint32* left    Color of the left side at every row border (row_count + 1 colors)
+ * @param const uint32* right   Color of the right side at every row border (row_count + 1 colors)
+ */
+inline
+void ui_color_gradient_vertices(
+    v4_f32 rect,
+    const uint32* const left, const uint32* const right, int32 row_count,
+    ArrayVector<Vertex3DSamplerTextureColor>* const __restrict vertices,
+    ArrayVector<int32>* const __restrict indices,
+    f32 zindex
+) NO_EXCEPT
+{
+    ASSERT_TRUE(row_count > 0);
+
+    const int32 vertex_start = vertices->count;
+
+    // Every row border has 2 vertices which are shared by the rows above and below
+    Vertex3DSamplerTextureColor* const v = array_vector_reserve(vertices, (row_count + 1) * 2);
+    for (int32 i = 0; i <= row_count; ++i) {
+        const f32 y = rect.y - rect.height * (f32) i / (f32) row_count;
+        v[i * 2] = {{rect.x, y, zindex}, 0, {}, left[i]};
+        v[i * 2 + 1] = {{rect.x + rect.width, y, zindex}, 0, {}, right[i]};
+    }
+
+    int32* const index = array_vector_reserve(indices, row_count * 6);
+    for (int32 i = 0; i < row_count; ++i) {
+        const int32 top_left = vertex_start + i * 2;
+        index[i * 6] = top_left;
+        index[i * 6 + 1] = top_left + 1;
+        index[i * 6 + 2] = top_left + 2;
+
+        index[i * 6 + 3] = top_left + 1;
+        index[i * 6 + 4] = top_left + 3;
+        index[i * 6 + 5] = top_left + 2;
+    }
+}
+
 void ui_color_picker_cache(
     UIColorPicker* const picker,
     GpuApiType gpu_api_type,
@@ -652,26 +694,28 @@ void ui_color_panel_cache(
 
     // Saturation (x) / value (y) gradient of the current hue
     const v4_f32 gradient = ui_color_panel_area_rect(panel, UI_COLOR_PANEL_AREA_GRADIENT);
-    const f32 cell = UI_COLOR_GRADIENT_SIZE / UI_COLOR_GRADIENT_CELLS;
-    for (int32 r = 0; r < UI_COLOR_GRADIENT_CELLS; ++r) {
-        const f32 v = 1.0f - ((f32) r + 0.5f) / UI_COLOR_GRADIENT_CELLS;
-        for (int32 c = 0; c < UI_COLOR_GRADIENT_CELLS; ++c) {
-            const f32 s = ((f32) c + 0.5f) / UI_COLOR_GRADIENT_CELLS;
-            ui_rect_vertices(
-                {gradient.x + (f32) c * cell, gradient.y - (f32) r * cell, cell, cell},
-                ui_color_from_hsv(picker->hue, s, v), vertices, indices, *zindex
-            );
+    {
+        // No saturation = grey on the left, full saturation on the right
+        uint32 left[UI_COLOR_GRADIENT_ROWS + 1];
+        uint32 right[UI_COLOR_GRADIENT_ROWS + 1];
+        for (int32 i = 0; i <= UI_COLOR_GRADIENT_ROWS; ++i) {
+            const f32 v = 1.0f - (f32) i / UI_COLOR_GRADIENT_ROWS;
+            left[i] = ui_color_from_hsv(picker->hue, 0.0f, v);
+            right[i] = ui_color_from_hsv(picker->hue, 1.0f, v);
         }
+
+        ui_color_gradient_vertices(gradient, left, right, UI_COLOR_GRADIENT_ROWS, vertices, indices, *zindex);
     }
 
     // Hue bar (red at the top)
     const v4_f32 hue = ui_color_panel_area_rect(panel, UI_COLOR_PANEL_AREA_HUE);
-    const f32 hue_cell = hue.height / UI_COLOR_HUE_CELLS;
-    for (int32 i = 0; i < UI_COLOR_HUE_CELLS; ++i) {
-        ui_rect_vertices(
-            {hue.x, hue.y - (f32) i * hue_cell, hue.width, hue_cell},
-            ui_color_from_hsv(((f32) i + 0.5f) / UI_COLOR_HUE_CELLS, 1.0f, 1.0f), vertices, indices, *zindex
-        );
+    {
+        // red, yellow, green, cyan, blue, magenta, red
+        static const uint32 HUE_COLORS[UI_COLOR_HUE_ROWS + 1] = {
+            0xFF0000FF, 0xFFFF00FF, 0x00FF00FF, 0x00FFFFFF, 0x0000FFFF, 0xFF00FFFF, 0xFF0000FF
+        };
+
+        ui_color_gradient_vertices(hue, HUE_COLORS, HUE_COLORS, UI_COLOR_HUE_ROWS, vertices, indices, *zindex);
     }
 
     // Alpha bar (opaque at the top) over a checkerboard
@@ -690,16 +734,8 @@ void ui_color_panel_cache(
     *zindex = camera_step_closer(gpu_api_type, *zindex);
 
     const uint32 rgb = picker->color & 0xFFFFFF00;
-    const f32 alpha_cell = alpha.height / UI_COLOR_GRADIENT_CELLS;
-    for (int32 i = 0; i < UI_COLOR_GRADIENT_CELLS; ++i) {
-        const uint32 a = (uint32) ((1.0f - ((f32) i + 0.5f) / UI_COLOR_GRADIENT_CELLS) * 255.0f);
-        ui_rect_vertices(
-            {alpha.x, alpha.y - (f32) i * alpha_cell, alpha.width, alpha_cell},
-            rgb | a,
-            vertices, indices,
-            *zindex
-        );
-    }
+    const uint32 alpha_colors[2] = {rgb | 0xFF, rgb};
+    ui_color_gradient_vertices(alpha, alpha_colors, alpha_colors, 1, vertices, indices, *zindex);
 
     ui_rect_vertices(preview, picker->color, vertices, indices, *zindex);
 

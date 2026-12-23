@@ -10,7 +10,7 @@
 #include "../stdlib/Stdlib.h"
 #include "Model.h"
 
-// Text format *.modeltxt, the binary format is in Model.h (model_to_data, model_from_data)
+// Text format *.modeltxt, model_to_data() + model_from_data() in Model.h handle the binary format
 //
 // Usage:
 //      ModelFile file;
@@ -1917,7 +1917,7 @@ bool model_run(const char* text, ModelFile* file, bool fill, ModelError* error) 
 // Public api
 /////////////////////////////////////////////////////////////
 
-// Pass 1: counts all elements, afterwards model_memory_size() returns the required memory
+// Counts all elements, afterwards model_memory_size() returns the required memory
 bool model_measure(const char* text, ModelFile* file, ModelError* error = NULL) NO_EXCEPT
 {
     model_file_init(file);
@@ -1925,7 +1925,7 @@ bool model_measure(const char* text, ModelFile* file, ModelError* error = NULL) 
     return model_run(text, file, false, error);
 }
 
-// Pass 2: fills the file. memory must be at least model_memory_size() bytes and MODEL_MEMORY_ALIGNMENT aligned
+// Fills the file. memory must be at least model_memory_size() bytes and MODEL_MEMORY_ALIGNMENT aligned
 bool model_parse(const char* text, ModelFile* file, byte* memory, ModelError* error = NULL) NO_EXCEPT
 {
     const ModelFile measured = *file;

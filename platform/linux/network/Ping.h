@@ -55,7 +55,7 @@ int32 ping_address(const sockaddr* const address, socklen_t address_length, int3
         return -1;
     }
 
-    // Header + payload, the payload is limited by the caller (ping_host)
+    // Header + payload, the payload is limited by ping_host()
     byte packet[sizeof(PingIcmpHeader) + 65500];
     PingIcmpHeader* const header = (PingIcmpHeader *) packet;
     header->type = ipv6 ? PING_ICMPV6_ECHO_REQUEST : PING_ICMP_ECHO_REQUEST;
@@ -87,7 +87,7 @@ int32 ping_address(const sockaddr* const address, socklen_t address_length, int3
         if (received >= (ssize_t) sizeof(PingIcmpHeader)
             && header->type == (ipv6 ? PING_ICMPV6_ECHO_REPLY : PING_ICMP_ECHO_REPLY)
         ) {
-            // A loopback reply can legitimately report 0 ms; 0 is reserved for timeout
+            // A loopback reply can really take 0 ms but we use 0 for timeouts, so report at least 1
             result = oms_max(elapsed, 1);
             break;
         }

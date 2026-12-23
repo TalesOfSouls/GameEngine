@@ -8,6 +8,7 @@
 #define COMS_AUDIO_MIXER_C
 
 #include "../stdlib/Stdlib.h"
+#include "../stdlib/Simd.h"
 #include "Audio.h"
 #include "AudioSetting.h"
 #include "AudioWrapper.h"
@@ -184,7 +185,7 @@ void audio_mixer_play(AudioMixer* const mixer, const AudioInstance* const settin
 /**
  * Adds an instance that waits for its asset (state LOADING), the mixer starts it once the asset is playable
  *
- * The caller starts the load into instance->load (asset_audio_load_start()). If the load can't be started
+ * The caller starts the load into instance->load with asset_audio_load_start(). If the load can't be started
  * (request state stays ASSET_AUDIO_LOAD_NONE) the next audio_mixer_mix() releases the instance again.
  *
  * @param AudioMixer*           mixer       Mixer
@@ -212,7 +213,7 @@ AudioInstance* audio_mixer_play_loading(AudioMixer* const mixer, int32 id, const
     return instance;
 }
 
-// @param total_size Decoded size of the whole sound (see audio_mixer_play())
+// @param total_size Decoded size of the whole sound
 void audio_mixer_play_unique(AudioMixer* mixer, int32 id, const Audio* audio, uint32 total_size, const AudioInstance* settings = NULL) NO_EXCEPT
 {
     for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
@@ -807,17 +808,232 @@ f32 audio_filter_alpha(f32 cutoff, f32 rate) NO_EXCEPT
 }
 
 /**
+ * Adds stereo frames to the mix buffer
+ *
+ * @param f32*          mix     Mix buffer (interleaved stereo)
+ * @param const int16*  data    Samples of the sound
+ * @param uint32        frames  Frames to mix
+ * @param int32         channels Channels of the sound (1 or 2), a mono sound is added to both channels
+ * @param f32           volume  Volume
+ * @param int32         steps   Runtime SIMD step size, >= 16 = AVX512, >= 8 = AVX2, >= 4 = SSE/NEON path
+ *
+ * @return void
+ */
+static
+void audio_mix_frames(
+    f32* const __restrict mix,
+    const int16* const __restrict data,
+    uint32 frames,
+    int32 channels,
+    f32 volume,
+    MAYBE_UNUSED int32 steps
+) NO_EXCEPT
+{
+    uint32 j = 0;
+
+    #if defined(__ARM_NEON)
+        if (steps >= 4) {
+            for (; j + 4 <= frames; j += 4) {
+                int16x8_t samples;
+                if (channels == 1) {
+                    const int16x4_t mono = vld1_s16(data + j);
+                    samples = vcombine_s16(vzip1_s16(mono, mono), vzip2_s16(mono, mono));
+                } else {
+                    samples = vld1q_s16(data + j * 2);
+                }
+
+                f32* const out = mix + j * 2;
+                vst1q_f32(out, vaddq_f32(vld1q_f32(out), vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(samples))), volume)));
+                vst1q_f32(out + 4, vaddq_f32(vld1q_f32(out + 4), vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vget_high_s16(samples))), volume)));
+            }
+        }
+    #else
+        #if defined(__AVX512F__)
+            if (steps >= 16) {
+                const __m512 volume_16 = _mm512_set1_ps(volume);
+                for (; j + 8 <= frames; j += 8) {
+                    __m256i samples;
+                    if (channels == 1) {
+                        const __m128i mono = _mm_loadu_si128((const __m128i *) (data + j));
+                        samples = _mm256_set_m128i(_mm_unpackhi_epi16(mono, mono), _mm_unpacklo_epi16(mono, mono));
+                    } else {
+                        samples = _mm256_loadu_si256((const __m256i *) (data + j * 2));
+                    }
+
+                    f32* const out = mix + j * 2;
+                    _mm512_storeu_ps(out, _mm512_add_ps(
+                        _mm512_loadu_ps(out),
+                        _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_cvtepi16_epi32(samples)), volume_16)
+                    ));
+                }
+            }
+        #endif
+
+        #if defined(__AVX2__)
+            if (steps >= 8) {
+                const __m256 volume_8 = _mm256_set1_ps(volume);
+                for (; j + 4 <= frames; j += 4) {
+                    __m128i samples;
+                    if (channels == 1) {
+                        samples = _mm_loadl_epi64((const __m128i *) (data + j));
+                        samples = _mm_unpacklo_epi16(samples, samples);
+                    } else {
+                        samples = _mm_loadu_si128((const __m128i *) (data + j * 2));
+                    }
+
+                    f32* const out = mix + j * 2;
+                    _mm256_storeu_ps(out, _mm256_add_ps(
+                        _mm256_loadu_ps(out),
+                        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(samples)), volume_8)
+                    ));
+                }
+            }
+        #endif
+
+        #if defined(__SSE4_2__)
+            if (steps >= 4) {
+                const __m128 volume_4 = _mm_set1_ps(volume);
+                for (; j + 4 <= frames; j += 4) {
+                    __m128i samples;
+                    if (channels == 1) {
+                        samples = _mm_loadl_epi64((const __m128i *) (data + j));
+                        samples = _mm_unpacklo_epi16(samples, samples);
+                    } else {
+                        samples = _mm_loadu_si128((const __m128i *) (data + j * 2));
+                    }
+
+                    f32* const out = mix + j * 2;
+                    _mm_storeu_ps(out, _mm_add_ps(
+                        _mm_loadu_ps(out),
+                        _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(samples)), volume_4)
+                    ));
+                    _mm_storeu_ps(out + 4, _mm_add_ps(
+                        _mm_loadu_ps(out + 4),
+                        _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(_mm_srli_si128(samples, 8))), volume_4)
+                    ));
+                }
+            }
+        #endif
+    #endif
+
+    for (; j < frames; ++j) {
+        const f32 left = (f32) data[j * channels];
+        const f32 right = channels == 1 ? left : (f32) data[j * channels + 1];
+
+        mix[j * 2] += left * volume;
+        mix[j * 2 + 1] += right * volume;
+    }
+}
+
+/**
+ * Applies the master volume and converts the mix buffer to int16 (clipped)
+ *
+ * @param int16*        out     Output samples
+ * @param const f32*    mix     Mix buffer
+ * @param uint32        samples Number of samples (frames * channels)
+ * @param f32           master  Master volume
+ * @param int32         steps   Runtime SIMD step size, >= 16 = AVX512, >= 8 = AVX2, >= 4 = SSE/NEON path
+ *
+ * @return void
+ */
+static
+void audio_mix_output(
+    int16* const __restrict out,
+    const f32* const __restrict mix,
+    uint32 samples,
+    f32 master,
+    MAYBE_UNUSED int32 steps
+) NO_EXCEPT
+{
+    uint32 j = 0;
+
+    // Clipped before the conversion: values outside of the int32 range would become INT32_MIN
+    #if defined(__ARM_NEON)
+        if (steps >= 4) {
+            const float32x4_t min_value = vdupq_n_f32(-32768.0f);
+            const float32x4_t max_value = vdupq_n_f32(32767.0f);
+            for (; j + 8 <= samples; j += 8) {
+                const float32x4_t a = vminq_f32(vmaxq_f32(vmulq_n_f32(vld1q_f32(mix + j), master), min_value), max_value);
+                const float32x4_t b = vminq_f32(vmaxq_f32(vmulq_n_f32(vld1q_f32(mix + j + 4), master), min_value), max_value);
+                vst1q_s16(out + j, vcombine_s16(vmovn_s32(vcvtq_s32_f32(a)), vmovn_s32(vcvtq_s32_f32(b))));
+            }
+        }
+    #else
+        #if defined(__AVX512F__)
+            if (steps >= 16) {
+                const __m512 master_16 = _mm512_set1_ps(master);
+                const __m512 min_value = _mm512_set1_ps(-32768.0f);
+                const __m512 max_value = _mm512_set1_ps(32767.0f);
+                for (; j + 16 <= samples; j += 16) {
+                    const __m512 a = _mm512_min_ps(
+                        _mm512_max_ps(_mm512_mul_ps(_mm512_loadu_ps(mix + j), master_16), min_value),
+                        max_value
+                    );
+                    _mm256_storeu_si256((__m256i *) (out + j), _mm512_cvtepi32_epi16(_mm512_cvttps_epi32(a)));
+                }
+            }
+        #endif
+
+        #if defined(__AVX2__)
+            if (steps >= 8) {
+                const __m256 master_8 = _mm256_set1_ps(master);
+                const __m256 min_value = _mm256_set1_ps(-32768.0f);
+                const __m256 max_value = _mm256_set1_ps(32767.0f);
+                for (; j + 16 <= samples; j += 16) {
+                    const __m256 a = _mm256_min_ps(
+                        _mm256_max_ps(_mm256_mul_ps(_mm256_loadu_ps(mix + j), master_8), min_value),
+                        max_value
+                    );
+                    const __m256 b = _mm256_min_ps(
+                        _mm256_max_ps(_mm256_mul_ps(_mm256_loadu_ps(mix + j + 8), master_8), min_value),
+                        max_value
+                    );
+
+                    // The pack works per 128 bit lane -> restore the order
+                    const __m256i packed = _mm256_packs_epi32(_mm256_cvttps_epi32(a), _mm256_cvttps_epi32(b));
+                    _mm256_storeu_si256((__m256i *) (out + j), _mm256_permute4x64_epi64(packed, _MM_SHUFFLE(3, 1, 2, 0)));
+                }
+            }
+        #endif
+
+        #if defined(__SSE4_2__)
+            if (steps >= 4) {
+                const __m128 master_4 = _mm_set1_ps(master);
+                const __m128 min_value = _mm_set1_ps(-32768.0f);
+                const __m128 max_value = _mm_set1_ps(32767.0f);
+                for (; j + 8 <= samples; j += 8) {
+                    const __m128 a = _mm_min_ps(_mm_max_ps(_mm_mul_ps(_mm_loadu_ps(mix + j), master_4), min_value), max_value);
+                    const __m128 b = _mm_min_ps(_mm_max_ps(_mm_mul_ps(_mm_loadu_ps(mix + j + 4), master_4), min_value), max_value);
+                    _mm_storeu_si128((__m128i *) (out + j), _mm_packs_epi32(_mm_cvttps_epi32(a), _mm_cvttps_epi32(b)));
+                }
+            }
+        #endif
+    #endif
+
+    for (; j < samples; ++j) {
+        out[j] = (int16) oms_clamp(mix[j] * master, -32768.0f, 32767.0f);
+    }
+}
+
+/**
  * Mixes a sound without effects into the mix buffer (fast path)
  *
  * @param AudioMixer*       mixer   Mixer
  * @param AudioInstance*    sound   Sound
  * @param uint32            frames  Frames to mix
  * @param f32               volume  Volume of the instance
+ * @param int32             steps   Runtime SIMD step size
  *
  * @return bool The sound ended
  */
 static
-bool audio_mixer_mix_plain(AudioMixer* const mixer, AudioInstance* const sound, uint32 frames, f32 volume) NO_EXCEPT
+bool audio_mixer_mix_plain(
+    AudioMixer* const mixer,
+    AudioInstance* const sound,
+    uint32 frames,
+    f32 volume,
+    int32 steps
+) NO_EXCEPT
 {
     const uint32 count = audio_instance_frame_count(sound);
     const uint32 loaded = audio_instance_loaded_frame_count(sound);
@@ -826,8 +1042,12 @@ bool audio_mixer_mix_plain(AudioMixer* const mixer, AudioInstance* const sound, 
     const int32 channels = sound->channels;
     f32* const mix = mixer->buffer_mix;
 
+    // The SIMD paths only support mono and stereo
+    const int32 mix_steps = channels <= 2 ? steps : 1;
+
     uint32 index = sound->sample_index;
-    for (uint32 j = 0; j < frames; ++j) {
+    uint32 j = 0;
+    while (j < frames) {
         if (index >= count) {
             if (!repeat || !count) {
                 return true;
@@ -842,13 +1062,12 @@ bool audio_mixer_mix_plain(AudioMixer* const mixer, AudioInstance* const sound, 
             break;
         }
 
-        const f32 left = (f32) data[index * channels];
-        const f32 right = channels == 1 ? left : (f32) data[index * channels + 1];
+        // Continuous frames until the end of the sound/loaded data
+        const uint32 segment = oms_min(frames - j, oms_min(count, loaded) - index);
+        audio_mix_frames(mix + j * 2, data + (size_t) index * channels, segment, channels, volume, mix_steps);
 
-        mix[j * 2] += left * volume;
-        mix[j * 2 + 1] += right * volume;
-
-        ++index;
+        index += segment;
+        j += segment;
     }
 
     sound->sample_index = index;
@@ -1001,10 +1220,11 @@ bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound
  *
  * @param AudioMixer*   mixer   Mixer
  * @param uint32        size    Output size in bytes
+ * @param int32         steps   Runtime SIMD step size, >= 16 = AVX512, >= 8 = AVX2, >= 4 = SSE/NEON path
  *
  * @return void
  */
-void audio_mixer_mix(AudioMixer* mixer, uint32 size) NO_EXCEPT
+void audio_mixer_mix(AudioMixer* mixer, uint32 size, int32 steps = 16) NO_EXCEPT
 {
     PROFILE_DEBUG(PROFILE_AUDIO_MIXER_MIX);
 
@@ -1038,7 +1258,7 @@ void audio_mixer_mix(AudioMixer* mixer, uint32 size) NO_EXCEPT
         const uint64 effect = sound->effect | mixer->effect;
         const bool ended = (effect & ~((uint64) AUDIO_EFFECT_REPEAT))
             ? audio_mixer_mix_effects(mixer, sound, effect, frames, sound->volume)
-            : audio_mixer_mix_plain(mixer, sound, frames, sound->volume);
+            : audio_mixer_mix_plain(mixer, sound, frames, sound->volume, steps);
 
         if (ended) {
             audio_mixer_instance_free(mixer, sound, i);
@@ -1047,10 +1267,7 @@ void audio_mixer_mix(AudioMixer* mixer, uint32 size) NO_EXCEPT
 
     // Master volume + conversion to the int16 output, the only place where the signal is clipped
     const f32 master = mixer->settings.master_volume * mixer->settings.master_volume;
-    int16* const out = mixer->settings.buffer;
-    for (uint32 j = 0; j < samples; ++j) {
-        out[j] = (int16) oms_clamp(mix[j] * master, -32768.0f, 32767.0f);
-    }
+    audio_mix_output(mixer->settings.buffer, mix, samples, master, steps);
 }
 
 #endif

@@ -94,7 +94,7 @@ struct AuthToken {
  * @param byte*            out   Output buffer (AUTH_TOKEN_PAYLOAD_SIZE bytes)
  */
 CONSTEXPR inline
-void auth_token_serialize_payload(const AuthToken* const __restrict token, byte* const __restrict out) NO_EXCEPT
+void auth_token_serialize_payload(const AuthToken* const __restrict token, byte out[AUTH_TOKEN_PAYLOAD_SIZE]) NO_EXCEPT
 {
     out[0] = token->version;
     out[1] = token->flags;
@@ -143,7 +143,7 @@ void auth_token_serialize_payload(const AuthToken* const __restrict token, byte*
  * @param AuthToken*  token Token to fill
  */
 inline
-void auth_token_deserialize_payload(const byte* const __restrict in, AuthToken* const __restrict token) NO_EXCEPT
+void auth_token_deserialize_payload(const byte in[AUTH_TOKEN_PAYLOAD_SIZE], AuthToken* const __restrict token) NO_EXCEPT
 {
     token->version = in[0];
     token->flags = in[1];
@@ -190,13 +190,13 @@ void auth_token_deserialize_payload(const byte* const __restrict in, AuthToken* 
  *
  * @param AuthToken*    token       Token to sign
  * @param const byte*   seed        Private key of the auth server (ED25519_SEED_SIZE bytes)
- * @param const byte*   public_key  Public key of the seed (ed25519_public_key())
+ * @param const byte*   public_key  Public key of the seed from ed25519_public_key()
  */
 inline
 void auth_token_sign(
     AuthToken* const __restrict token,
-    const byte* const __restrict seed,
-    const byte* const __restrict public_key
+    const byte seed[ED25519_SEED_SIZE],
+    const byte public_key[ED25519_PUBLIC_KEY_SIZE]
 ) NO_EXCEPT
 {
     byte payload[AUTH_TOKEN_PAYLOAD_SIZE];
@@ -216,7 +216,7 @@ void auth_token_sign(
 inline
 bool auth_token_verify(
     const AuthToken* const __restrict token,
-    const byte* const __restrict public_key
+    const byte public_key[ED25519_PUBLIC_KEY_SIZE]
 ) NO_EXCEPT
 {
     byte payload[AUTH_TOKEN_PAYLOAD_SIZE];
@@ -256,7 +256,7 @@ bool auth_token_is_valid(const AuthToken* const __restrict token, uint64 now) NO
  * @return int32 Amount of bytes written
  */
 inline
-int32 auth_token_to_bytes(const AuthToken* const __restrict token, byte* const __restrict out) NO_EXCEPT
+int32 auth_token_to_bytes(const AuthToken* const __restrict token, byte out[AUTH_TOKEN_SIZE]) NO_EXCEPT
 {
     auth_token_serialize_payload(token, out);
     memcpy(out + AUTH_TOKEN_PAYLOAD_SIZE, token->signature, AUTH_TOKEN_SIGNATURE_SIZE);
@@ -278,7 +278,7 @@ inline
 bool auth_token_from_bytes(
     const byte* const __restrict data,
     size_t size,
-    const byte* const __restrict public_key,
+    const byte public_key[ED25519_PUBLIC_KEY_SIZE],
     AuthToken* const __restrict token
 ) NO_EXCEPT
 {
@@ -332,8 +332,8 @@ bool auth_token_to_hex(
  */
 inline
 bool auth_token_from_hex(
-    const char* const __restrict hex,
-    const byte* const __restrict public_key,
+    const char hex[AUTH_TOKEN_HEX_LENGTH],
+    const byte public_key[ED25519_PUBLIC_KEY_SIZE],
     AuthToken* const __restrict token
 ) NO_EXCEPT
 {

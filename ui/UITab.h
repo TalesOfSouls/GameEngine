@@ -16,7 +16,7 @@ enum UITabOrientation : byte {
 
 // Tab view
 //
-// Tree (created by ui_tab_create):
+// Tree created by ui_tab_create():
 //      tab view (renders the tab headers itself)
 //          page 1 (UIPanel, only the active page is visible)
 //          page 2

@@ -13,7 +13,7 @@
  *      HID         async hid reads + XInput for XInput compatible controllers (e.g. Xbox controllers)
  *      XINPUT      only XInput
  *      RAWINPUT    raw input, only the latest report per tick is used
- *      All of them are polled once per tick (input_controllers_poll)
+ *      All of them are polled once per tick by input_controllers_poll()
  *      connects/disconnects: WM_DEVICECHANGE -> input_hid_device_change() (requires input_device_notification_register)
  *                            WM_INPUT_DEVICE_CHANGE (raw input api)
  *                            failed poll (all apis)
@@ -26,32 +26,31 @@
  * Input flow overview
  * ===================
  *
- * 1. Setup (setup_input)
- *      a) input_init()                 Allocates the hotkey mappings of every Input
- *      b) rawinput_kbm_init()          Registers keyboard + mouse raw input (RIDEV_DEVNOTIFY)
+ * Setup in setup_input()
+ *      input_init()                    Allocates the hotkey mappings of every Input
+ *      rawinput_kbm_init()             Registers keyboard + mouse raw input (RIDEV_DEVNOTIFY)
  *                                      and adds all present keyboards/mice
  *                                      Fails -> INPUT_MODE_POLLING (GetAsyncKeyState, only Input 0)
- *      c) input_controller_init()      Initializes the controller api (settings->input_controller_api)
+ *      input_controller_init()         Initializes the controller api (settings->input_controller_api)
  *                                          HID       async hid reads, XInput for XInput compatible controllers
  *                                          XINPUT    only XInput (max 4)
  *                                          RAWINPUT  registers gamepad/joystick raw input
  *                                      and adds all present controllers
- *      d) input_device_notification_register()
+ *      input_device_notification_register()
  *                                      Registers for hid connect/disconnect notifications (WM_DEVICECHANGE)
- *      e) input_hotkey_setup()         Loads the hotkeys of every Input (defaults + input<n>_kbm/controller.cfg)
+ *      input_hotkey_setup()            Loads the hotkeys of every Input (defaults + input<n>_kbm/controller.cfg)
  *
- * 2. Device discovery + assignment (input_state_assign)
- *      A new device is assigned to an Input:
- *          0. Known device (same device id as before) -> same Input as before (reconnect)
- *          1. Input whose settings->input_device_types allow this device kind and the slot is free
- *          2. Unconfigured Input (type 0) that isn't used by another device kind
+ * Device discovery + assignment in input_state_assign()
+ *      A known device (same device id as before) gets the same Input as before (reconnect).
+ *      Otherwise it is assigned to an Input whose settings->input_device_types allow this device kind if the slot
+ *      is free, or to an unconfigured Input (type 0) that isn't used by another device kind.
  *      Default settings [3, 0, 0, 0]:
  *          first keyboard + mouse + first controller -> Input 0 (shared)
  *          additional devices                        -> their own Input (1, 2, 3)
  *      The device identification (KBMDevice::device_id, ControllerDevice::device_id) is kept after a
  *      disconnect -> a reconnected device returns to its old Input
  *
- * 3. Connect / disconnect (window procedure)
+ * Connect / disconnect (window procedure)
  *      WM_INPUT_DEVICE_CHANGE  -> input_raw_device_change()    keyboard, mouse, raw input controllers
  *                                 WARNING: Windows also sends ARRIVAL for all present devices after the
  *                                          registration -> adding the same device twice does nothing
@@ -67,34 +66,34 @@
  *          - new device kind for an Input -> hotkeys are set up again (rebind)
  *          - input_states_active is updated (= highest connected Input + 1, indices stay stable)
  *
- * 4. Hotkey mapping (input_hotkey_setup)
+ * Hotkey mapping in input_hotkey_setup()
  *      Device types of an Input = settings->input_device_types[i] | Input::device_types (devices that were connected)
  *          only kbm         -> input_mappings[0] = kbm hotkeys
  *          only controller  -> input_mappings[0] = controller hotkeys
  *          both (shared)    -> input_mappings[0] = kbm hotkeys, input_mappings[1] = controller hotkeys
  *      Rebinding = changing the config/mapping and calling input_hotkey_setup() again
  *
- * 5. Per tick (on_update_input)
- *      a) input_frame_begin()          released keys are removed, pressed -> held, deltas/text reset
- *      b) input_kbm_handle()           drains the raw input buffer (keyboard, mouse, raw input controller reports)
+ * Per tick in on_update_input()
+ *      input_frame_begin()             released keys are removed, pressed -> held, deltas/text reset
+ *      input_kbm_handle()              drains the raw input buffer (keyboard, mouse, raw input controller reports)
  *                                      keyboard/mouse events -> input_set_state()
  *                                      raw input controllers -> only the latest report is stored
- *      c) input_controllers_poll()     only while the window has the focus
+ *      input_controllers_poll()        only while the window has the focus
  *                                          HID       collects all reports since the last tick (never blocks),
  *                                                    maps the latest one (re-applied if no new report)
  *                                          XINPUT    XInputGetState()
  *                                          RAWINPUT  maps the stored latest report
  *                                      -> input_set_controller_state() (buttons/axes = keys, sticks = dx/dy)
- *      d) input_hotkey_state_update()  active keys -> active hotkeys (context + key count priority)
- *      e) input_hotkeys_handle()       runs the InputEvent callbacks of the active hotkeys
+ *      input_hotkey_state_update()     active keys -> active hotkeys (context + key count priority)
+ *      input_hotkeys_handle()          runs the InputEvent callbacks of the active hotkeys
  *
  *      Why polling for controllers: many controllers constantly send reports (gyro, timestamps)
  *      -> event based handling would flood the message/raw input queue
  *
- * 6. Focus
+ * Focus
  *      WM_KILLFOCUS clears all active keys (no stuck keys), controllers aren't polled without focus
  *
- * 7. Cleanup (cleanup_input)
+ * Cleanup in cleanup_input()
  *      Unregisters the device notifications, closes the controller handles, unloads XInput
  *
  * WARNING: The game loop is a hot reloadable dll -> static function pointers are per module

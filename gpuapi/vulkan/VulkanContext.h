@@ -2,7 +2,7 @@
  * Vulkan context of a render backend: instance, surface, device, swapchain (+ depth buffer, render pass,
  * framebuffers), frames in flight, buffers, textures, shader modules and pipelines
  *
- * Unlike VulkanUtils.h nothing asserts: every function reports the failure (log + return value),
+ * Nothing asserts: every function reports the failure (log + return value),
  * the caller decides what happens (e.g. fall back to another gpu api if vulkan isn't available).
  *
  * The arrays (swapchain images, frames in flight) are memory of the caller, see vulkan_ctx_memory_size().
@@ -13,11 +13,11 @@
  *      - The surface keeps the orientation of the window (preTransform = identity if supported),
  *        the compositor rotates the image if the display is rotated (android), VK_SUBOPTIMAL_KHR is ignored
  *      - The caller re-creates the swapchain on size changes (swapchain_dirty), out of date swapchains are detected
- *      - Per frame data is written with vulkan_ctx_buffer_write() (mapped memory or the command buffer,
- *        see vulkan_ctx_mapped_memory_check()) + vulkan_ctx_buffer_write_barrier() before the render pass
+ *      - Per frame data is written with vulkan_ctx_buffer_write() (mapped memory or the command buffer)
+ *        + vulkan_ctx_buffer_write_barrier() before the render pass
  *      - Frames into images of someone else (e.g. OpenXR swapchains, gpuapi/openxr/OpenXRContext.h):
  *        vulkan_ctx_frame_begin_offscreen() -> vulkan_ctx_framebuffer_pass_begin() ... -> vulkan_ctx_frame_submit(),
- *        the instance/device may be created outside (vulkan_ctx_device_queue_init())
+ *        the instance/device may be created outside, vulkan_ctx_device_queue_init() must be called afterwards
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -55,6 +55,9 @@
     #include "linux/VulkanSurface.h"
 #endif
 
+#include "VulkanUtils.h"
+#include "FramesInFlightContainer.h"
+
 // Max. physical devices / queue families that are checked
 #define VULKAN_CTX_MAX_DEVICES 8
 #define VULKAN_CTX_MAX_QUEUE_FAMILIES 16
@@ -91,14 +94,6 @@ struct VulkanRenderTarget {
     VkFramebuffer framebuffer;
 };
 
-struct VulkanFrame {
-    VkCommandBuffer cmd;
-
-    // Signaled when the gpu finished the frame (created signaled)
-    VkFence fence;
-    VkSemaphore image_available;
-};
-
 struct VulkanContext {
     VkInstance instance;
     VkPhysicalDevice physical_device;
@@ -125,7 +120,7 @@ struct VulkanContext {
     // Out of date / size changed / vsync changed -> vulkan_ctx_swapchain_create() before the next frame
     bool swapchain_dirty;
 
-    // The gpu doesn't see the writes of the cpu into mapped memory (vulkan_ctx_mapped_memory_check())
+    // The gpu doesn't see the writes of the cpu into mapped memory, tested by vulkan_ctx_mapped_memory_check()
     // -> vulkan_ctx_buffer_write() records the data into the command buffer instead
     // Android emulator (gfxstream): randomly for a whole run (= black screen, no ui), the self test
     // doesn't always catch it (the writes may get lost later) -> always on for this driver
@@ -308,7 +303,7 @@ bool vulkan_ctx_instance_create(VulkanContext* const __restrict ctx, const char*
     /**
      * Creates the surface of a window
      *
-     * The connection of the window must be bound before the instance is created (display_server_bind)
+     * The connection of the window must be bound with display_server_bind() before the instance is created
      *
      * @param VulkanContext*        ctx             Context
      * @param const WindowPlatform* platform_window Window
@@ -1192,7 +1187,7 @@ VkCommandBuffer vulkan_ctx_frame_begin_offscreen(VulkanContext* const ctx) NO_EX
  * to the whole framebuffer
  *
  * @param VkCommandBuffer   cmd             Command buffer
- * @param VkRenderPass      render_pass     Render pass (vulkan_ctx_color_render_pass_create())
+ * @param VkRenderPass      render_pass     Render pass from vulkan_ctx_color_render_pass_create()
  * @param VkFramebuffer     framebuffer     Framebuffer
  * @param VkExtent2D        extent          Size of the framebuffer
  * @param const f32*        clear           Clear color (rgba, linear)
@@ -1379,7 +1374,7 @@ bool vulkan_ctx_buffer_create(
     VkBufferCreateInfo buffer_info = {};
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_info.size = size;
-    // Host visible buffers may also be written by the command buffer (vulkan_ctx_buffer_write())
+    // Host visible buffers may also be written by the command buffer if vulkan_ctx_buffer_write() can't use mapped memory
     buffer_info.usage = usage | (host_visible ? VK_BUFFER_USAGE_TRANSFER_DST_BIT : 0);
     buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -1576,7 +1571,7 @@ bool vulkan_ctx_buffer_create_data(
         offset += chunk;
     }
 
-    // The queue waits for the copy (vulkan_ctx_command_once_submit()) -> no barrier for later command buffers
+    // vulkan_ctx_command_once_submit() waits for the copy -> no barrier for later command buffers
     if (!vulkan_ctx_command_once_submit(ctx, cmd)) {
         vulkan_ctx_buffer_destroy(ctx, buffer);
 
@@ -1647,17 +1642,13 @@ void vulkan_ctx_buffer_write_barrier(const VulkanContext* const ctx, VkCommandBu
         return;
     }
 
-    VkMemoryBarrier barrier = {};
-    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT
-        | VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-
-    vkCmdPipelineBarrier(
-        cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    vulkan_memory_barrier(
+        cmd,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
         VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
             | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0, 1, &barrier, 0, NULL, 0, NULL
+        VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT
+            | VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT
     );
 }
 
@@ -1714,13 +1705,10 @@ void vulkan_ctx_mapped_memory_check(VulkanContext* const ctx) NO_EXCEPT
         region.size = size;
         vkCmdCopyBuffer(cmd, src.buffer, dst.buffer, 1, &region);
 
-        VkMemoryBarrier barrier = {};
-        barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-        vkCmdPipelineBarrier(
-            cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-            0, 1, &barrier, 0, NULL, 0, NULL
+        vulkan_memory_barrier(
+            cmd,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT
         );
 
         if (vulkan_ctx_command_once_submit(ctx, cmd)
@@ -1942,7 +1930,7 @@ bool vulkan_ctx_cleared_texture_create(
 }
 
 /**
- * Creates a sampled 2D texture whose content is updated by the frames (vulkan_ctx_texture_update())
+ * Creates a sampled 2D texture whose content is updated by the frames with vulkan_ctx_texture_update()
  *
  * The texture is cleared to 0 and in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL afterwards (setup, waits for the queue).
  * Any format with a size per pixel of 1, 2, 4, 8 or 16 bytes (e.g. R16_UNORM, R16G16_UNORM, R32G32B32A32_SFLOAT).
@@ -2403,10 +2391,10 @@ uint64 vulkan_ctx_driver_hash(const VulkanContext* const ctx, uint64 seed) NO_EX
 /**
  * Creates a pipeline cache
  *
- * The cache can be used by multiple threads at the same time (vulkan_ctx_pipeline_create()).
+ * The cache can be used by multiple threads at the same time.
  *
  * @param const VulkanContext*  ctx     Context
- * @param const void*           data    Data of an older cache (copied, vkGetPipelineCacheData()), NULL = empty cache
+ * @param const void*           data    Data of an older cache from vkGetPipelineCacheData() (copied), NULL = empty cache
  * @param size_t                size    Size of the data
  *
  * @return VkPipelineCache VK_NULL_HANDLE on failure (the pipelines can be created without a cache)
@@ -2430,7 +2418,7 @@ VkPipelineCache vulkan_ctx_pipeline_cache_create(const VulkanContext* const __re
     return cache;
 }
 
-// Fixed function state of a graphics pipeline (vulkan_ctx_pipeline_create())
+// Fixed function state of a graphics pipeline
 struct VulkanPipelineDesc {
     VkShaderModule vertex;
     VkShaderModule fragment;

@@ -21,7 +21,7 @@ struct MPSCQueueT {
     // Contended across all producer threads.
     alignas(ASSUMED_CACHE_LINE_SIZE) atomic<T*> head;
 
-    // Written only by the consumer thread; read atomically by producers
+    // Only the consumer thread writes this, the producers read it atomically
     // to know whether a slot is free.
     alignas(ASSUMED_CACHE_LINE_SIZE) atomic<T*> tail;
     T* head_cache;

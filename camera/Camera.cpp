@@ -807,7 +807,7 @@ void camera_init(Camera* const camera, GpuApiType gpu_api_type) NO_EXCEPT
         case GPU_API_TYPE_DIRECTX_11:
         case GPU_API_TYPE_DIRECTX_12: {
             // The camera survives a runtime switch of the gpu api -> same conventions as OpenGL,
-            // the vulkan/directx shaders convert the clip space (vk_clip, dx_clip)
+            // the vulkan/directx shaders convert the clip space with vk_clip/dx_clip
             // (the world up of camera_init_rh_vulkan() would invert the yaw of the mouse rotation)
             camera_init_rh_opengl(camera);
         } break;

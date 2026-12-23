@@ -37,13 +37,13 @@
 #define AEAD_CHACHA20_POLY1305_TAG_SIZE POLY1305_TAG_SIZE
 
 FORCE_INLINE
-uint32 chacha_load32_le(const byte* const p) NO_EXCEPT
+uint32 chacha_load32_le(const byte p[4]) NO_EXCEPT
 {
     return (uint32) p[0] | ((uint32) p[1] << 8) | ((uint32) p[2] << 16) | ((uint32) p[3] << 24);
 }
 
 FORCE_INLINE
-void chacha_store32_le(byte* const p, uint32 v) NO_EXCEPT
+void chacha_store32_le(byte p[4], uint32 v) NO_EXCEPT
 {
     p[0] = (byte) v;
     p[1] = (byte) (v >> 8);
@@ -73,10 +73,10 @@ uint32 chacha_rotl32(uint32 v, int32 c) NO_EXCEPT
  */
 inline
 void chacha20_block(
-    const byte* const __restrict key,
+    const byte key[CHACHA20_KEY_SIZE],
     uint32 counter,
-    const byte* const __restrict nonce,
-    byte* const __restrict out
+    const byte nonce[CHACHA20_NONCE_SIZE],
+    byte out[CHACHA20_BLOCK_SIZE]
 ) NO_EXCEPT
 {
     uint32 state[16];
@@ -119,6 +119,12 @@ void chacha20_block(
     ct_memzero(state, sizeof(state));
 }
 
+#if defined(__ARM_NEON)
+    #include "ChaCha20SimdArm.h"
+#elif !defined(__aarch64__)
+    #include "ChaCha20SimdX86.h"
+#endif
+
 /**
  * Encrypts/decrypts (same operation) with the ChaCha20 key stream (RFC 8439 2.4)
  *
@@ -130,20 +136,53 @@ void chacha20_block(
  * @param const byte*   in      Input
  * @param byte*         out     Output
  * @param size_t        length  Amount of bytes
+ * @param int32         steps   SIMD step size, >= 16 = AVX512, >= 8 = AVX2, >= 4 = SSE/NEON path
  */
 inline
 void chacha20_xor(
-    const byte* const key,
+    const byte key[CHACHA20_KEY_SIZE],
     uint32 counter,
-    const byte* const nonce,
+    const byte nonce[CHACHA20_NONCE_SIZE],
     const byte* const in,
     byte* const out,
-    size_t length
+    size_t length,
+    MAYBE_UNUSED int32 steps = 16
 ) NO_EXCEPT
 {
+    size_t pos = 0;
+
+    // The number of parallel blocks is constant -> short rests use the smaller vectors, a single block is scalar
+    #if defined(__ARM_NEON)
+        if (steps >= 4 && length > CHACHA20_BLOCK_SIZE) {
+            chacha20_xor_neon(key, counter, nonce, in, out, length);
+            return;
+        }
+    #else
+        #if defined(__AVX512F__)
+            if (steps >= 16 && length >= 1024) {
+                pos = length & ~(size_t) 1023;
+                chacha20_xor_avx512(key, counter, nonce, in, out, pos);
+                counter += (uint32) (pos / CHACHA20_BLOCK_SIZE);
+            }
+        #endif
+
+        #if defined(__AVX2__)
+            if (steps >= 8 && length - pos > 4 * CHACHA20_BLOCK_SIZE) {
+                chacha20_xor_avx2(key, counter, nonce, in + pos, out + pos, length - pos);
+                return;
+            }
+        #endif
+
+        #if defined(__SSE4_2__)
+            if (steps >= 4 && length - pos > CHACHA20_BLOCK_SIZE) {
+                chacha20_xor_sse(key, counter, nonce, in + pos, out + pos, length - pos);
+                return;
+            }
+        #endif
+    #endif
+
     byte block[CHACHA20_BLOCK_SIZE];
 
-    size_t pos = 0;
     while (pos < length) {
         chacha20_block(key, counter++, nonce, block);
 
@@ -171,7 +210,7 @@ struct Poly1305Context {
 };
 
 inline
-void poly1305_init(Poly1305Context* const __restrict ctx, const byte* const __restrict key) NO_EXCEPT
+void poly1305_init(Poly1305Context* const __restrict ctx, const byte key[POLY1305_KEY_SIZE]) NO_EXCEPT
 {
     // r is clamped (RFC 8439 2.5.1)
     ctx->r[0] = (chacha_load32_le(key + 0)) & 0x3ffffff;
@@ -304,7 +343,7 @@ void poly1305_update(Poly1305Context* const __restrict ctx, const byte* __restri
 }
 
 inline
-void poly1305_final(Poly1305Context* const __restrict ctx, byte* const __restrict tag) NO_EXCEPT
+void poly1305_final(Poly1305Context* const __restrict ctx, byte tag[POLY1305_TAG_SIZE]) NO_EXCEPT
 {
     // Final partial block: append 1 and pad with zeros (the 1 replaces the hibit)
     if (ctx->buffer_used) {
@@ -401,7 +440,7 @@ void poly1305_final(Poly1305Context* const __restrict ctx, byte* const __restric
  * @param byte*       tag    Output tag (16 bytes)
  */
 inline
-void poly1305(const byte* const key, const byte* const data, size_t length, byte* const tag) NO_EXCEPT
+void poly1305(const byte key[POLY1305_KEY_SIZE], const byte* const data, size_t length, byte tag[POLY1305_TAG_SIZE]) NO_EXCEPT
 {
     Poly1305Context ctx;
     poly1305_init(&ctx, key);
@@ -414,11 +453,11 @@ void poly1305(const byte* const key, const byte* const data, size_t length, byte
  */
 static inline
 void aead_chacha20_poly1305_tag(
-    const byte* const key,
-    const byte* const nonce,
+    const byte key[AEAD_CHACHA20_POLY1305_KEY_SIZE],
+    const byte nonce[AEAD_CHACHA20_POLY1305_NONCE_SIZE],
     const byte* const aad, size_t aad_length,
     const byte* const cipher, size_t cipher_length,
-    byte* const tag
+    byte tag[AEAD_CHACHA20_POLY1305_TAG_SIZE]
 ) NO_EXCEPT
 {
     // One-time Poly1305 key = first 32 bytes of the key stream block 0
@@ -473,12 +512,12 @@ void aead_chacha20_poly1305_tag(
  */
 inline
 void aead_chacha20_poly1305_seal(
-    const byte* const key,
-    const byte* const nonce,
+    const byte key[AEAD_CHACHA20_POLY1305_KEY_SIZE],
+    const byte nonce[AEAD_CHACHA20_POLY1305_NONCE_SIZE],
     const byte* const aad, size_t aad_length,
     const byte* const plain, size_t length,
     byte* const cipher,
-    byte* const tag
+    byte tag[AEAD_CHACHA20_POLY1305_TAG_SIZE]
 ) NO_EXCEPT
 {
     if (length) {
@@ -506,11 +545,11 @@ void aead_chacha20_poly1305_seal(
  */
 inline
 bool aead_chacha20_poly1305_open(
-    const byte* const key,
-    const byte* const nonce,
+    const byte key[AEAD_CHACHA20_POLY1305_KEY_SIZE],
+    const byte nonce[AEAD_CHACHA20_POLY1305_NONCE_SIZE],
     const byte* const aad, size_t aad_length,
     const byte* const cipher, size_t length,
-    const byte* const tag,
+    const byte tag[AEAD_CHACHA20_POLY1305_TAG_SIZE],
     byte* const plain
 ) NO_EXCEPT
 {

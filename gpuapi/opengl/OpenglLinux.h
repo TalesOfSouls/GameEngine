@@ -322,7 +322,7 @@ struct OpenglRenderer {
     int32 wl_width;
     int32 wl_height;
 
-    // The library handles are per module -> a hot reloaded library takes them over (opengl_reload)
+    // The library handles are per module -> a hot reloaded library takes them over with opengl_reload()
     LibraryHandle egl_lib;
     LibraryHandle wayland_egl_lib;
 };

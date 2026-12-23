@@ -92,53 +92,78 @@ void heap_swap(void* a, void* b, uint32 size, void* helper_mem) {
     memcpy(b, helper_mem, size);
 }
 
-inline
-void heapify_down(Heap* heap, uint64 index) {
-    uint64 left_child = 2 * index + 1;
-    uint64 right_child = left_child + 1;
-    uint64 largest = index;
+/**
+ * Moves the free slot at index down until element fits and stores element there
+ *
+ * Only the children are copied up while we search the position, the element itself is copied once at the end.
+ *
+ * @param Heap*         heap        Heap
+ * @param uint64        index       Free slot
+ * @param const void*   element     Element to store, must not be one of the elements [index, size)
+ */
+static inline
+void heap_sift_down(Heap* const heap, uint64 index, const void* const element) NO_EXCEPT
+{
+    const uint32 element_size = heap->element_size;
+    byte* slot = heap->elements + index * element_size;
 
-    void* largest_element = heap->elements + (largest * heap->element_size);
-    if (left_child < heap->size) {
-        void* left = heap->elements + (left_child * heap->element_size);
-        if (heap->compare(left, largest_element) > 0) {
-            largest = left_child;
+    while (true) {
+        uint64 child_index = 2 * index + 1;
+        if (child_index >= heap->size) {
+            break;
         }
-    }
 
-    if (right_child < heap->size) {
-        void* right = heap->elements + (right_child * heap->element_size);
-        void* current_largest = heap->elements + (largest * heap->element_size);
-        if (heap->compare(right, current_largest) > 0) {
-            largest = right_child;
+        byte* child = heap->elements + child_index * element_size;
+        if (child_index + 1 < heap->size && heap->compare(child + element_size, child) > 0) {
+            ++child_index;
+            child += element_size;
         }
+
+        if (heap->compare(child, element) <= 0) {
+            break;
+        }
+
+        memcpy(slot, child, element_size);
+        slot = child;
+        index = child_index;
     }
 
-    if (largest != index) {
-        heap_swap(
-            heap->elements + (index * heap->element_size),
-            heap->elements + (largest * heap->element_size),
-            heap->element_size, heap->helper_mem
-        );
-
-        heapify_down(heap, largest);
-    }
+    memcpy(slot, element, element_size);
 }
 
+// Same as heap_sift_down() but towards the root, element must not be part of the heap
+static inline
+void heap_sift_up(Heap* const heap, uint64 index, const void* const element) NO_EXCEPT
+{
+    const uint32 element_size = heap->element_size;
+    byte* slot = heap->elements + index * element_size;
+
+    while (index > 0) {
+        index = (index - 1) / 2;
+        byte* const parent = heap->elements + index * element_size;
+        if (heap->compare(element, parent) <= 0) {
+            break;
+        }
+
+        memcpy(slot, parent, element_size);
+        slot = parent;
+    }
+
+    memcpy(slot, element, element_size);
+}
+
+// Restores the heap order after the element at index got smaller
+inline
+void heapify_down(Heap* heap, uint64 index) {
+    memcpy(heap->helper_mem, heap->elements + index * heap->element_size, heap->element_size);
+    heap_sift_down(heap, index, heap->helper_mem);
+}
+
+// Restores the heap order after the element at index got bigger
 inline
 void heapify_up(Heap* heap, uint64 index) {
-    if (index == 0) {
-        return; // Root node
-    }
-
-    uint64 parent_index = (index - 1) / 2;
-    void* current = heap->elements + (index * heap->element_size);
-    void* parent = heap->elements + (parent_index * heap->element_size);
-
-    if (heap->compare(current, parent) > 0) {
-        heap_swap(current, parent, heap->element_size, heap->helper_mem);
-        heapify_up(heap, parent_index);
-    }
+    memcpy(heap->helper_mem, heap->elements + index * heap->element_size, heap->element_size);
+    heap_sift_up(heap, index, heap->helper_mem);
 }
 
 inline
@@ -147,9 +172,7 @@ void heap_push(Heap* heap, const void* element) {
         return;
     }
 
-    void* target = heap->elements + (heap->size * heap->element_size);
-    memcpy(target, element, heap->element_size);
-    heapify_up(heap, heap->size);
+    heap_sift_up(heap, heap->size, element);
     ++heap->size;
 }
 
@@ -162,10 +185,12 @@ void heap_pop(Heap* heap, void* out) {
     DEBUG_MEMORY_READ((uintptr_t) heap->elements, heap->element_size);
 
     memcpy(out, heap->elements, heap->element_size);
-    void* last_element = heap->elements + ((heap->size - 1) * heap->element_size);
-    memcpy(heap->elements, last_element, heap->element_size);
     --heap->size;
-    heapify_down(heap, 0);
+
+    // The last element fills the gap at the root, it's already outside of the heap at this point
+    if (heap->size > 0) {
+        heap_sift_down(heap, 0, heap->elements + heap->size * heap->element_size);
+    }
 }
 
 inline

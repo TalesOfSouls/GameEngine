@@ -73,7 +73,7 @@ FORCE_INLINE
 void gpuapi_uniform_buffer_update(uint32 location, const int32* value, int32 length) NO_EXCEPT
 {
     glUniform1iv(location, length, value);
-    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(value));
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(*value) * length);
 }
 
 FORCE_INLINE
@@ -144,6 +144,51 @@ void gpuapi_uniform_buffer_update_m4(uint32 location, const f32* value) NO_EXCEP
 {
     glUniformMatrix4fv(location, 1, GL_FALSE, value);
     STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(*value) * 16);
+}
+
+// Array of vec4
+FORCE_INLINE
+void gpuapi_uniform_buffer_update_v4(uint32 location, const f32* value, int32 count) NO_EXCEPT
+{
+    glUniform4fv(location, count, value);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(*value) * 4 * count);
+}
+
+FORCE_INLINE
+void gpuapi_uniform_buffer_update_v2(uint32 location, f32 x, f32 y) NO_EXCEPT
+{
+    const f32 v[2] = { x, y };
+    glUniform2fv(location, 1, v);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(f32) * 2);
+}
+
+FORCE_INLINE
+void gpuapi_uniform_buffer_update_v3(uint32 location, f32 x, f32 y, f32 z) NO_EXCEPT
+{
+    glUniform3f(location, x, y, z);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(f32) * 3);
+}
+
+FORCE_INLINE
+void gpuapi_uniform_buffer_update_v4(uint32 location, f32 x, f32 y, f32 z, f32 w) NO_EXCEPT
+{
+    const f32 v[4] = { x, y, z, w };
+    glUniform4fv(location, 1, v);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(f32) * 4);
+}
+
+FORCE_INLINE
+void gpuapi_uniform_buffer_update_iv4(uint32 location, int32 x, int32 y, int32 z, int32 w) NO_EXCEPT
+{
+    glUniform4i(location, x, y, z, w);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(int32) * 4);
+}
+
+FORCE_INLINE
+void gpuapi_uniform_buffer_update_uv4(uint32 location, uint32 x, uint32 y, uint32 z, uint32 w) NO_EXCEPT
+{
+    glUniform4ui(location, x, y, z, w);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(uint32) * 4);
 }
 
 // These versions are the DSA versions that don't require a program to be bound
@@ -448,6 +493,14 @@ FORCE_INLINE
 void gpuapi_pipeline_use(uint32 id) NO_EXCEPT
 {
     glUseProgram(id);
+}
+
+// Deletes the program and resets the id (0 is allowed, OpenGL ignores it)
+FORCE_INLINE
+void gpuapi_pipeline_delete(Pipeline* const pipeline) NO_EXCEPT
+{
+    glDeleteProgram(pipeline->id);
+    pipeline->id = 0;
 }
 
 // Used for multi-buffering

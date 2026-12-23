@@ -2186,7 +2186,7 @@ void format_time_hh_mm(T time_str[6], uint64 seconds) NO_EXCEPT
  * of the proleptic Gregorian calendar (algorithm of Howard Hinnant, exact for every unix time)
  *
  * @param T      time_str     Output (20 characters incl. \0)
- * @param uint64 unix_seconds Seconds since 1970-01-01 00:00:00 UTC (e.g. unix_epoch_s())
+ * @param uint64 unix_seconds Seconds since 1970-01-01 00:00:00 UTC, e.g. from unix_epoch_s()
  */
 template <typename T>
 CONSTEXPR inline
@@ -2377,7 +2377,7 @@ int32 sprintf_fast(T* __restrict buffer, const T* __restrict format, ...) NO_EXC
  *
  * @param T*       buffer        Output
  * @param int32    buffer_length Size of the output incl. \0
- * @param const T* format        Format (see sprintf_fast())
+ * @param const T* format        Same format as sprintf_fast()
  * @param va_list  args          Arguments (the caller calls va_start()/va_end())
  *
  * @return int32 Length of the output (without \0)

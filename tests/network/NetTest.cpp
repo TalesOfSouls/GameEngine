@@ -377,7 +377,7 @@ static void test_net_handshake() {
     NetReceiveInfo info;
     int32 reply_size;
 
-    // 1. HELLO without cookie -> COOKIE, no state on the server
+    // A HELLO without cookie only gets a COOKIE back, the server keeps no state
     const int32 hello = net_client_write_hello(&c.conn, packet);
     TEST_EQUALS(hello, NET_HEADER_SIZE + NET_HELLO_PAYLOAD_SIZE);
 
@@ -397,7 +397,7 @@ static void test_net_handshake() {
     reply_size = net_server_write_handshake(&s.server, packet, hello2, &other, now, reply);
     TEST_EQUALS(net_test_count(&s.server), 0);
 
-    // 2. HELLO with cookie -> WELCOME, smaller than the HELLO (no amplification)
+    // With the cookie we get the WELCOME, it is smaller than the HELLO (no amplification)
     reply_size = net_server_write_handshake(&s.server, packet, hello2, &from, now, reply);
     TEST_EQUALS(net_test_count(&s.server), 1);
     TEST_GREATER_THAN(reply_size, 0);
@@ -420,7 +420,7 @@ static void test_net_handshake() {
     TEST_EQUALS(c.conn.state, NET_STATE_CONNECTED);
     TEST_NOT_EQUALS(c.conn.connection_id, 0);
 
-    // 3. First data packet confirms the connection on the server
+    // The first data packet confirms the connection on the server
     const char hi[] = "hi";
     const int32 data = net_connection_write(&c.conn, &c.pool, packet, NET_CHANNEL_RELIABLE, hi, sizeof(hi), now);
     TEST_GREATER_THAN(data, 0);
@@ -432,7 +432,7 @@ static void test_net_handshake() {
     TEST_EQUALS(info.channel, NET_CHANNEL_RELIABLE);
     TEST_TRUE(info.connected);
 
-    // 4. Response from the server
+    // The server can respond now
     const char ok[] = "ok";
     TEST_TRUE(net_server_send(&s.server, info.connection_id, NET_CHANNEL_RELIABLE, ok, sizeof(ok), now, wire.send_sd));
     TEST_EQUALS(net_test_wire_collect(&wire), 1);

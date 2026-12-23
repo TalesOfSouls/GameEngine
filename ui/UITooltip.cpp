@@ -22,7 +22,7 @@
  *      UIPanel  tooltip (pointer transparent)
  *          UILabel  text (multi line)
  *
- * The owner decides when it is shown (ui_tooltip_hide), usually in an update function
+ * The owner decides when it is shown and hides it with ui_tooltip_hide(), usually in an update function
  */
 inline
 UIPanel* ui_tooltip_create(UILayout* const layout, f32 font_size = UI_DEFAULT_FONT_SIZE) NO_EXCEPT

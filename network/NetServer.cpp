@@ -141,7 +141,7 @@ uint32 net_server_connection_id(uint32 slot, uint32 generation) NO_EXCEPT
  * Uses other key bytes than net_server_pending_bucket() -> shard and bucket are independent.
  */
 static inline
-uint32 net_server_hello_shard(const NetServer* const server, const byte* const client_public) NO_EXCEPT
+uint32 net_server_hello_shard(const NetServer* const server, const byte client_public[X25519_KEY_SIZE]) NO_EXCEPT
 {
     uint64 key;
     memcpy(&key, client_public + sizeof(key), sizeof(key));
@@ -156,7 +156,7 @@ static inline
 uint32 net_server_pending_bucket(
     const NetServer* const __restrict server,
     const NetServerShard* const __restrict shard,
-    const byte* const __restrict client_public
+    const byte client_public[X25519_KEY_SIZE]
 ) NO_EXCEPT
 {
     uint64 key;
@@ -265,8 +265,8 @@ void net_server_cookie(
     const NetServer* const __restrict server,
     const sockaddr_in6* const __restrict from,
     uint32 time_slot,
-    const byte* const __restrict client_public,
-    byte* const __restrict cookie
+    const byte client_public[X25519_KEY_SIZE],
+    byte cookie[NET_COOKIE_SIZE]
 ) NO_EXCEPT
 {
     byte slot[4];
@@ -298,7 +298,7 @@ int32 net_server_handle_hello(
     const NetHeader* const __restrict header,
     const sockaddr_in6* const __restrict from,
     uint64 now_us,
-    byte* const __restrict reply
+    byte reply[NET_MAX_PACKET_SIZE]
 ) NO_EXCEPT
 {
     if (header->payload_size != NET_HELLO_PAYLOAD_SIZE
@@ -459,7 +459,7 @@ int32 net_server_write_handshake(
     int32 size,
     const sockaddr_in6* const __restrict from,
     uint64 now_us,
-    byte* const __restrict reply
+    byte reply[NET_MAX_PACKET_SIZE]
 ) NO_EXCEPT
 {
     NetHeader header;
@@ -502,7 +502,7 @@ NetReceiveStatus net_server_receive(
     int32 size,
     const sockaddr_in6* const __restrict from,
     uint64 now_us,
-    byte* const __restrict payload,
+    byte payload[NET_MAX_PAYLOAD_SIZE],
     NetReceiveInfo* const __restrict info
 ) NO_EXCEPT
 {
@@ -1048,7 +1048,7 @@ uint16 net_server_steering_program(const NetServer* const __restrict server, Net
     return (uint16) ARRAY_COUNT(instructions);
 }
 
-// Platform part: the public sockets of the shard workers (net_server_shard_socket_create/close())
+// Platform part: the public sockets of the shard workers
 // + Linux: net_server_steering_attach(), the kernel steering of a SO_REUSEPORT group
 #if __linux__
     #include "../platform/linux/network/NetServer.cpp"

@@ -197,7 +197,7 @@ struct NetConnection {
     NetResendSlot resend[32];
 
     // Statistics, packets_sent/packets_resent only count packets the socket accepted
-    // (data and acks of net_client_*()/net_server_*() and the re-sends; not the handshake and the disconnect)
+    // (data and acks of net_client_*()/net_server_*() and the re-sends, but not the handshake and the disconnect)
     // packets_received only counts new authentic packets (no duplicates)
     uint32 packets_sent;
     uint32 packets_received;

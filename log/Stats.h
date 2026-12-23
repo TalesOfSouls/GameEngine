@@ -89,7 +89,7 @@
 
 #define MAX_STATS_COUNTER_HISTORY 95
 
-// Seconds of the per second history (stats_snapshot_second()), 1 more than the longest rate window it is used for
+// Seconds of the per second history, 1 more than the longest rate window it is used for
 #define MAX_STATS_SECOND_HISTORY 61
 
 struct StatCounterHistory {
@@ -169,7 +169,7 @@ void stats_snapshot() NO_EXCEPT
 }
 
 /**
- * Stores the running totals (persistent_stats) in the per second history, once per second
+ * Stores the running totals of persistent_stats in the per second history, once per second
  *
  * Only one thread may call it (the thread that calls stats_snapshot())
  *

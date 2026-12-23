@@ -2,7 +2,7 @@
  * Connection to the display server (X11 or Wayland), shared by the windows and the monitor functions
  *
  * The connection is owned by the module that connected first (executable). Every hot reloadable library has its own
- * _display_server pointer + function pointers -> it must bind the connection (display_server_bind) before it uses windows
+ * _display_server pointer + function pointers -> it must bind the connection with display_server_bind() before it uses windows
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -86,7 +86,7 @@ struct DisplayServer {
     // Wayland: libwayland-client, libxkbcommon, libwayland-cursor)
     LibraryHandle libs[3];
 
-    // Clipboard text we own (clipboard_set)
+    // Clipboard text we own
     // WARNING: Wayland publishes it in window_events_process() (clipboard_publish)
     bool clipboard_owned;
     bool clipboard_publish;
@@ -207,7 +207,7 @@ struct DisplayServer {
     DisplayServerSavedMode saved_modes[DISPLAY_SERVER_MAX_SAVED_MODES];
 };
 
-// Connection of this module (see display_server_bind)
+// Connection of this module, libraries set it with display_server_bind()
 static DisplayServer _display_server_memory = {};
 static DisplayServer* _display_server = &_display_server_memory;
 

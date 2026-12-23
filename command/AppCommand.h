@@ -120,10 +120,8 @@ struct AppCommand {
     AppCommandType type;
 
     // Should run in a thread pool worker
+    // WARNING: The callback then also runs in the worker thread
     bool run_in_pool;
-
-    // Required for thread pool commands to avoid multiple executions
-    bool is_running;
 
     // This defines the actual size of AppCommand
     union {

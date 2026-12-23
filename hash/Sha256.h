@@ -80,7 +80,7 @@ uint32 sha256_small_sigma1(uint32 x) NO_EXCEPT
  * @param const byte*    data Block to process
  */
 static inline
-void sha256_transform(Sha256Context* const ctx, const byte* const data) NO_EXCEPT
+void sha256_transform(Sha256Context* const ctx, const byte data[SHA256_BLOCK_SIZE]) NO_EXCEPT
 {
     uint32 w[64];
 
@@ -191,7 +191,7 @@ void sha256_update(Sha256Context* const __restrict ctx, const byte* const __rest
  * @param byte*          digest Output buffer (SHA256_DIGEST_SIZE bytes)
  */
 static inline
-void sha256_final(Sha256Context* const __restrict ctx, byte* const __restrict digest) NO_EXCEPT
+void sha256_final(Sha256Context* const __restrict ctx, byte digest[SHA256_DIGEST_SIZE]) NO_EXCEPT
 {
     const uint64 bit_count = ctx->count * 8;
     size_t index = (size_t) (ctx->count & (SHA256_BLOCK_SIZE - 1));
@@ -235,7 +235,7 @@ void sha256_final(Sha256Context* const __restrict ctx, byte* const __restrict di
  * @param byte*       digest Output buffer (SHA256_DIGEST_SIZE bytes)
  */
 inline
-void sha256_hash(const byte* const __restrict data, size_t length, byte* const __restrict digest) NO_EXCEPT
+void sha256_hash(const byte* const __restrict data, size_t length, byte digest[SHA256_DIGEST_SIZE]) NO_EXCEPT
 {
     Sha256Context ctx;
     sha256_init(&ctx);

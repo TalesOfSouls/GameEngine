@@ -28,8 +28,8 @@
  * .cfg file the archive was built from (ArchiveBuilder), it is also part of the
  * generated asset id header (<archive>.h, enum AssetArchiveIds<Name>).
  *
- * File layout (little endian, no padding, no magic, no checksum; the byte layout of
- * the payloads is described in the header of the respective asset type)
+ * File layout (little endian, no padding, no magic, no checksum). The byte layout of
+ * the payloads is described in the header of the respective asset type.
  *
  *      offset              size        type                        field
  *      0                   4           int32                       version (ASSET_ARCHIVE_VERSION)
@@ -60,14 +60,14 @@
  *
  * Payload encoding per AssetType
  *      GENERAL         LZ4 block (shaders are pre-optimized before compression)
- *      OBJ             Mesh data (mesh_to_data)
+ *      OBJ             Mesh data written by mesh_to_data()
  *      AUDIO           Audio header + QOA
  *      LANGUAGE        Language
  *      FONT            Font binary
  *      TEXTURE_ATLAS   TextureAtlas binary
  *      THEME           UITheme binary
  *      IMAGE           Image header + QOI
- *      MODEL           Model binary (model_to_data, *.modeltxt)
+ *      MODEL           Model binary written by model_to_data() from *.modeltxt
  *
  * Text side: the archive itself has no text representation. The builder input is a
  * .cfg table of contents (first line = archive id, one asset path per line,
@@ -141,7 +141,7 @@ struct AssetArchive {
     // Not created in debug/internal builds, the mapping would prevent rebuilding the file (hot reload)
     MMFHandle mmf;
 
-    // Runtime SIMD step size (cpu_info_simd_step_size()) used when decoding the assets
+    // Runtime SIMD step size from cpu_info_simd_step_size() used when decoding the assets
     int32 steps;
 
     // Required for hot reload (e.g. asset changed on filesystem)

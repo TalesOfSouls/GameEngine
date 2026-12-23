@@ -101,7 +101,7 @@ struct MetalTextureData {
 
 struct OpenGLFramebufferData {
     uint32 fbo;
-    uint32 rbo; // depth/stencil renderbuffer; 0 if depth is a texture instead, or unused
+    uint32 rbo; // depth/stencil renderbuffer, 0 if unused or if depth is a texture
     uint32 color_textures[MAX_COLOR_ATTACHMENTS]; // GL texture ids, owned by this framebuffer
     uint32 depth_stencil_texture; // 0 if depth/stencil uses `rbo` instead, or unused
     uint32 color_attachment_count;

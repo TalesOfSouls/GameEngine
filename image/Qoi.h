@@ -31,8 +31,8 @@ static const CONSTEXPR byte qoi_padding[8] = {0,0,0,0,0,0,0,1};
 /**
  * Position of a color in the index table: (r * 3 + g * 5 + b * 7 + a * 11) % 64
  *
- * One multiplication instead of four: the channels are spread 16 bits apart (r, b at 0, 16; g, a at 32, 48),
- * the factors are placed so that all four products end up in the top byte. The other products stay below bit 53
+ * This only needs one multiplication instead of four. The channels are spread 16 bits apart (r, b at 0, 16 and
+ * g, a at 32, 48) and the factors are placed so that all four products end up in the top byte. The other products stay below bit 53
  * (max. (7 + 5 + 11) * 255 << 40) -> no carry into the top byte.
  *
  * @param uint32 px Color, r = lowest 8 bits (value, independent of the byte order in memory: SWAP_ENDIAN_LITTLE(v4_byte::val))
@@ -169,14 +169,14 @@ int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
 }
 
 /**
- * Decodes a QOI stream (qoi_encode()) into image->pixels
+ * Decodes a QOI stream into image->pixels
  *
  * The image settings (channels) + size have to be set, the pixel memory has to be large enough (4 byte aligned).
  * A damaged/truncated stream never reads past data + size or writes past the pixels,
  * the pixels without data get the last color.
  *
  * The current color stays in a register as uint32 (r = lowest 8 bits, built from the single bytes -> independent of
- * the endianness), the channel changes are byte wise additions (qoi_add_bytes()).
+ * the endianness), the channel changes are byte wise additions.
  * Only the 4 channel output converts it into the memory order (SWAP_ENDIAN_LITTLE(), no-op on little endian).
  *
  * @param const byte*   data    Encoded data (without image header)

@@ -6,7 +6,7 @@
 #include "../input/Input.h"
 
 // Device independent ui actions
-// The keyboard (ui_input_code()) and the hotkeys of any device (ui_input_navigate()) are converted to these
+// ui_input_code() converts the keys of the keyboard to these, hotkeys of any device call ui_input_navigate() with them
 enum UINavigation : byte {
     UI_NAVIGATION_NONE,
 

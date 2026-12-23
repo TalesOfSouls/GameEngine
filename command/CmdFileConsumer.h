@@ -21,10 +21,16 @@ void cmd_file_load(
     FileBody file;
     file.size = file_size(cmd->file_body.file_path);
     THRD_CHUNK_STACK_MEMORY(mem, &file.content, file.size + 1);
+    if (!file.content) {
+        LOG_1("[ERROR] Not enough memory to load a file");
+
+        return;
+    }
+
     file_read(cmd->file_body.file_path, &file);
 
     // WARNING: This is not the normal cmd.callback
-    // This is a special callback part of the cmd data;
+    // This is a special callback part of the cmd data
     if (cmd->file_body.callback) {
         cmd->file_body.callback(&file);
     }

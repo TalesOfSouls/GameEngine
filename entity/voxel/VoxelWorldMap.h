@@ -193,7 +193,7 @@ void voxel_chunk_mesh_build(HashMap* const map, VoxelChunk* const chunk) NO_EXCE
                     v3_f32 origin = base;
                     origin.vec[u] += (f32) i;
                     origin.vec[v] += (f32) j;
-                    // origin already accounts for chunk base; add axis position
+                    // origin already includes the chunk base, only the axis position is missing
                     origin.vec[axis] += axisVec.vec[axis];
 
                     // push quad vertices (4 verts). We'll follow a consistent winding based on normal

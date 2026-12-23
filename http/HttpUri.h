@@ -18,7 +18,7 @@ struct HttpUri {
     uint16 parameter_offset;
     uint16 parementers_length;
 
-    // A parameter consists of 2 values: n-th value = length; n+1-th value = offset
+    // A parameter consists of 2 values: n-th value = length, n+1-th value = offset
     uint16 parementer_array_offset;
     byte parameter_array_count;
     byte fragment_length;

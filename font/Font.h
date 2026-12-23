@@ -55,7 +55,7 @@
  *
  * There is no version field and no order_type: the file always stores the glyphs
  * sorted by codepoint (FONT_GLYPH_ORDER_TYPE_NORMAL). The Eytzinger order is only
- * built at load time (font_optimize_order) and never written.
+ * built at load time by font_optimize_order() and never written.
  *
  * The glyph_count is limited to 8191 (int16 - 1 bit) by the loader, the texture is a separate
  * ASSET_TYPE_IMAGE asset that the archive builder adds as a dependency.
