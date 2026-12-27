@@ -20,8 +20,8 @@
 
 #include <aaudio/AAudio.h>
 
-static const SoundApiType _audio_api_order[] = {
-    SOUND_API_TYPE_AAUDIO,
+static const AudioApiOption _audio_api_order[] = {
+    {SOUND_API_TYPE_AAUDIO, 50},
 };
 
 static inline
@@ -156,6 +156,36 @@ void audio_play_buffer(
     }
 
     setting->sample_buffer_size = 0;
+}
+
+/**
+ * Waits until the audio device needs new data
+ *
+ * @param const ApiAudioSetting*    api_setting Api specific setting
+ * @param SoundApiType              type        Audio API
+ * @param uint32                    timeout_us  Max. time to wait
+ *
+ * @return bool false = the API can't wait (nothing was waited), the caller has to sleep
+ */
+inline
+bool audio_buffer_wait(const ApiAudioSetting*, SoundApiType, uint32) NO_EXCEPT
+{
+    // @todo Wait for the device like WASAPI does, this would allow a smaller latency_min_ms
+    return false;
+}
+
+/**
+ * Loads the functions of an API again that is already in use
+ * A reloaded library starts with new globals but keeps the audio settings of the replaced version
+ *
+ * @param SoundApiType type Audio API
+ *
+ * @return void
+ */
+inline
+void audio_api_rebind(SoundApiType) NO_EXCEPT
+{
+    // AAudio is linked, there are no loaded functions
 }
 
 /**

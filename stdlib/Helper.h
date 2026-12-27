@@ -554,11 +554,11 @@ private:
     static int  test(...);
     static From make();
 public:
-    static constexpr bool value = sizeof(test(make())) == sizeof(char);
+    static CONSTEXPR bool value = sizeof(test(make())) == sizeof(char);
 };
 
 template <typename From, typename To>
-constexpr bool is_convertible_v = is_convertible<From, To>::value;
+CONSTEXPR bool is_convertible_v = is_convertible<From, To>::value;
 
 // Used to check if two types are the same
 template<typename T, typename U>
@@ -580,12 +580,12 @@ enum CharType : uint8 {
 };
 
 template <typename C> struct CharTypeOf;
-template <> struct CharTypeOf<char> { static constexpr uint8 value = CHAR_TYPE_CHAR;  };
-template <> struct CharTypeOf<char32_t> { static constexpr uint8 value = CHAR_TYPE_UTF32; };
-template <> struct CharTypeOf<wchar_t> { static constexpr uint8 value = CHAR_TYPE_WCHAR; };
+template <> struct CharTypeOf<char> { static CONSTEXPR uint8 value = CHAR_TYPE_CHAR;  };
+template <> struct CharTypeOf<char32_t> { static CONSTEXPR uint8 value = CHAR_TYPE_UTF32; };
+template <> struct CharTypeOf<wchar_t> { static CONSTEXPR uint8 value = CHAR_TYPE_WCHAR; };
 
 template <typename C>
-inline constexpr CharType CharTypeOf_v = (CharType) CharTypeOf<C>::value;
+inline CONSTEXPR CharType CharTypeOf_v = (CharType) CharTypeOf<C>::value;
 
 // Size of one character in bytes
 FORCE_INLINE CONSTEXPR

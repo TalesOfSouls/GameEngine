@@ -22,6 +22,9 @@ enum AssetType : byte {
     // Model file: model + materials/animations/particles
     ASSET_TYPE_MODEL,
 
+    // Group of sounds that are played randomly (audio/SoundSet.h)
+    ASSET_TYPE_SOUND_SET,
+
     ASSET_TYPE_SIZE
 };
 

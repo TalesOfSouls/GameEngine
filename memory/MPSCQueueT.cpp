@@ -82,18 +82,21 @@ void queue_alloc(
     queue_init(queue, arena->memory, capacity, alignment);
 }
 
+// Memory of a queue without the alignment of its start (slots + aligned ready flags)
+FORCE_INLINE CONSTEXPR
+size_t mpsc_queue_size(size_t element_size, int32 capacity) NO_EXCEPT
+{
+    return capacity * element_size
+        + ASSUMED_CACHE_LINE_SIZE
+        + capacity * sizeof(atomic<byte>);
+}
+
 template <typename T>
 FORCE_INLINE
 void queue_init(MPSCQueueT<T>* const queue, BufferMemory* const buf, int capacity, uint32 alignment = sizeof(size_t)) NO_EXCEPT
 {
     queue->capacity = capacity;
-    queue->memory = (T *) memory_get(
-        buf,
-        queue->capacity * sizeof(T)
-            + ASSUMED_CACHE_LINE_SIZE
-            + queue->capacity * sizeof(atomic<byte>),
-        alignment
-    );
+    queue->memory = (T *) memory_get(buf, mpsc_queue_size(sizeof(T), queue->capacity), alignment);
     queue->slot_ready = (atomic<byte> *) ALIGN_UP(
         (uintptr_t) (queue->memory + queue->capacity),
         ASSUMED_CACHE_LINE_SIZE

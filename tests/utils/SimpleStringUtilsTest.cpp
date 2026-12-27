@@ -9,12 +9,12 @@
  * static storage duration here.
  */
 
-static constexpr char SIMPLE_STRING_UTILS_HELLO[] = "hello";
-static constexpr wchar_t SIMPLE_STRING_UTILS_WIDE[] = L"wide";
-static constexpr char SIMPLE_STRING_UTILS_UTF8_HELLO[] = "hello";
-static constexpr char SIMPLE_STRING_UTILS_UTF8_UMLAUT[] = "\xC3\xA4\xC3\xB6\xC3\xBC";
-static constexpr char SIMPLE_STRING_UTILS_UTF8_EMOJI[] = "\xF0\x9F\x98\x80";
-static constexpr char SIMPLE_STRING_UTILS_UTF8_EMPTY[] = "";
+static CONSTEXPR char SIMPLE_STRING_UTILS_HELLO[] = "hello";
+static CONSTEXPR wchar_t SIMPLE_STRING_UTILS_WIDE[] = L"wide";
+static CONSTEXPR char SIMPLE_STRING_UTILS_UTF8_HELLO[] = "hello";
+static CONSTEXPR char SIMPLE_STRING_UTILS_UTF8_UMLAUT[] = "\xC3\xA4\xC3\xB6\xC3\xBC";
+static CONSTEXPR char SIMPLE_STRING_UTILS_UTF8_EMOJI[] = "\xF0\x9F\x98\x80";
+static CONSTEXPR char SIMPLE_STRING_UTILS_UTF8_EMPTY[] = "";
 
 static void test_simple_string_utils_literal()
 {

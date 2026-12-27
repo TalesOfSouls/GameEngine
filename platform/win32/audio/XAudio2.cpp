@@ -289,9 +289,13 @@ uint32 xaudio2_buffer_delay(const XAudio2Setting* __restrict api_setting) NO_EXC
     XAUDIO2_VOICE_STATE state;
     api_setting->source_voice->GetState(&state, 0);
 
-    return api_setting->frames_submitted > state.SamplesPlayed
+    // A played frame was only handed to the output, the latency is the time until it is heard
+    XAUDIO2_PERFORMANCE_DATA performance;
+    api_setting->xaudio2_handle->GetPerformanceData(&performance);
+
+    return performance.CurrentLatencyInSamples + (api_setting->frames_submitted > state.SamplesPlayed
         ? (uint32) (api_setting->frames_submitted - state.SamplesPlayed)
-        : 0;
+        : 0);
 }
 
 #endif

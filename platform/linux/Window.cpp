@@ -24,6 +24,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../system/Window.h"
+#include "../../image/Image.h"
 #include "../../log/Log.h"
 #include "../../utils/StringUtils.h"
 #include "../../system/Allocator.h"
@@ -1601,6 +1602,23 @@ void window_events_process(Window* const window) NO_EXCEPT
         wl_input_update(_display_server, platform_window);
         pWlDisplayFlush(_display_server->wl_display);
     }
+}
+
+/**
+ * Copies the content of the window that is currently shown (client area, without the cursor) into image->pixels
+ *
+ * @todo Not implemented, X11 = XGetImage(), Wayland has no function for it (only the desktop portal)
+ *
+ * @param const Window* w       Window
+ * @param Image*        image   Size of the client area + pixel memory (width * height * 4 bytes),
+ *                              output: pixels + image_settings
+ *
+ * @return bool false if the window couldn't be captured
+ */
+inline
+bool window_screenshot(const Window* const, Image* const) NO_EXCEPT
+{
+    return false;
 }
 
 #endif

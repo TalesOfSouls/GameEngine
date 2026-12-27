@@ -18,9 +18,9 @@
 
 // Fallback order if an API fails to load (the preferred API is the first one)
 // PulseAudio also covers PipeWire (pipewire-pulse), ALSA works without any sound server
-static const SoundApiType _audio_api_order[] = {
-    SOUND_API_TYPE_PULSE_AUDIO,
-    SOUND_API_TYPE_ALSA,
+static const AudioApiOption _audio_api_order[] = {
+    {SOUND_API_TYPE_PULSE_AUDIO, 50},
+    {SOUND_API_TYPE_ALSA, 50},
 };
 
 /**
@@ -102,6 +102,66 @@ void audio_play_buffer(
         } break;
         case SOUND_API_TYPE_PULSE_AUDIO: {
             pulse_audio_play_buffer(setting, &api_setting->pulse_audio_setting);
+        } break;
+        default:
+            UNREACHABLE();
+    }
+}
+
+/**
+ * Waits until the audio device needs new data
+ *
+ * @param const ApiAudioSetting*    api_setting Api specific setting
+ * @param SoundApiType              type        Audio API
+ * @param uint32                    timeout_us  Max. time to wait
+ *
+ * @return bool false = the API can't wait (nothing was waited), the caller has to sleep
+ */
+inline
+bool audio_buffer_wait(const ApiAudioSetting*, SoundApiType, uint32) NO_EXCEPT
+{
+    // @todo Wait for the device like WASAPI does, this would allow a smaller latency_min_ms
+    return false;
+}
+
+/**
+ * Loads the functions of an API again that is already in use
+ * A reloaded library starts with new globals but keeps the audio settings of the replaced version
+ *
+ * Loading a library again only adds a reference. The replaced version never releases its own reference
+ * -> it is released here, the new version continues with the one it just added.
+ *
+ * @param SoundApiType type Audio API
+ *
+ * @return void
+ */
+inline
+void audio_api_rebind(SoundApiType type) NO_EXCEPT
+{
+    switch (type) {
+        case SOUND_API_TYPE_ALSA: {
+            if (!_alsa_lib_ref_count) {
+                if (!alsa_lib_load()) {
+                    return;
+                }
+
+                LibraryHandle replaced = _alsa_lib;
+                library_dyn_unload(&replaced);
+            }
+
+            ++_alsa_lib_ref_count;
+        } break;
+        case SOUND_API_TYPE_PULSE_AUDIO: {
+            if (!_pulse_lib_ref_count) {
+                if (!pulse_audio_lib_load()) {
+                    return;
+                }
+
+                LibraryHandle replaced = _pulse_lib;
+                library_dyn_unload(&replaced);
+            }
+
+            ++_pulse_lib_ref_count;
         } break;
         default:
             UNREACHABLE();

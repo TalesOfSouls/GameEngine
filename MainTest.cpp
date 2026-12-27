@@ -8,7 +8,7 @@
 // VoxelWorldMap still uses the removed HashMap (asset/entity refactor), not testable yet
 #define TEST_VOXEL 0
 
-// QoiTest compares with stb_image.h of the private EngineDependencies repository (../EngineDependencies)
+// QoiTest + PngTest compare with stb_image.h of the private EngineDependencies repository (../EngineDependencies)
 // The CI doesn't have it -> the CI builds with /D TEST_QOI=0 (-DTEST_QOI=0)
 #ifndef TEST_QOI
     #define TEST_QOI 1
@@ -47,6 +47,7 @@
 #include "tests/network/NetBatchTest.cpp"
 
 // Utilities
+#include "tests/entity/voxel/VoxelTreeTest.cpp"
 #include "tests/utils/BitUtilsTest.cpp"
 #include "tests/utils/EndianUtilsTest.cpp"
 #include "tests/utils/UtilsTest.cpp"
@@ -95,9 +96,22 @@
 
 // Object
 #include "tests/object/ModelTest.cpp"
+#include "tests/object/MapObjectTest.cpp"
 
 // Pathfinding
 #include "tests/pathfinding/JpsTest.cpp"
+
+// Particles
+#include "tests/light/LightLimitTest.cpp"
+#include "tests/particle/ParticleEmitterTest.cpp"
+
+// Entities + collision
+#include "tests/memory/ListPoolTest.cpp"
+#include "tests/entity/EntityPropertyTest.cpp"
+#include "tests/entity/MapEntityWorldTest.cpp"
+#include "tests/object/ObjectStoreTest.cpp"
+#include "tests/physics/HitboxTest.cpp"
+#include "tests/animation/SlotAnimatorTest.cpp"
 
 #if TEST_SYSTEMS
     #include "tests/localization/LanguageTest.cpp"
@@ -105,6 +119,7 @@
     #include "tests/ui/UIThemeTest.cpp"
     #include "tests/ui/UITextTest.cpp"
     #include "tests/asset/AssetArchiveTest.cpp"
+    #include "tests/audio/AudioCommandTest.cpp"
     // The DRM is only implemented for Windows (platform/win32/DRM.h)
     #if _WIN32
         #include "tests/system/DRMTest.cpp"
@@ -114,6 +129,7 @@
 
     #if TEST_QOI
         #include "tests/image/QoiTest.cpp"
+        #include "tests/image/PngTest.cpp"
     #endif
 #endif
 
@@ -153,6 +169,7 @@ int main() {
     NetworkNetBatchTest();
 
     // Utilities
+    VoxelTreeTest();
     UtilsBitUtilsTest();
     UtilsEndianUtilsTest();
     UtilsUtilsTest();
@@ -203,6 +220,15 @@ int main() {
 
     // Pathfinding
     PathfindingJpsTest();
+    LightLimitTest();
+    ParticleEmitterTest();
+    MapObjectTest();
+    ListPoolTest();
+    EntityPropertyTest();
+    MapEntityWorldTest();
+    ObjectStoreTest();
+    PhysicsHitboxTest();
+    SlotAnimatorTest();
 
     #if TEST_SYSTEMS
         // Systems
@@ -211,6 +237,7 @@ int main() {
         UIUIThemeTest();
         UIUITextTest();
         AssetArchiveTest();
+        AudioCommandTest();
         #if _WIN32
             DRMTest();
         #endif
@@ -219,6 +246,7 @@ int main() {
 
         #if TEST_QOI
             QoiTest();
+            PngTest();
         #endif
     #endif
 

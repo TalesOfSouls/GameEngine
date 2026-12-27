@@ -837,6 +837,16 @@ static void test_str_to_float_and_float_to_str()
     TEST_EQUALS(float_to_str((f64) -1.25, buffer, 2), 5);
     TEST_TRUE(strcmp(buffer, "-1.25") == 0);
 
+    // Decimals that aren't exact in binary must not be cut off
+    TEST_EQUALS(float_to_str((f64) 12.3, buffer, 2), 5);
+    TEST_EQUALS(strcmp(buffer, "12.30"), 0);
+
+    TEST_EQUALS(float_to_str((f64) 1.999, buffer, 2), 4);
+    TEST_EQUALS(strcmp(buffer, "2.00"), 0);
+
+    TEST_EQUALS(float_to_str((f64) -0.001, buffer, 2), 4);
+    TEST_EQUALS(strcmp(buffer, "0.00"), 0);
+
     TEST_EQUALS(float_to_str((f64) 1.5, buffer, 0), 1);
     TEST_TRUE(strcmp(buffer, "2") == 0);
 
@@ -1021,7 +1031,7 @@ static void test_utf8_and_wchar_conversions()
 
     // Utf8 input: ä (2 bytes), € (3 bytes), U+1F600 (4 bytes, surrogate pair on win32)
     memset(wide, 0, sizeof(wide));
-    if constexpr (sizeof(wchar_t) == 2) {
+    IF_CONSTEXPR(sizeof(wchar_t) == 2) {
         TEST_EQUALS(char_to_wchar(wide, "\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80", 32), 4);
         TEST_EQUALS(wide[2], 0xD83D);
         TEST_EQUALS(wide[3], 0xDE00);
@@ -1034,7 +1044,7 @@ static void test_utf8_and_wchar_conversions()
 
     // The surrogate pair is never split
     memset(wide, 0, sizeof(wide));
-    if constexpr (sizeof(wchar_t) == 2) {
+    IF_CONSTEXPR(sizeof(wchar_t) == 2) {
         TEST_EQUALS(char_to_wchar(wide, "a\xF0\x9F\x98\x80", 3), 1);
         TEST_TRUE(wcscmp(wide, L"a") == 0);
     }
@@ -1057,7 +1067,7 @@ static void test_utf8_and_wchar_conversions()
     // ä, €, U+1F600 -> utf8
     char narrow[16] = {};
     const wchar_t wide_utf[] = {0xE4, 0x20AC, (wchar_t) 0xD83D, (wchar_t) 0xDE00, 0};
-    if constexpr (sizeof(wchar_t) == 2) {
+    IF_CONSTEXPR(sizeof(wchar_t) == 2) {
         TEST_EQUALS(wchar_to_char(narrow, wide_utf), 9);
         TEST_TRUE(strcmp(narrow, "\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80") == 0);
 
@@ -1086,7 +1096,7 @@ static void test_utf8_and_wchar_conversions()
     TEST_EQUALS(utf8_to_wide[0], 0x20AC);
 
     memset(utf8_to_wide, 0, sizeof(utf8_to_wide));
-    if constexpr (sizeof(wchar_t) == 2) {
+    IF_CONSTEXPR(sizeof(wchar_t) == 2) {
         TEST_EQUALS(utf8_to_wchar("\xF0\x9F\x98\x80", utf8_to_wide, 16), 3);
         TEST_EQUALS(utf8_to_wide[0], 0xD83D);
         TEST_EQUALS(utf8_to_wide[1], 0xDE00);
@@ -1101,7 +1111,7 @@ static void test_utf8_and_wchar_conversions()
 
     // Buffer of 2: the surrogate pair + \0 doesn't fit (16 bit wchar_t), the codepoint + \0 does (32 bit wchar_t)
     memset(utf8_to_wide, 0, sizeof(utf8_to_wide));
-    if constexpr (sizeof(wchar_t) == 2) {
+    IF_CONSTEXPR(sizeof(wchar_t) == 2) {
         TEST_EQUALS(utf8_to_wchar("\xF0\x9F\x98\x80", utf8_to_wide, 2), 0);
     } else {
         TEST_EQUALS(utf8_to_wchar("\xF0\x9F\x98\x80", utf8_to_wide, 2), 2);

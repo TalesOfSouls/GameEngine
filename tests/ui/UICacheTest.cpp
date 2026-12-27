@@ -483,6 +483,55 @@ static void test_ui_cache_in_place() {
     ui_cache_test_free(&layout);
 }
 
+// A disabled element is dimmed incl. its children, can't be hit and loses the focus
+static void test_ui_element_disabled() {
+    static UILayout layout;
+    ui_cache_test_alloc(&layout);
+
+    UICheckbox* const checkbox = ui_checkbox_create(&layout, "Text");
+    checkbox->core.dimension.pos_raw = {20.0f, 20.0f};
+    UICheckbox* const other = ui_checkbox_create(&layout, "Other");
+    other->core.dimension.pos_raw = {20.0f, 60.0f};
+    const int32 offset = ui_element_offset(&layout, checkbox);
+    ui_cache_test_settle(&layout);
+
+    const f32 x = checkbox->core.dimension.pos.x + 2.0f;
+    const f32 y = checkbox->core.dimension.pos.y - 2.0f;
+    TEST_TRUE(ui_element_at_position(&layout, x, y) == &checkbox->core);
+    TEST_TRUE(ui_element_is_focusable(&checkbox->core));
+
+    int32 translucent = 0;
+    for (int32 i = 0; i < layout.ui_vertex_cache.count; ++i) {
+        translucent += (layout.ui_vertex_cache.elements[i].color & 0xFF) < 0xFF;
+    }
+    const int32 translucent_before = translucent;
+
+    ui_focus_set(&layout, offset);
+    TEST_TRUE(ui_element_disabled_set(&layout, offset, true));
+    TEST_FALSE(ui_element_disabled_set(&layout, offset, true));
+    TEST_FALSE(ui_element_disabled_set(&layout, 0, true));
+    ui_cache_test_settle(&layout);
+
+    TEST_EQUALS(layout.interaction.nav_focus, 0);
+    TEST_TRUE(ui_element_at_position(&layout, x, y) == NULL);
+    TEST_FALSE(ui_element_is_focusable(&checkbox->core));
+    TEST_TRUE(ui_element_is_focusable(&other->core));
+
+    // Box + label, but not the other checkbox
+    translucent = 0;
+    for (int32 i = 0; i < layout.ui_vertex_cache.count; ++i) {
+        translucent += (layout.ui_vertex_cache.elements[i].color & 0xFF) < 0xFF;
+    }
+    TEST_TRUE(translucent > translucent_before);
+    TEST_TRUE(translucent < layout.ui_vertex_cache.count);
+
+    TEST_TRUE(ui_element_disabled_set(&layout, offset, false));
+    ui_cache_test_settle(&layout);
+    TEST_TRUE(ui_element_at_position(&layout, x, y) == &checkbox->core);
+
+    ui_cache_test_free(&layout);
+}
+
 // Random input + changes on a layout with all element types
 static void test_ui_cache_random() {
     static UILayout layout;
@@ -756,6 +805,7 @@ int main() {
     TEST_RUN(test_ui_txt_flags_16bit);
     TEST_RUN(test_ui_select_empty);
     TEST_RUN(test_ui_cache_in_place);
+    TEST_RUN(test_ui_element_disabled);
     TEST_RUN(test_ui_cache_random);
 
     TEST_FINALIZE();

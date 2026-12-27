@@ -83,6 +83,7 @@ struct JpsEdge {
 };
 
 struct JpsGrid {
+    // Current dimension, <= the dimension of jps_grid_init()
     int32 width;
     int32 height;
     int32 layer_count;
@@ -106,6 +107,11 @@ struct JpsGrid {
     JpsEdge* edges;
     int32 edge_count;
     int32 edge_capacity;
+
+    // Dimension of the memory
+    int32 width_max;
+    int32 height_max;
+    int32 layer_count_max;
 };
 
 FORCE_INLINE
@@ -213,8 +219,8 @@ size_t jps_grid_memory_size(int32 width, int32 height, int32 layer_count, int32 
 /**
  * Initializes the grid with caller provided memory of jps_grid_memory_size() bytes
  *
- * The dimension can't change later on, use the max. region size for grids that are rebuilt for different regions
- * (cells outside of the used region are simply not walkable).
+ * The dimension is the max. region size, jps_grid_resize() selects a smaller one for grids that are rebuilt for
+ * different regions.
  *
  * @param JpsGrid*      grid            Grid
  * @param BufferMemory* buf             Memory
@@ -249,6 +255,34 @@ void jps_grid_init(
     grid->links = (uint8 *) memory_get(buf, sizeof(uint8) * width * height * layer_count, ASSUMED_CACHE_LINE_SIZE);
     grid->edges = (JpsEdge *) memory_get(buf, sizeof(JpsEdge) * edge_capacity, ASSUMED_CACHE_LINE_SIZE);
     grid->edge_capacity = edge_capacity;
+    grid->edge_count = 0;
+
+    grid->width_max = width;
+    grid->height_max = height;
+    grid->layer_count_max = layer_count;
+}
+
+/**
+ * Changes the dimension, the grid has to be built again afterwards (small regions = faster to build)
+ *
+ * @param JpsGrid*  grid        Grid
+ * @param int32     width       Cells in x, <= the width of jps_grid_init()
+ * @param int32     height      Cells in y, <= the height of jps_grid_init()
+ * @param int32     layer_count Layers, <= the layers of jps_grid_init()
+ *
+ * @return void
+ */
+inline
+void jps_grid_resize(JpsGrid* const grid, int32 width, int32 height, int32 layer_count) NO_EXCEPT
+{
+    ASSERT_TRUE(width > 0 && height > 0 && layer_count > 0);
+    ASSERT_TRUE(width <= grid->width_max && height <= grid->height_max && layer_count <= grid->layer_count_max);
+
+    grid->width = width;
+    grid->height = height;
+    grid->layer_count = layer_count;
+    grid->row_words = (width + 127) / 64 + 1;
+    grid->col_words = (height + 127) / 64 + 1;
     grid->edge_count = 0;
 }
 

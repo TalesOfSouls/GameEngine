@@ -447,7 +447,7 @@ inline void test_bool_impl(bool a, bool against_true, const char* func_name, int
     {                                                        \
         ++_test_assert_count;                                \
         ++_test_global_assert_count;                         \
-        if constexpr (!(a))                                  \
+        IF_CONSTEXPR(!(a))                                   \
         {                                                    \
             ++_test_global_assert_error_count;               \
             snprintf(                                        \
@@ -461,7 +461,7 @@ inline void test_bool_impl(bool a, bool against_true, const char* func_name, int
     {                                                        \
         ++_test_assert_count;                                \
         ++_test_global_assert_count;                         \
-        if constexpr ((a))                                   \
+        IF_CONSTEXPR((a))                                    \
         {                                                    \
             ++_test_global_assert_error_count;               \
             snprintf(                                        \

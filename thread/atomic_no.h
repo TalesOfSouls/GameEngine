@@ -29,7 +29,7 @@ struct atomic {
     volatile alignas(alignof(uintptr_t)) T value;
 
     atomic() = default;
-    constexpr atomic(T desired) : value(desired) {}
+    CONSTEXPR atomic(T desired) : value(desired) {}
 
     atomic(const atomic&) = delete;
     atomic& operator=(const atomic&) = delete;

@@ -142,6 +142,11 @@
     inline
     void ole32_free() NO_EXCEPT
     {
+        // E.g. the application is closed before the audio was started
+        if (!_ole32_lib_ref_count) {
+            return;
+        }
+
         if (_ole32_lib_ref_count > 1) {
             --_ole32_lib_ref_count;
             return;

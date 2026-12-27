@@ -390,7 +390,7 @@ file_size(const char* path) NO_EXCEPT
 
     LARGE_INTEGER size;
     if (!GetFileSizeEx(fp, &size)) {
-        CloseHandle(fp);
+        size.QuadPart = 0;
     }
 
     CloseHandle(fp);

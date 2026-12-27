@@ -536,9 +536,9 @@ NO_SANITIZE_ADDRESS wchar_t* __internal_wcsstr(
     const size_t needle_len = __internal_wcslen(needle);
     const wchar_t* ptr = haystack;
 
-    constexpr size_t W = sizeof(wchar_t);
-    constexpr size_t S = sizeof(size_t);
-    constexpr size_t N = S / W;
+    CONSTEXPR size_t W = sizeof(wchar_t);
+    CONSTEXPR size_t S = sizeof(size_t);
+    CONSTEXPR size_t N = S / W;
 
     size_t first_mask = 0;
     for (size_t i = 0; i < N; ++i) {
@@ -616,7 +616,7 @@ NO_SANITIZE_ADDRESS wchar_t* __internal_wcschr(const wchar_t* str, wchar_t needl
         ++str;
     }
 
-    constexpr size_t N = sizeof(size_t) / sizeof(wchar_t);
+    CONSTEXPR size_t N = sizeof(size_t) / sizeof(wchar_t);
 
     // needle in every wchar_t of the word (masked: wchar_t can be signed)
     const size_t target = (size_t) needle & ((((size_t) 1) << (8 * sizeof(wchar_t))) - 1);

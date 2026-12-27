@@ -10,7 +10,7 @@
 #include "../stdlib/Stdlib.h"
 
 // Suffix of the temporary file of file_write_secure() and file_write_atomic()
-static constexpr char _file_temp_suffix[] = "_temp";
+static CONSTEXPR char _file_temp_suffix[] = "_temp";
 
 #include "FileUtils.h"
 

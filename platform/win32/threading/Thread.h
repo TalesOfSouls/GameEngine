@@ -35,6 +35,20 @@ void coms_thread_priority_background() NO_EXCEPT
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 }
 
+/**
+ * Raises the priority of the calling thread (audio mixing)
+ *
+ * The audio is mixed only a few milliseconds ahead, the thread must run in time even if all cores are busy.
+ * Only for threads that sleep most of the time and never wait for slow work, it is scheduled before everything else.
+ *
+ * @return void
+ */
+inline
+void coms_thread_priority_audio() NO_EXCEPT
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+}
+
 inline
 int32 coms_pthread_create(
     coms_pthread_t* const __restrict thread,

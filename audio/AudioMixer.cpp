@@ -14,6 +14,8 @@
 #include "AudioWrapper.h"
 #include "../memory/ChunkMemoryT.cpp"
 #include "../thread/Atomic.h"
+#include "../thread/Thread.h"
+#include "../utils/TimeUtils.h"
 #include "../asset/Asset.h"
 #include "AudioMixer.h"
 #include "AudioWrapper.cpp"
@@ -67,6 +69,98 @@ bool audio_mixer_is_active(AudioMixer* const mixer) NO_EXCEPT
     return mixer_state == AUDIO_MIXER_STATE_ACTIVE;
 }
 
+// A sound at the side is still quietly heard by the other ear (0.0 = no panning, 1.0 = only one ear)
+#define AUDIO_POSITION_PAN 0.85f
+
+/**
+ * Gain per output channel of an instance (volume + position)
+ *
+ * @param const AudioListener*  listener    Listener
+ * @param const AudioInstance*  instance    Instance
+ * @param f32*                  left        Gain of the left channel
+ * @param f32*                  right       Gain of the right channel
+ *
+ * @return void
+ */
+static inline
+void audio_instance_gain(
+    const AudioListener* const __restrict listener,
+    const AudioInstance* const __restrict instance,
+    f32* const __restrict left,
+    f32* const __restrict right
+) NO_EXCEPT
+{
+    *left = instance->volume;
+    *right = instance->volume;
+
+    if (!instance->is_positional) {
+        return;
+    }
+
+    const f32 x = instance->position.x - listener->position.x;
+    const f32 y = instance->position.y - listener->position.y;
+    const f32 z = instance->position.z - listener->position.z;
+    const f32 distance = sqrtf(x * x + y * y + z * z);
+
+    if (distance >= instance->distance_max) {
+        *left = 0.0f;
+        *right = 0.0f;
+
+        return;
+    }
+
+    if (distance <= 0.0f) {
+        return;
+    }
+
+    if (distance > instance->distance_min) {
+        const f32 fade = (instance->distance_max - distance) / (instance->distance_max - instance->distance_min);
+        *left *= fade * fade;
+        *right *= fade * fade;
+    }
+
+    f32 pan = (x * listener->right.x + y * listener->right.y + z * listener->right.z) / distance * AUDIO_POSITION_PAN;
+
+    // Close sounds are heard on both sides, otherwise they would jump between the ears when the listener walks through
+    if (distance < instance->distance_min) {
+        pan *= distance / instance->distance_min;
+    }
+
+    // Only the opposite channel gets quieter -> a sound in the center is as loud as a sound without a position
+    if (pan > 0.0f) {
+        *left *= 1.0f - pan;
+    } else {
+        *right *= 1.0f + pan;
+    }
+}
+
+/**
+ * Copies the playback settings of an instance (everything the caller of a play function can choose)
+ *
+ * @param AudioInstance*        instance    Instance
+ * @param const AudioInstance*  settings    Settings (NULL = full volume, no effects)
+ *
+ * @return void
+ */
+static inline
+void audio_instance_settings_set(AudioInstance* const instance, const AudioInstance* const settings) NO_EXCEPT
+{
+    if (!settings) {
+        instance->volume = 1.0f;
+
+        return;
+    }
+
+    instance->effect = settings->effect;
+    instance->volume = settings->volume;
+    instance->start_time = settings->start_time;
+    instance->pitch = settings->pitch;
+    instance->is_positional = settings->is_positional;
+    instance->position = settings->position;
+    instance->distance_min = settings->distance_min;
+    instance->distance_max = settings->distance_max;
+}
+
 /**
  * Releases an instance slot (only the thread that mixes)
  *
@@ -85,16 +179,73 @@ void audio_mixer_instance_free(AudioMixer* const mixer, AudioInstance* const ins
 }
 
 /**
- * Reserves an empty instance slot
+ * Frees the slot of the quietest playing sound for a new sound
  *
- * @param AudioMixer*   mixer   Mixer
+ * Repeated sounds (music, ambience), the sound with the focus and sounds that wait for their start time or asset are
+ * never replaced.
  *
- * @return AudioInstance* NULL if all slots are used
+ * @param AudioMixer*           mixer       Mixer
+ * @param const AudioInstance*  settings    Settings of the new sound (NULL = full volume)
+ *
+ * @return bool false = the new sound is quieter than all sounds that could be replaced
  */
 static inline
-AudioInstance* audio_mixer_instance_reserve(AudioMixer* const mixer) NO_EXCEPT
+bool audio_mixer_instance_replace(AudioMixer* const mixer, const AudioInstance* const settings) NO_EXCEPT
 {
-    const int32 index = chunk_reserve_one(&mixer->audio_instances);
+    f32 left = 1.0f;
+    f32 right = 1.0f;
+    if (settings) {
+        audio_instance_gain(&mixer->listener, settings, &left, &right);
+    }
+
+    f32 quietest = oms_max(left, right);
+    AudioInstance* replaced = NULL;
+    int32 replaced_index = 0;
+
+    for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
+        AudioInstance* const instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
+        if (instance->state != AUDIO_INSTANCE_STATE_PLAYING
+            || instance->start_time
+            || ((instance->effect & AUDIO_EFFECT_REPEAT) && !instance->fade_frames_total)
+            || (instance->id && instance->id == mixer->focus_id)
+        ) {
+            continue;
+        }
+
+        audio_instance_gain(&mixer->listener, instance, &left, &right);
+        const f32 gain = oms_max(left, right);
+        if (gain < quietest || (gain == quietest && !replaced)) {
+            quietest = gain;
+            replaced = instance;
+            replaced_index = i;
+        }
+    }
+
+    if (!replaced) {
+        return false;
+    }
+
+    audio_mixer_instance_free(mixer, replaced, replaced_index);
+
+    return true;
+}
+
+/**
+ * Reserves an instance slot, a new sound replaces a quieter one if all slots are used
+ *
+ * @param AudioMixer*           mixer       Mixer
+ * @param const AudioInstance*  settings    Settings of the new sound (NULL = full volume)
+ *
+ * @return AudioInstance* NULL if all slots are used by more important sounds
+ */
+static inline
+AudioInstance* audio_mixer_instance_reserve(AudioMixer* const mixer, const AudioInstance* const settings) NO_EXCEPT
+{
+    int32 index = chunk_reserve_one(&mixer->audio_instances);
+    if (index < 0 && audio_mixer_instance_replace(mixer, settings)) {
+        index = chunk_reserve_one(&mixer->audio_instances);
+    }
+
     if (index < 0) {
         return NULL;
     }
@@ -136,7 +287,7 @@ void audio_instance_audio_set(AudioInstance* const instance, const Audio* const 
  * @param uint32                total_size  Decoded size of the whole sound: audio->size for an audio that is completely
  *                                          in memory, Asset::data_size - AUDIO_HEADER_SIZE for an archive asset
  *                                          (> audio->size while the asset is still loading in chunks)
- * @param const AudioInstance*  settings    Effect + volume (NULL = none, full volume)
+ * @param const AudioInstance*  settings    Playback settings, see audio_instance_settings_set() (NULL = full volume, no effects)
  *
  * @return void
  */
@@ -148,18 +299,13 @@ void audio_mixer_play(
     // The mixer doesn't resample -> the audio must have the output sample rate
     ASSERT_TRUE(!mixer->settings.sample_rate || audio->sample_rate == mixer->settings.sample_rate);
 
-    AudioInstance* const instance = audio_mixer_instance_reserve(mixer);
+    AudioInstance* const instance = audio_mixer_instance_reserve(mixer, settings);
     if (!instance) {
         return;
     }
 
     audio_instance_audio_set(instance, audio, total_size);
-    instance->volume = 1.0f;
-
-    if (settings) {
-        instance->effect = settings->effect;
-        instance->volume = settings->volume;
-    }
+    audio_instance_settings_set(instance, settings);
 
     // Published last: other threads only see complete instances
     atomic_set_release(&instance->id, id);
@@ -168,7 +314,7 @@ void audio_mixer_play(
 
 void audio_mixer_play(AudioMixer* const mixer, const AudioInstance* const settings) NO_EXCEPT
 {
-    AudioInstance* const instance = audio_mixer_instance_reserve(mixer);
+    AudioInstance* const instance = audio_mixer_instance_reserve(mixer, settings);
     if (!instance) {
         return;
     }
@@ -176,6 +322,7 @@ void audio_mixer_play(AudioMixer* const mixer, const AudioInstance* const settin
     memcpy(instance, settings, sizeof(AudioInstance));
     instance->id = 0;
     instance->state = AUDIO_INSTANCE_STATE_NONE;
+    instance->is_mixed = false;
     memset(&instance->load, 0, sizeof(instance->load));
 
     atomic_set_release(&instance->id, settings->id);
@@ -185,27 +332,24 @@ void audio_mixer_play(AudioMixer* const mixer, const AudioInstance* const settin
 /**
  * Adds an instance that waits for its asset (state LOADING), the mixer starts it once the asset is playable
  *
- * The caller starts the load into instance->load with asset_audio_load_start(). If the load can't be started
- * (request state stays ASSET_AUDIO_LOAD_NONE) the next audio_mixer_mix() releases the instance again.
+ * The caller starts the load into instance->load with asset_audio_load_start(). If the thread pool is full
+ * (request state stays ASSET_AUDIO_LOAD_NONE) the instance keeps waiting and the caller has to start the load again.
+ * Without any attempt to start the load the next audio_mixer_mix() releases the instance.
  *
  * @param AudioMixer*           mixer       Mixer
  * @param int32                 id          Instance id (0 = empty slot)
- * @param const AudioInstance*  settings    Effect + volume (NULL = none, full volume)
+ * @param const AudioInstance*  settings    Playback settings, see audio_instance_settings_set() (NULL = full volume, no effects)
  *
- * @return AudioInstance* NULL if all slots are used
+ * @return AudioInstance* NULL if all slots are used by more important sounds
  */
 AudioInstance* audio_mixer_play_loading(AudioMixer* const mixer, int32 id, const AudioInstance* const settings = NULL) NO_EXCEPT
 {
-    AudioInstance* const instance = audio_mixer_instance_reserve(mixer);
+    AudioInstance* const instance = audio_mixer_instance_reserve(mixer, settings);
     if (!instance) {
         return NULL;
     }
 
-    instance->volume = 1.0f;
-    if (settings) {
-        instance->effect = settings->effect;
-        instance->volume = settings->volume;
-    }
+    audio_instance_settings_set(instance, settings);
 
     atomic_set_release(&instance->id, id);
     atomic_set_release(&instance->state, (int32) AUDIO_INSTANCE_STATE_LOADING);
@@ -305,19 +449,24 @@ AudioInstance* audio_mixer_get(AudioMixer* const mixer, int32 id) NO_EXCEPT
 }
 
 /**
- * Removes all instances with the id
+ * Stops all instances with the id, the id can be used again immediately
+ *
+ * A sound that is already heard fades out, at least during the next mix, otherwise the cut would be heard as a click.
  *
  * An instance whose asset is still loaded by a worker keeps its slot (the job writes into the instance)
  * until the load ended, it is released by audio_mixer_mix()
  *
  * @param AudioMixer*   mixer   Mixer
  * @param int32         id      Instance id
+ * @param uint32        fade_ms Duration of the fade out in milliseconds
  *
  * @return void
  */
-void audio_mixer_remove(AudioMixer* mixer, int32 id) NO_EXCEPT
+void audio_mixer_remove(AudioMixer* mixer, int32 id, uint32 fade_ms = 0) NO_EXCEPT
 {
     ASSERT_TRUE(id);
+
+    const uint32 fade_frames = (uint32) oms_max((uint64) fade_ms * mixer->settings.sample_rate / 1000, (uint64) 1);
 
     for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
         AudioInstance* instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
@@ -326,6 +475,10 @@ void audio_mixer_remove(AudioMixer* mixer, int32 id) NO_EXCEPT
         }
 
         if (atomic_get_acquire(&instance->load.state) == ASSET_AUDIO_LOAD_RUNNING) {
+            atomic_set_release(&instance->id, 0);
+        } else if (instance->state == AUDIO_INSTANCE_STATE_PLAYING && instance->is_mixed) {
+            instance->fade_frames = fade_frames;
+            instance->fade_frames_total = fade_frames;
             atomic_set_release(&instance->id, 0);
         } else {
             audio_mixer_instance_free(mixer, instance, i);
@@ -375,6 +528,11 @@ void audio_mixer_instance_load_update(AudioMixer* const mixer, AudioInstance* co
         return;
     }
 
+    // The thread pool was full, the load is started again before the next mix
+    if (load_state == ASSET_AUDIO_LOAD_NONE && instance->id != 0 && instance->load.archive) {
+        return;
+    }
+
     const Asset* const asset = instance->load.asset;
     if (load_state != ASSET_AUDIO_LOAD_READY || instance->id == 0 || !asset) {
         audio_mixer_instance_free(mixer, instance, index);
@@ -407,8 +565,7 @@ int32 audio_mixer_audio_update(AudioMixer* const mixer, const Audio* const audio
     int32 count = 0;
     for (int32 i = 0; i < mixer->audio_instances.capacity; ++i) {
         AudioInstance* const instance = (AudioInstance *) chunk_element_get(&mixer->audio_instances, i);
-        if (instance->id == 0
-            || instance->state != AUDIO_INSTANCE_STATE_PLAYING
+        if (instance->state != AUDIO_INSTANCE_STATE_PLAYING
             || instance->audio_data != audio->data
         ) {
             continue;
@@ -814,7 +971,8 @@ f32 audio_filter_alpha(f32 cutoff, f32 rate) NO_EXCEPT
  * @param const int16*  data    Samples of the sound
  * @param uint32        frames  Frames to mix
  * @param int32         channels Channels of the sound (1 or 2), a mono sound is added to both channels
- * @param f32           volume  Volume
+ * @param f32           left    Gain of the left output channel
+ * @param f32           right   Gain of the right output channel
  * @param int32         steps   Runtime SIMD step size, >= 16 = AVX512, >= 8 = AVX2, >= 4 = SSE/NEON path
  *
  * @return void
@@ -825,7 +983,8 @@ void audio_mix_frames(
     const int16* const __restrict data,
     uint32 frames,
     int32 channels,
-    f32 volume,
+    f32 left,
+    f32 right,
     MAYBE_UNUSED int32 steps
 ) NO_EXCEPT
 {
@@ -833,6 +992,8 @@ void audio_mix_frames(
 
     #if defined(__ARM_NEON)
         if (steps >= 4) {
+            const f32 gains[4] = { left, right, left, right };
+            const float32x4_t gain_4 = vld1q_f32(gains);
             for (; j + 4 <= frames; j += 4) {
                 int16x8_t samples;
                 if (channels == 1) {
@@ -843,14 +1004,14 @@ void audio_mix_frames(
                 }
 
                 f32* const out = mix + j * 2;
-                vst1q_f32(out, vaddq_f32(vld1q_f32(out), vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(samples))), volume)));
-                vst1q_f32(out + 4, vaddq_f32(vld1q_f32(out + 4), vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(vget_high_s16(samples))), volume)));
+                vst1q_f32(out, vaddq_f32(vld1q_f32(out), vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(samples))), gain_4)));
+                vst1q_f32(out + 4, vaddq_f32(vld1q_f32(out + 4), vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_high_s16(samples))), gain_4)));
             }
         }
     #else
         #if defined(__AVX512F__)
             if (steps >= 16) {
-                const __m512 volume_16 = _mm512_set1_ps(volume);
+                const __m512 gain_16 = _mm512_broadcast_f32x4(_mm_setr_ps(left, right, left, right));
                 for (; j + 8 <= frames; j += 8) {
                     __m256i samples;
                     if (channels == 1) {
@@ -863,7 +1024,7 @@ void audio_mix_frames(
                     f32* const out = mix + j * 2;
                     _mm512_storeu_ps(out, _mm512_add_ps(
                         _mm512_loadu_ps(out),
-                        _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_cvtepi16_epi32(samples)), volume_16)
+                        _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_cvtepi16_epi32(samples)), gain_16)
                     ));
                 }
             }
@@ -871,7 +1032,7 @@ void audio_mix_frames(
 
         #if defined(__AVX2__)
             if (steps >= 8) {
-                const __m256 volume_8 = _mm256_set1_ps(volume);
+                const __m256 gain_8 = _mm256_setr_ps(left, right, left, right, left, right, left, right);
                 for (; j + 4 <= frames; j += 4) {
                     __m128i samples;
                     if (channels == 1) {
@@ -884,7 +1045,7 @@ void audio_mix_frames(
                     f32* const out = mix + j * 2;
                     _mm256_storeu_ps(out, _mm256_add_ps(
                         _mm256_loadu_ps(out),
-                        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(samples)), volume_8)
+                        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(samples)), gain_8)
                     ));
                 }
             }
@@ -892,7 +1053,7 @@ void audio_mix_frames(
 
         #if defined(__SSE4_2__)
             if (steps >= 4) {
-                const __m128 volume_4 = _mm_set1_ps(volume);
+                const __m128 gain_4 = _mm_setr_ps(left, right, left, right);
                 for (; j + 4 <= frames; j += 4) {
                     __m128i samples;
                     if (channels == 1) {
@@ -905,11 +1066,11 @@ void audio_mix_frames(
                     f32* const out = mix + j * 2;
                     _mm_storeu_ps(out, _mm_add_ps(
                         _mm_loadu_ps(out),
-                        _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(samples)), volume_4)
+                        _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(samples)), gain_4)
                     ));
                     _mm_storeu_ps(out + 4, _mm_add_ps(
                         _mm_loadu_ps(out + 4),
-                        _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(_mm_srli_si128(samples, 8))), volume_4)
+                        _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepi16_epi32(_mm_srli_si128(samples, 8))), gain_4)
                     ));
                 }
             }
@@ -917,11 +1078,11 @@ void audio_mix_frames(
     #endif
 
     for (; j < frames; ++j) {
-        const f32 left = (f32) data[j * channels];
-        const f32 right = channels == 1 ? left : (f32) data[j * channels + 1];
+        const f32 sample_left = (f32) data[j * channels];
+        const f32 sample_right = channels == 1 ? sample_left : (f32) data[j * channels + 1];
 
-        mix[j * 2] += left * volume;
-        mix[j * 2 + 1] += right * volume;
+        mix[j * 2] += sample_left * left;
+        mix[j * 2 + 1] += sample_right * right;
     }
 }
 
@@ -1018,20 +1179,24 @@ void audio_mix_output(
 /**
  * Mixes a sound without effects into the mix buffer (fast path)
  *
- * @param AudioMixer*       mixer   Mixer
- * @param AudioInstance*    sound   Sound
- * @param uint32            frames  Frames to mix
- * @param f32               volume  Volume of the instance
- * @param int32             steps   Runtime SIMD step size
+ * @param AudioMixer*       mixer       Mixer
+ * @param AudioInstance*    sound       Sound
+ * @param f32*              mix         First frame of the sound in the mix buffer
+ * @param uint32            frames      Frames to mix
+ * @param f32               gain_left   Gain of the left output channel
+ * @param f32               gain_right  Gain of the right output channel
+ * @param int32             steps       Runtime SIMD step size
  *
  * @return bool The sound ended
  */
 static
 bool audio_mixer_mix_plain(
-    AudioMixer* const mixer,
+    const AudioMixer* const mixer,
     AudioInstance* const sound,
+    f32* const mix,
     uint32 frames,
-    f32 volume,
+    f32 gain_left,
+    f32 gain_right,
     int32 steps
 ) NO_EXCEPT
 {
@@ -1040,7 +1205,6 @@ bool audio_mixer_mix_plain(
     const bool repeat = (sound->effect | mixer->effect) & AUDIO_EFFECT_REPEAT;
     const int16* const data = (const int16 *) sound->audio_data;
     const int32 channels = sound->channels;
-    f32* const mix = mixer->buffer_mix;
 
     // The SIMD paths only support mono and stereo
     const int32 mix_steps = channels <= 2 ? steps : 1;
@@ -1064,7 +1228,7 @@ bool audio_mixer_mix_plain(
 
         // Continuous frames until the end of the sound/loaded data
         const uint32 segment = oms_min(frames - j, oms_min(count, loaded) - index);
-        audio_mix_frames(mix + j * 2, data + (size_t) index * channels, segment, channels, volume, mix_steps);
+        audio_mix_frames(mix + j * 2, data + (size_t) index * channels, segment, channels, gain_left, gain_right, mix_steps);
 
         index += segment;
         j += segment;
@@ -1077,18 +1241,124 @@ bool audio_mixer_mix_plain(
 }
 
 /**
- * Mixes a sound with effects into the mix buffer
+ * Frames of the sound per output frame
  *
- * @param AudioMixer*       mixer   Mixer
- * @param AudioInstance*    sound   Sound
- * @param uint64            effect  Effects (sound + mixer)
- * @param uint32            frames  Frames to mix
- * @param f32               volume  Volume of the instance
+ * @param const AudioInstance*  sound   Sound
+ * @param uint64                effect  Effects (sound + mixer)
+ *
+ * @return f64
+ */
+static FORCE_INLINE
+f64 audio_instance_step(const AudioInstance* const sound, uint64 effect) NO_EXCEPT
+{
+    const f64 pitch = sound->pitch > 0.0f ? (f64) sound->pitch : 1.0;
+
+    return (effect & AUDIO_EFFECT_SPEED) ? pitch * AUDIO_EFFECT_SPEED_FACTOR : pitch;
+}
+
+/**
+ * Mixes a sound with a changed pitch but without other effects into the mix buffer (linear interpolation)
+ *
+ * Much cheaper than audio_mixer_mix_effects(), the short sounds of a sound set almost always have a random pitch
+ *
+ * @param AudioInstance*    sound       Sound
+ * @param f32*              mix         First frame of the sound in the mix buffer
+ * @param uint64            effect      Effects (sound + mixer), only AUDIO_EFFECT_REPEAT + AUDIO_EFFECT_SPEED
+ * @param uint32            frames      Frames to mix
+ * @param f32               gain_left   Gain of the left output channel
+ * @param f32               gain_right  Gain of the right output channel
  *
  * @return bool The sound ended
  */
 static
-bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound, uint64 effect, uint32 frames, f32 volume) NO_EXCEPT
+bool audio_mixer_mix_pitch(
+    AudioInstance* const __restrict sound,
+    f32* const __restrict mix,
+    uint64 effect,
+    uint32 frames,
+    f32 gain_left,
+    f32 gain_right
+) NO_EXCEPT
+{
+    const uint32 count = audio_instance_frame_count(sound);
+    const uint32 loaded = audio_instance_loaded_frame_count(sound);
+    const bool repeat = (effect & AUDIO_EFFECT_REPEAT) != 0;
+    const int16* const data = (const int16 *) sound->audio_data;
+    const f64 step = audio_instance_step(sound, effect);
+
+    const uint32 channels = (uint32) sound->channels;
+    const uint32 right_channel = channels > 1 ? 1 : 0;
+
+    f64 pos = (f64) sound->sample_index + sound->sample_fraction;
+    bool ended = false;
+
+    for (uint32 j = 0; j < frames; ++j) {
+        if (pos >= (f64) count) {
+            if (!repeat || !count) {
+                ended = true;
+                break;
+            }
+
+            pos -= (f64) count * (f64) (int64) (pos / (f64) count);
+        }
+
+        const uint32 index = (uint32) pos;
+
+        // The asset is still loading and the loading is behind -> silence, the position waits for the data
+        if (index >= loaded) {
+            STATS_INCREMENT_DEBUG(DEBUG_COUNTER_AUDIO_UNDERRUN);
+            break;
+        }
+
+        // The last frame is held, a repeated sound continues with its first frame
+        uint32 next = index + 1;
+        if (next >= loaded) {
+            next = repeat && loaded == count ? 0 : index;
+        }
+
+        const int16* const a = data + (size_t) index * channels;
+        const int16* const b = data + (size_t) next * channels;
+        const f32 t = (f32) (pos - (f64) index);
+
+        mix[j * 2] += ((f32) a[0] + (f32) (b[0] - a[0]) * t) * gain_left;
+        mix[j * 2 + 1] += ((f32) a[right_channel] + (f32) (b[right_channel] - a[right_channel]) * t) * gain_right;
+
+        pos += step;
+    }
+
+    if (repeat && count && pos >= (f64) count) {
+        pos -= (f64) count * (f64) (int64) (pos / (f64) count);
+    }
+
+    sound->sample_index = (uint32) pos;
+    sound->sample_fraction = (f32) (pos - (f64) sound->sample_index);
+
+    return ended;
+}
+
+/**
+ * Mixes a sound with effects into the mix buffer
+ *
+ * @param AudioMixer*       mixer       Mixer
+ * @param AudioInstance*    sound       Sound
+ * @param f32*              mix         First frame of the sound in the mix buffer
+ * @param uint64            effect      Effects (sound + mixer)
+ * @param uint32            frames      Frames to mix
+ * @param f32               gain_left   Gain of the left output channel
+ * @param f32               gain_right  Gain of the right output channel
+ *
+ * @return bool The sound ended
+ */
+static
+bool audio_mixer_mix_effects(
+    const AudioMixer* const mixer,
+    AudioInstance* const sound,
+    f32* const mix,
+    uint64 effect,
+    uint32 frames,
+    f32 gain_left,
+    f32 gain_right
+) NO_EXCEPT
 {
     AudioEffectContext ctx;
     ctx.sound = sound;
@@ -1099,7 +1369,7 @@ bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound
     ctx.rate = (f32) mixer->settings.sample_rate;
 
     const f64 count = (f64) ctx.count;
-    const f64 step = (effect & AUDIO_EFFECT_SPEED) ? AUDIO_EFFECT_SPEED_FACTOR : 1.0;
+    const f64 step = audio_instance_step(sound, effect);
     const f32 ease_frames = AUDIO_EFFECT_EASE_DURATION * ctx.rate;
 
     // Both lowpass effects share the filter, the lower cutoff wins
@@ -1117,7 +1387,6 @@ bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound
     f32 highpass_in_left = sound->highpass_in_left;
     f32 highpass_in_right = sound->highpass_in_right;
 
-    f32* const mix = mixer->buffer_mix;
     f64 pos = (f64) sound->sample_index + sound->sample_fraction;
     bool ended = false;
 
@@ -1156,7 +1425,7 @@ bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound
             right = highpass_right;
         }
 
-        f32 gain = volume;
+        f32 gain = 1.0f;
         const f64 seconds = pos / ctx.rate;
 
         if (effect & AUDIO_EFFECT_TREMOLO) {
@@ -1187,8 +1456,8 @@ bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound
             right *= sin_approx(pan) * SQRT_2F;
         }
 
-        mix[j * 2] += left * gain;
-        mix[j * 2 + 1] += right * gain;
+        mix[j * 2] += left * gain * gain_left;
+        mix[j * 2 + 1] += right * gain * gain_right;
 
         pos += step;
     }
@@ -1210,9 +1479,202 @@ bool audio_mixer_mix_effects(AudioMixer* const mixer, AudioInstance* const sound
     return ended;
 }
 
+// Measurements the clock is averaged over (~0.6 s with a mix every 10 ms)
+#define AUDIO_MIXER_CLOCK_SAMPLES 64
+
+// Larger differences are a gap in the output (e.g. new device, breakpoint) and not the noise of a measurement
+#define AUDIO_MIXER_CLOCK_RESET (20 * MILLI_MICRO)
+
+/**
+ * Updates the output clock of the mixer, has to be called right before audio_mixer_mix()
+ *
+ * The delay of most audio APIs changes in steps of up to 10 ms. A start time that is converted with a single
+ * measurement would have the same error, the average is precise and the same for all sounds.
+ *
+ * @param AudioMixer*   mixer   Mixer
+ * @param uint64        time    Current time (time_mu())
+ * @param uint32        delay   Frames that are heard before the next mix (audio_buffer_delay())
+ *
+ * @return void
+ */
+void audio_mixer_clock_update(AudioMixer* const mixer, uint64 time, uint32 delay) NO_EXCEPT
+{
+    const f64 frame_us = (f64) SEC_MICRO / (f64) mixer->settings.sample_rate;
+    const f64 origin = (f64) time + ((f64) delay - (f64) mixer->frames_mixed) * frame_us;
+    const f64 difference = origin - mixer->clock_origin;
+
+    if (!mixer->clock_samples
+        || difference > (f64) AUDIO_MIXER_CLOCK_RESET
+        || difference < -((f64) AUDIO_MIXER_CLOCK_RESET)
+    ) {
+        mixer->clock_origin = origin;
+        mixer->clock_samples = 1;
+
+        return;
+    }
+
+    mixer->clock_samples = oms_min(mixer->clock_samples + 1, AUDIO_MIXER_CLOCK_SAMPLES);
+    mixer->clock_origin += difference / (f64) mixer->clock_samples;
+}
+
+/**
+ * Frames of the next mix before a start time
+ *
+ * @param const AudioMixer* mixer       Mixer
+ * @param uint64            start_time  Time (time_mu()), 0 = as soon as possible
+ * @param uint32            frames      Frames of the next mix
+ *
+ * @return uint32 0 = the time already passed, frames = the time isn't part of the next mix
+ */
+static inline
+uint32 audio_mixer_start_offset(const AudioMixer* const mixer, uint64 start_time, uint32 frames) NO_EXCEPT
+{
+    if (!start_time || !mixer->clock_samples) {
+        return 0;
+    }
+
+    const f64 start_frame = ((f64) start_time - mixer->clock_origin) * (f64) mixer->settings.sample_rate / (f64) SEC_MICRO;
+
+    // + 0.5 = nearest frame
+    const f64 offset = start_frame - (f64) mixer->frames_mixed + 0.5;
+    if (offset < 1.0) {
+        return 0;
+    }
+
+    return offset >= (f64) frames ? frames : (uint32) offset;
+}
+
+/**
+ * Waits until the audio device needs the next mix
+ *
+ * All mixers play on the same device, it takes the data of all of them at the same time
+ *
+ * @param const AudioMixer* mixers      Mixers
+ * @param int32             count       Mixers
+ * @param uint32            interval_us Time to sleep if the audio API can't wake the thread
+ *
+ * @return void
+ */
+inline
+void audio_mixers_wait(const AudioMixer* const mixers, int32 count, uint32 interval_us) NO_EXCEPT
+{
+    for (int32 i = 0; i < count; ++i) {
+        if (mixers[i].state_old == AUDIO_MIXER_STATE_ACTIVE
+            && audio_buffer_wait(&mixers[i].api_setting, mixers[i].settings.type, 2 * interval_us)
+        ) {
+            return;
+        }
+    }
+
+    thread_usleep(interval_us);
+}
+
+/**
+ * Has to be called by a reloaded library before it uses the mixers of the replaced version
+ *
+ * @param const AudioMixer* mixers  Mixers
+ * @param int32             count   Mixers
+ *
+ * @return void
+ */
+inline
+void audio_mixers_rebind(const AudioMixer* const mixers, int32 count) NO_EXCEPT
+{
+    for (int32 i = 0; i < count; ++i) {
+        if (mixers[i].state_old == AUDIO_MIXER_STATE_ACTIVE || mixers[i].state_old == AUDIO_MIXER_STATE_INACTIVE) {
+            audio_api_rebind(mixers[i].settings.type);
+        }
+    }
+}
+
+// Frames with a constant gain while the gain changes (volume, position), short enough that the steps can't be heard
+#define AUDIO_MIXER_GAIN_FRAMES 32
+
+/**
+ * Mixes a sound into the mix buffer
+ *
+ * The gain changes continuously from the last to the current value, a moving sound or listener would crackle otherwise.
+ * The fade out of a stopped sound and the attenuation by the focus are part of the gain.
+ *
+ * @param AudioMixer*       mixer   Mixer
+ * @param AudioInstance*    sound   Sound
+ * @param f32*              mix     First frame of the sound in the mix buffer
+ * @param uint32            frames  Frames to mix
+ * @param int32             steps   Runtime SIMD step size
+ *
+ * @return bool The sound ended
+ */
+static
+bool audio_mixer_mix_sound(
+    const AudioMixer* const mixer,
+    AudioInstance* const sound,
+    f32* const mix,
+    uint32 frames,
+    int32 steps
+) NO_EXCEPT
+{
+    f32 left;
+    f32 right;
+    audio_instance_gain(&mixer->listener, sound, &left, &right);
+
+    // A new sound doesn't fade to its attenuation
+    const f32 duck = sound->id && sound->id == mixer->focus_id ? 0.0f : mixer->duck_target;
+    const f32 duck_change = sound->is_mixed && mixer->duck_step > 0.0f ? mixer->duck_step * (f32) frames : 1.0f;
+    sound->duck += oms_clamp(duck - sound->duck, -duck_change, duck_change);
+
+    f32 gain = 1.0f - sound->duck;
+    if (sound->fade_frames_total) {
+        sound->fade_frames -= oms_min(sound->fade_frames, frames);
+        gain *= (f32) sound->fade_frames / (f32) sound->fade_frames_total;
+    }
+
+    left *= gain;
+    right *= gain;
+
+    if (!sound->is_mixed) {
+        sound->is_mixed = true;
+        sound->gain_left = left;
+        sound->gain_right = right;
+    }
+
+    const bool is_constant = sound->gain_left == left && sound->gain_right == right;
+    const f32 step_left = (left - sound->gain_left) / (f32) frames;
+    const f32 step_right = (right - sound->gain_right) / (f32) frames;
+
+    // The repeat isn't an effect of the samples, the speed is only another pitch
+    const uint64 effect = sound->effect | mixer->effect;
+    const bool has_effects = (effect & ~((uint64) (AUDIO_EFFECT_REPEAT | AUDIO_EFFECT_SPEED))) != 0;
+    const bool has_pitch = audio_instance_step(sound, effect) != 1.0;
+
+    bool ended = false;
+    uint32 j = 0;
+    while (j < frames && !ended) {
+        const uint32 segment = is_constant ? frames : oms_min(frames - j, (uint32) AUDIO_MIXER_GAIN_FRAMES);
+        const f32 gain_left = sound->gain_left + step_left * (f32) (j + segment);
+        const f32 gain_right = sound->gain_right + step_right * (f32) (j + segment);
+        f32* const out = mix + j * 2;
+
+        if (has_effects) {
+            ended = audio_mixer_mix_effects(mixer, sound, out, effect, segment, gain_left, gain_right);
+        } else if (has_pitch) {
+            ended = audio_mixer_mix_pitch(sound, out, effect, segment, gain_left, gain_right);
+        } else {
+            ended = audio_mixer_mix_plain(mixer, sound, out, segment, gain_left, gain_right, steps);
+        }
+
+        j += segment;
+    }
+
+    sound->gain_left = left;
+    sound->gain_right = right;
+
+    return ended || (sound->fade_frames_total && !sound->fade_frames);
+}
+
 /**
  * Mixes all sounds of the mixer into the output buffer (mixer->settings.buffer)
  * Sounds that ended (no AUDIO_EFFECT_REPEAT) are removed from the mixer
+ * Sounds with a start time begin at the exact frame of the mix
  *
  * The sounds are summed up in f32 (mixer->buffer_mix) without limit, the master volume and the clipping
  * to int16 are applied once at the end -> the result doesn't depend on the order of the sounds
@@ -1250,20 +1712,26 @@ void audio_mixer_mix(AudioMixer* mixer, uint32 size, int32 steps = 16) NO_EXCEPT
             }
         }
 
+        uint32 offset = 0;
+        if (sound->start_time) {
+            offset = audio_mixer_start_offset(mixer, sound->start_time, frames);
+            if (offset >= frames) {
+                continue;
+            }
+
+            sound->start_time = 0;
+        }
+
         // @bug This could result in invalid counts during the rendering since we may render
         //      after setting to 0 and before this loop finished
         STATS_INCREMENT_DEBUG(DEBUG_COUNTER_AUDIO_COUNT);
 
-        // AUDIO_EFFECT_REPEAT is not a buffer effect
-        const uint64 effect = sound->effect | mixer->effect;
-        const bool ended = (effect & ~((uint64) AUDIO_EFFECT_REPEAT))
-            ? audio_mixer_mix_effects(mixer, sound, effect, frames, sound->volume)
-            : audio_mixer_mix_plain(mixer, sound, frames, sound->volume, steps);
-
-        if (ended) {
+        if (audio_mixer_mix_sound(mixer, sound, mix + offset * 2, frames - offset, steps)) {
             audio_mixer_instance_free(mixer, sound, i);
         }
     }
+
+    mixer->frames_mixed += frames;
 
     // Master volume + conversion to the int16 output, the only place where the signal is clipped
     const f32 master = mixer->settings.master_volume * mixer->settings.master_volume;

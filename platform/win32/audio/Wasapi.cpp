@@ -16,6 +16,7 @@
 #include "../../../audio/AudioSetting.h"
 #include "../../../log/Log.h"
 #include "../../../audio/Audio.cpp"
+#include "../TimeUtils.h"
 
 #include "../libs/ole32.h"
 
@@ -34,6 +35,11 @@ void wasapi_settings_free(WasapiSetting* const __restrict api_setting) NO_EXCEPT
         api_setting->wasapi_handle->Stop();
     }
 
+    if (api_setting->clock) {
+        api_setting->clock->Release();
+        api_setting->clock = NULL;
+    }
+
     if (api_setting->render_client) {
         api_setting->render_client->Release();
         api_setting->render_client = NULL;
@@ -42,6 +48,11 @@ void wasapi_settings_free(WasapiSetting* const __restrict api_setting) NO_EXCEPT
     if (api_setting->wasapi_handle) {
         api_setting->wasapi_handle->Release();
         api_setting->wasapi_handle = NULL;
+    }
+
+    if (api_setting->event) {
+        CloseHandle(api_setting->event);
+        api_setting->event = NULL;
     }
 
     api_setting->buffer_frame_count = 0;
@@ -58,6 +69,8 @@ bool wasapi_settings_load(
     WasapiSetting* const __restrict api_setting
 ) NO_EXCEPT
 {
+    memset(api_setting, 0, sizeof(WasapiSetting));
+
     // COM must be initialized on the thread that uses WASAPI (= the audio thread, not the main thread)
     // S_FALSE = already initialized on this thread (still needs a matching CoUninitialize)
     // RPC_E_CHANGED_MODE = already initialized with a different mode (usable, but no CoUninitialize)
@@ -117,14 +130,23 @@ bool wasapi_settings_load(
         0
     };
 
-    // We poll the buffer from the audio thread -> no AUDCLNT_STREAMFLAGS_EVENTCALLBACK
-    // (event callback requires SetEventHandle(), otherwise Start() fails)
-    // The buffer must be able to hold at least 2x our latency so we can stay "latency" ahead of the device
-    const REFERENCE_TIME buffer_duration = (REFERENCE_TIME) WASAPI_REFTIMES_PER_SEC * 2 * setting->latency / setting->sample_rate;
+    // The device takes one period at once. With less than 2 periods the queue could be empty
+    // before the audio thread that was woken by the event wrote new frames
+    REFERENCE_TIME period = 0;
+    if (FAILED(api_setting->wasapi_handle->GetDevicePeriod(&period, NULL))) {
+        period = WASAPI_REFTIMES_PER_SEC / 100;
+    }
+
+    const uint32 period_frames = (uint32) ((uint64) period * setting->sample_rate / WASAPI_REFTIMES_PER_SEC);
+    api_setting->target_frame_count = oms_max((uint32) setting->latency, 2 * period_frames);
+
+    // The buffer is larger than what we queue, a delayed read of the device doesn't limit the next write
+    const REFERENCE_TIME buffer_duration = (REFERENCE_TIME) WASAPI_REFTIMES_PER_SEC
+        * 2 * api_setting->target_frame_count / setting->sample_rate;
 
     hr = api_setting->wasapi_handle->Initialize(
         AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+        AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
         buffer_duration,
         0,
         &wf,
@@ -153,6 +175,22 @@ bool wasapi_settings_load(
         wasapi_settings_free(api_setting);
 
         return false;
+    }
+
+    api_setting->event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!api_setting->event || FAILED(api_setting->wasapi_handle->SetEventHandle(api_setting->event))) {
+        LOG_1("[ERROR] Wasapi: SetEventHandle failed");
+        wasapi_settings_free(api_setting);
+
+        return false;
+    }
+
+    // Only makes the delay more precise, the queued frames are used without it
+    if (FAILED(api_setting->wasapi_handle->GetService(__uuidof(IAudioClock), (void **) &api_setting->clock))) {
+        api_setting->clock = NULL;
+    } else if (FAILED(api_setting->clock->GetFrequency(&api_setting->clock_frequency)) || !api_setting->clock_frequency) {
+        api_setting->clock->Release();
+        api_setting->clock = NULL;
     }
 
     return true;
@@ -210,7 +248,7 @@ void wasapi_free(WasapiSetting* __restrict api_setting) NO_EXCEPT
 /**
  * Calculates the bytes to generate for the buffer
  *
- * We try to stay "latency" samples ahead of the device
+ * We try to stay target_frame_count frames ahead of the device
  */
 inline
 uint32 wasapi_buffer_fillable(const AudioSetting* __restrict setting, const WasapiSetting* __restrict api_setting) NO_EXCEPT
@@ -226,7 +264,7 @@ uint32 wasapi_buffer_fillable(const AudioSetting* __restrict setting, const Wasa
     }
 
     // Padding = frames that are queued but not yet played
-    const uint32 target_frames = oms_min((uint32) setting->latency, api_setting->buffer_frame_count);
+    const uint32 target_frames = oms_min(api_setting->target_frame_count, api_setting->buffer_frame_count);
     if (frames_padding >= target_frames) {
         return 0;
     }
@@ -260,7 +298,24 @@ void wasapi_play_buffer(AudioSetting* __restrict setting, WasapiSetting* __restr
     memcpy(buffer, setting->buffer, frames * setting->sample_size);
 
     // Without releasing the buffer nothing is ever played
-    api_setting->render_client->ReleaseBuffer(frames, 0);
+    if (SUCCEEDED(api_setting->render_client->ReleaseBuffer(frames, 0))) {
+        api_setting->frames_submitted += frames;
+    }
+}
+
+/**
+ * Waits until the device took the next period
+ *
+ * @param const WasapiSetting*  api_setting WASAPI setting
+ * @param uint32                timeout_us  Max. time to wait, e.g. the device was removed
+ *
+ * @return bool false = couldn't wait
+ */
+inline
+bool wasapi_buffer_wait(const WasapiSetting* api_setting, uint32 timeout_us) NO_EXCEPT
+{
+    return api_setting->event
+        && WaitForSingleObject(api_setting->event, timeout_us / 1000) != WAIT_FAILED;
 }
 
 /**
@@ -271,6 +326,22 @@ uint32 wasapi_buffer_delay(const AudioSetting* __restrict setting, const WasapiS
 {
     if (!api_setting->wasapi_handle) {
         return 0;
+    }
+
+    // The queued frames change in steps of a period (10 ms), the clock also tells us when the position was measured
+    UINT64 position = 0;
+    UINT64 position_time = 0;
+    if (api_setting->clock
+        && SUCCEEDED(api_setting->clock->GetPosition(&position, &position_time))
+        && position
+    ) {
+        // The time has the same source as time_mu() but in 100 ns units
+        const int64 elapsed = oms_clamp((int64) (time_mu() - position_time / 10), (int64) 0, (int64) (100 * MILLI_MICRO));
+        const int64 played = (int64) ((f64) position * setting->sample_rate / (f64) api_setting->clock_frequency)
+            + elapsed * setting->sample_rate / SEC_MICRO;
+        const int64 delay = (int64) api_setting->frames_submitted - played;
+
+        return delay > 0 ? (uint32) delay : 0;
     }
 
     uint32 frames_padding;

@@ -21,7 +21,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi.h>
+#include <dxgi1_4.h>
 #include <wbemidl.h>
 #include <winnls.h>
 #include <wingdi.h>
@@ -118,6 +118,77 @@ void system_memory_usage(uint64* const __restrict committed, uint64* const __res
 
     *committed = cached_committed;
     *resident = cached_resident;
+}
+
+/**
+ * Dedicated gpu memory of the process ("Dedicated GPU memory" in the details of the task manager)
+ *
+ * Measured by the video memory manager of windows, therefore it is independent of the gpu api and includes everything the
+ * driver allocates (e.g. render targets, swap chain, mipmaps, shaders).
+ * Memory in the shared system memory (e.g. persistently mapped buffers) is not included.
+ *
+ * @return uint64 Bytes, 0 = unknown (Windows 10+ is required) or nothing allocated
+ */
+inline
+uint64 system_vram_usage() NO_EXCEPT
+{
+    PROFILE_DEBUG(PROFILE_SYS_CALL);
+
+    // The adapters are kept because creating the factory is slow compared to the query itself
+    static thread_local IDXGIAdapter3* adapters[4] = {};
+    static thread_local int32 adapter_count = -1;
+
+    // Same query interval as system_memory_usage()
+    static thread_local uint64 cached_usage = 0;
+    static thread_local LONGLONG next_query = 0;
+
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+
+    if (now.QuadPart < next_query) {
+        return cached_usage;
+    }
+
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    next_query = now.QuadPart + frequency.QuadPart / 4;
+
+    if (adapter_count < 0) {
+        adapter_count = 0;
+
+        IDXGIFactory1* factory = NULL;
+        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void **) &factory))) {
+            return 0;
+        }
+
+        IDXGIAdapter1* adapter = NULL;
+        for (int32 i = 0;
+            adapter_count < ARRAY_COUNT(adapters) && SUCCEEDED(factory->EnumAdapters1(i, &adapter));
+            ++i
+        ) {
+            if (SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), (void **) &adapters[adapter_count]))) {
+                ++adapter_count;
+            }
+
+            adapter->Release();
+        }
+
+        factory->Release();
+    }
+
+    // The same gpu can be listed multiple times, a sum would count its memory more than once.
+    // The gpu that renders is the one with the largest usage.
+    uint64 usage = 0;
+    for (int32 i = 0; i < adapter_count; ++i) {
+        DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+        if (SUCCEEDED(adapters[i]->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
+            usage = oms_max(usage, (uint64) info.CurrentUsage);
+        }
+    }
+
+    cached_usage = usage;
+
+    return usage;
 }
 
 FORCE_INLINE

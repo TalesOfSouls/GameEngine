@@ -83,8 +83,8 @@ enum AudioInstanceState : int32 {
 /**
  * Sound in a mixer
  *
- * Only the thread that calls audio_mixer_mix() changes the instances, other threads send commands
- * (CMD_AUDIO_PLAY/STOP/EFFECT) and may only read the id and the state, the state with audio_mixer_instance_state()
+ * Only the thread that calls audio_mixer_mix() changes the instances, other threads send commands (AudioCommand.h)
+ * and may only read the id and the state, the state with audio_mixer_instance_state()
  */
 struct AudioInstance {
     // 0 = no id (free slot or removed while the asset is still loading)
@@ -107,6 +107,10 @@ struct AudioInstance {
 
     uint64 effect;
 
+    // Time (time_mu()) the first frame should be heard, 0 = as soon as possible
+    // The instance has the state PLAYING while it waits, reset once it starts
+    uint64 start_time;
+
     // Play position in frames (1 frame = 1 sample per channel)
     uint32 sample_index;
 
@@ -115,6 +119,32 @@ struct AudioInstance {
 
     // Linear gain of this instance (0.0 - 1.0), applied on top of the mixer volume
     f32 volume;
+
+    // Playback rate (2.0 = twice as fast + one octave higher), 0 = 1.0
+    f32 pitch;
+
+    // Gain per output channel at the end of the last mix (volume + position), the next mix continues there
+    f32 gain_left;
+    f32 gain_right;
+
+    // The first mix sets the gains immediately
+    bool is_mixed;
+
+    // Fade out of a stopped sound (audio_mixer_remove()), remaining + total frames, total 0 = the sound isn't stopped
+    // A stopped sound has no id anymore, its slot is released at the end of the fade
+    uint32 fade_frames;
+    uint32 fade_frames_total;
+
+    // Current attenuation because another sound has the focus (0.0 = none, 1.0 = silent)
+    f32 duck;
+
+    // The sound has a position in the world, otherwise it plays with the same volume on both channels
+    bool is_positional;
+    v3_f32 position;
+
+    // World units: full volume up to distance_min, silent at distance_max
+    f32 distance_min;
+    f32 distance_max;
 
     // Filter state of AUDIO_EFFECT_LOWPASS/HIGHPASS/UNDERWATER (last output per channel)
     f32 lowpass_left;
@@ -129,6 +159,14 @@ struct AudioInstance {
     // Chunked loading of the asset (state LOADING)
     // The job writes into the request -> the instance is only freed once the request isn't RUNNING anymore
     AssetAudioLoadRequest load;
+};
+
+// Ears of the player, usually the camera
+struct AudioListener {
+    v3_f32 position;
+
+    // Normalized, points to the right ear
+    v3_f32 right;
 };
 
 enum AudioMixerState {
@@ -152,6 +190,26 @@ struct AudioMixer {
     AudioSetting settings;
 
     ApiAudioSetting api_setting;
+
+    // Only used by sounds with a position
+    AudioListener listener;
+
+    // Focus on one sound (thrd_cmd_audio_focus_start()): all sounds without this id are attenuated, 0 = no sound of this mixer
+    int32 focus_id;
+
+    // Attenuation of the other sounds (0.0 = no focus, 1.0 = silent) and its max. change per frame (0.0 = immediately)
+    f32 duck_target;
+    f32 duck_step;
+
+    // Output clock, maps time_mu() to the mixed frames (audio_mixer_clock_update())
+    // Frames mixed since the start = index of the first frame of the next mix
+    uint64 frames_mixed;
+
+    // Time the frame 0 was heard in microseconds, smoothed
+    f64 clock_origin;
+
+    // Measurements since the last reset of the clock (limited), 0 = no clock yet
+    int32 clock_samples;
 
     // Some platforms require the window data for audio
     void* platform_window;

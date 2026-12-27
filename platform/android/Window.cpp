@@ -21,6 +21,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../system/Window.h"
+#include "../../image/Image.h"
 #include "../../log/Log.h"
 #include "../../utils/StringUtils.h"
 #include "../../utils/TimeUtils.h"
@@ -725,6 +726,23 @@ void window_events_process(Window* const window) NO_EXCEPT
             break;
         }
     }
+}
+
+/**
+ * Copies the content of the window that is currently shown (client area, without the cursor) into image->pixels
+ *
+ * @todo Not implemented, requires PixelCopy (java)
+ *
+ * @param const Window* w       Window
+ * @param Image*        image   Size of the client area + pixel memory (width * height * 4 bytes),
+ *                              output: pixels + image_settings
+ *
+ * @return bool false if the window couldn't be captured
+ */
+inline
+bool window_screenshot(const Window* const, Image* const) NO_EXCEPT
+{
+    return false;
 }
 
 #endif

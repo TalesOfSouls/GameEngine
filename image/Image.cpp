@@ -58,7 +58,7 @@ void image_from_file(Image* __restrict image, const char* __restrict path, RingM
 static
 void image_flip_vertical_scalar(Image* const image) NO_EXCEPT
 {
-    constexpr size_t TEMP_SIZE = 8 * KILOBYTE;
+    CONSTEXPR size_t TEMP_SIZE = 8 * KILOBYTE;
     alignas(size_t) byte temp[TEMP_SIZE];
 
     const size_t stride = image->width * (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);

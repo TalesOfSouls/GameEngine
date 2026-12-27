@@ -104,6 +104,19 @@ void system_memory_usage(uint64* const __restrict committed, uint64* const __res
     file_close_handle(fp);
 }
 
+/**
+ * Dedicated gpu memory of the process
+ *
+ * Linux has no driver independent way to query this
+ *
+ * @return uint64 Bytes, 0 = unknown
+ */
+FORCE_INLINE
+uint64 system_vram_usage() NO_EXCEPT
+{
+    return 0;
+}
+
 inline
 uint32 system_stack_usage()
 {

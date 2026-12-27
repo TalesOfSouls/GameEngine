@@ -163,18 +163,14 @@ bool network_is_ipv6_enabled_in_os() NO_EXCEPT
     }
 
     if (ADVAPI32_RegQueryValueExW(key, L"DisabledComponents", NULL, NULL,
-        (LPBYTE) &value, &size) == ERROR_SUCCESS
+        (LPBYTE) &value, &size) != ERROR_SUCCESS
     ) {
-        ADVAPI32_RegCloseKey(key);
-
-        if (value == 0xffffffff) {
-            return false;
-        }
+        value = 0;
     }
 
     ADVAPI32_RegCloseKey(key);
 
-    return true;
+    return value != 0xffffffff;
 }
 
 static inline

@@ -2057,21 +2057,22 @@ int32 float_to_str(f64 value, T* buffer, int32 precision = 5) NO_EXCEPT
 
     const T* start = buffer;
 
-    if (value < 0) {
-        *buffer++ = T('-');
-        value = -value;
-    }
-
-    static const f64 powers_of_ten[] = {
-        1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0
+    static const int64 powers_of_ten[] = {
+        1, 10, 100, 1000, 10000, 100000
     };
 
-    const f64 scale = powers_of_ten[precision];
-    value = oms_round_positive(value * scale) / scale;
+    // All digits as one integer, the decimals of a f64 are not exact (12.3 = 12.29999...)
+    const int64 scale = powers_of_ten[precision];
+    const int64 digits = (int64) ((value < 0 ? -value : value) * (f64) scale + 0.5);
+
+    // No sign for values that are rounded to 0
+    if (value < 0 && digits) {
+        *buffer++ = T('-');
+    }
 
     // Handle integer part
-    int32 int_part = (int32) value;
-    f64 frac_part = value - int_part;
+    int64 int_part = digits / scale;
+    int64 frac_part = digits % scale;
 
     T temp[20];
     int32 index = 0;
@@ -2088,12 +2089,11 @@ int32 float_to_str(f64 value, T* buffer, int32 precision = 5) NO_EXCEPT
     // Handle fractional part
     if (precision > 0) {
         *buffer++ = '.';
-        for (int32 i = 0; i < precision; ++i) {
-            frac_part *= 10;
-            const int32 digit = (int32) frac_part;
-            *buffer++ = T(digit + '0');
-            frac_part -= digit;
+        for (int32 i = precision - 1; i >= 0; --i) {
+            buffer[i] = T((frac_part % 10) + '0');
+            frac_part /= 10;
         }
+        buffer += precision;
     }
 
     *buffer = T('\0');
@@ -2894,7 +2894,7 @@ struct FormatString {
     FormatString(FormatRuntime format) NO_EXCEPT : str(format.str), segments(), precomputed(false) {}
 
     #if defined(__cpp_consteval) && CPP_VERSION >= 20
-        consteval FormatString(const char* format) NO_EXCEPT : str(format), segments(), precomputed(true)
+        CONSTEVAL FormatString(const char* format) NO_EXCEPT : str(format), segments(), precomputed(true)
         {
             int32 count = 0;
             int32 segment = 0;

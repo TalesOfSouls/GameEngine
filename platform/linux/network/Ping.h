@@ -37,17 +37,33 @@ struct PingIcmpHeader {
 #define PING_ICMPV6_ECHO_REPLY 129
 
 /**
+ * Calculates the memory required for a ping (IPv4 and IPv6)
+ *
+ * The request and the reply use the same memory.
+ *
+ * @param int32 payload_size Echo payload size in bytes
+ *
+ * @return uint32 Size in bytes
+ */
+static CONSTEXPR inline
+uint32 ping_memory_size(int32 payload_size) NO_EXCEPT
+{
+    return (uint32) (sizeof(PingIcmpHeader) + payload_size);
+}
+
+/**
  * Sends one ICMP/ICMPv6 echo request and waits for the reply
  *
  * @param const sockaddr*   address         Destination address
  * @param socklen_t         address_length  Size of the address
  * @param int32             payload_size    Echo payload size in bytes
+ * @param byte*             memory          At least ping_memory_size(payload_size) bytes, 8 byte aligned
  * @param int32             timeout         Timeout in milliseconds
  *
  * @return int32 -1 on error, 0 on timeout, round trip time in ms on success
  */
 static inline
-int32 ping_address(const sockaddr* const address, socklen_t address_length, int32 payload_size, int32 timeout) NO_EXCEPT
+int32 ping_address(const sockaddr* const address, socklen_t address_length, int32 payload_size, byte* const memory, int32 timeout) NO_EXCEPT
 {
     const bool ipv6 = address->sa_family == AF_INET6;
     const int32 sd = socket(address->sa_family, SOCK_DGRAM | SOCK_CLOEXEC, ipv6 ? IPPROTO_ICMPV6 : IPPROTO_ICMP);
@@ -55,19 +71,17 @@ int32 ping_address(const sockaddr* const address, socklen_t address_length, int3
         return -1;
     }
 
-    // Header + payload, the payload is limited by ping_host()
-    byte packet[sizeof(PingIcmpHeader) + 65500];
-    PingIcmpHeader* const header = (PingIcmpHeader *) packet;
+    PingIcmpHeader* const header = (PingIcmpHeader *) memory;
     header->type = ipv6 ? PING_ICMPV6_ECHO_REQUEST : PING_ICMP_ECHO_REQUEST;
     header->code = 0;
     header->checksum = 0;
     header->id = 0;
     header->sequence = SWAP_ENDIAN_BIG((uint16) 1);
-    memset(packet + sizeof(PingIcmpHeader), 'A', (size_t) payload_size);
+    memset(memory + sizeof(PingIcmpHeader), 'A', (size_t) payload_size);
 
     const uint64 start = time_mu();
-    const ssize_t packet_size = (ssize_t) sizeof(PingIcmpHeader) + payload_size;
-    if (sendto(sd, packet, (size_t) packet_size, 0, address, address_length) != packet_size) {
+    const ssize_t packet_size = (ssize_t) ping_memory_size(payload_size);
+    if (sendto(sd, memory, (size_t) packet_size, 0, address, address_length) != packet_size) {
         close(sd);
 
         return -1;
@@ -81,7 +95,7 @@ int32 ping_address(const sockaddr* const address, socklen_t address_length, int3
             break;
         }
 
-        const ssize_t received = recv(sd, packet, sizeof(packet), 0);
+        const ssize_t received = recv(sd, memory, (size_t) packet_size, 0);
         const int32 elapsed = (int32) ((time_mu() - start) / 1000);
 
         if (received >= (ssize_t) sizeof(PingIcmpHeader)
@@ -107,14 +121,15 @@ int32 ping_address(const sockaddr* const address, socklen_t address_length, int3
  *
  * @param const char*   host            Hostname or IP address
  * @param int32         payload_size    Echo payload size in bytes
+ * @param byte*         memory          At least ping_memory_size(payload_size) bytes, 8 byte aligned
  * @param int32         timeout         Timeout in milliseconds
  *
  * @return int32 -1 on error, 0 on timeout, round trip time in ms on success
  */
 static inline
-int32 ping_host(const char* const host, int32 payload_size, int32 timeout = 2000) NO_EXCEPT
+int32 ping_host(const char* const host, int32 payload_size, byte* const memory, int32 timeout = 2000) NO_EXCEPT
 {
-    if (!host || !*host || payload_size <= 0 || payload_size > 65500) {
+    if (!host || !*host || !memory || payload_size <= 0 || payload_size > 65500) {
         return -1;
     }
 
@@ -137,7 +152,7 @@ int32 ping_host(const char* const host, int32 payload_size, int32 timeout = 2000
                 continue;
             }
 
-            result = ping_address(address->ai_addr, address->ai_addrlen, payload_size, timeout);
+            result = ping_address(address->ai_addr, address->ai_addrlen, payload_size, memory, timeout);
             if (result > 0) {
                 freeaddrinfo(addresses);
 

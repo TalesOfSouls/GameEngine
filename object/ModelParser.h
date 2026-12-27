@@ -65,7 +65,7 @@ struct ModelParser {
 /////////////////////////////////////////////////////////////
 
 // Packs a keyword (max 8 characters) into an integer -> keywords can be used in switch statements
-constexpr
+CONSTEXPR
 uint64 model_key(const char* str) NO_EXCEPT
 {
     uint64 key = 0;

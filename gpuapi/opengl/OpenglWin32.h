@@ -387,6 +387,11 @@ GL_FUNC_DEFINE(void, glTexImage2DMultisample, (GLenum target, GLsizei samples, G
 GL_FUNC_DEFINE(void, glCreateTextures, (GLenum target, GLsizei n, GLuint* textures));
 GL_FUNC_DEFINE(void, glTextureStorage2D, (GLuint texture, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height));
 GL_FUNC_DEFINE(void, glTextureSubImage2D, (GLuint texture, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *pixels));
+GL_FUNC_DEFINE(void, glTextureStorage3D, (GLuint texture, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth));
+GL_FUNC_DEFINE(void, glTextureSubImage3D, (GLuint texture, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const void *pixels));
+GL_FUNC_DEFINE(void, glBindImageTexture, (GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access, GLenum format));
+GL_FUNC_DEFINE(void, glDispatchCompute, (GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z));
+GL_FUNC_DEFINE(void, glMemoryBarrier, (GLbitfield barriers));
 GL_FUNC_DEFINE(void, glTextureView, (GLuint texture, GLenum target, GLuint origtexture, GLenum internalformat, GLuint minlevel, GLuint numlevels, GLuint minlayer, GLuint numlayers));
 GL_FUNC_DEFINE(GLsync, glFenceSync, (GLenum condition, GLbitfield flags));
 GL_FUNC_DEFINE(GLenum, glClientWaitSync, (GLsync GLsync, GLbitfield flags, GLuint64 timeout));
@@ -832,6 +837,11 @@ void opengl_init_gl() NO_EXCEPT
     glCreateTextures = (type_glCreateTextures *) wglGetProcAddress("glCreateTextures");
     glTextureStorage2D = (type_glTextureStorage2D *) wglGetProcAddress("glTextureStorage2D");
     glTextureSubImage2D = (type_glTextureSubImage2D *) wglGetProcAddress("glTextureSubImage2D");
+    glTextureStorage3D = (type_glTextureStorage3D *) wglGetProcAddress("glTextureStorage3D");
+    glTextureSubImage3D = (type_glTextureSubImage3D *) wglGetProcAddress("glTextureSubImage3D");
+    glBindImageTexture = (type_glBindImageTexture *) wglGetProcAddress("glBindImageTexture");
+    glDispatchCompute = (type_glDispatchCompute *) wglGetProcAddress("glDispatchCompute");
+    glMemoryBarrier = (type_glMemoryBarrier *) wglGetProcAddress("glMemoryBarrier");
     glTextureView = (type_glTextureView *) wglGetProcAddress("glTextureView");
     glFenceSync = (type_glFenceSync *) wglGetProcAddress("glFenceSync");
     glClientWaitSync = (type_glClientWaitSync *) wglGetProcAddress("glClientWaitSync");

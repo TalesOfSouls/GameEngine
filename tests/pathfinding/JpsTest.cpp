@@ -652,6 +652,37 @@ static void test_jps_generation_wrap() {
     buffer_free(&ctx.mem);
 }
 
+static void test_jps_resize() {
+    JpsTestContext ctx = {};
+    jps_test_context_create(&ctx, 100, 70, 2);
+
+    // Smaller grids in the same memory, the nodes of the previous searches must not matter
+    const v3_int32 sizes[4] = { { 100, 70, 2 }, { 9, 70, 1 }, { 65, 3, 2 }, { 100, 70, 2 } };
+    for (int32 i = 0; i < 4; ++i) {
+        const int32 width = sizes[i].x;
+        const int32 height = sizes[i].y;
+        jps_grid_resize(&ctx.grid, width, height, sizes[i].z);
+        jps_grid_clear(&ctx.grid);
+        for (int32 y = 0; y < height; ++y)
+        for (int32 x = 0; x < width; ++x) {
+            // Wall with a gap at the bottom
+            jps_grid_walkable_set(&ctx.grid, x, y, 0, x != 4 || y == height - 1);
+        }
+        jps_grid_links_default(&ctx.grid);
+        jps_grid_finalize(&ctx.grid);
+
+        v3_int32 path[16];
+        const int32 count = jps_find_path(&ctx.search, &ctx.grid, { 0, 0, 0 }, { 8, 0, 0 }, path, 16);
+        TEST_TRUE(count > 2 && ctx.search.goal_reached);
+
+        // No corner cutting -> straight through the gap
+        const f32 expected = 2.0f * jps_octile(3, height - 1) + 2.0f;
+        TEST_EQUALS_WITH_DELTA(ctx.search.cost, expected, 0.01f);
+    }
+
+    buffer_free(&ctx.mem);
+}
+
 static void test_jps_path_expand() {
     const v3_int32 points[] = { {0, 0, 0}, {5, 3, 0}, {6, 3, 1}, {6, 5, 1} };
     v3_int32 cells[16];
@@ -687,6 +718,7 @@ int main() {
     TEST_RUN(test_jps_directional);
     TEST_RUN(test_jps_partial);
     TEST_RUN(test_jps_generation_wrap);
+    TEST_RUN(test_jps_resize);
     TEST_RUN(test_jps_path_expand);
 
     TEST_FINALIZE();

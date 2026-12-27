@@ -7,8 +7,6 @@
 #ifndef COMS_PLATFORM_WIN32_NETWORK_PING_H
 #define COMS_PLATFORM_WIN32_NETWORK_PING_H
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -19,19 +17,38 @@
 #pragma comment(lib, "ws2_32.lib")
 
 /**
- * Sends one ICMP echo request to an IPv4 address
+ * Calculates the memory required for a ping (IPv4 and IPv6)
  *
  * The reply buffer must be large enough for the reply header, the echoed
  * payload, an ICMP error message (8 bytes) and the IO_STATUS_BLOCK.
+ * The payload we send is stored behind the reply buffer.
+ *
+ * @param int32 payload_size Echo payload size in bytes
+ *
+ * @return uint32 Size in bytes
+ */
+static CONSTEXPR inline
+uint32 ping_memory_size(int32 payload_size) NO_EXCEPT
+{
+    return (uint32) (
+        oms_max(sizeof(ICMP_ECHO_REPLY), sizeof(ICMPV6_ECHO_REPLY))
+        + payload_size + 8 + sizeof(IO_STATUS_BLOCK)
+        + payload_size
+    );
+}
+
+/**
+ * Sends one ICMP echo request to an IPv4 address
  *
  * @param IPAddr    address         Destination IPv4 address
  * @param int32     payload_size    Echo payload size in bytes
+ * @param byte*     memory          At least ping_memory_size(payload_size) bytes, 8 byte aligned
  * @param int32     timeout         Timeout in milliseconds
  *
  * @return int32 -1 on error, 0 on timeout, round trip time in ms on success
  */
 static inline
-int32 ping_ipv4(IPAddr address, int32 payload_size, int32 timeout) NO_EXCEPT
+int32 ping_ipv4(IPAddr address, int32 payload_size, byte* const memory, int32 timeout) NO_EXCEPT
 {
     #if !defined(COMS_IMPLICIT_LINKING) || !COMS_IMPLICIT_LINKING
         if (!IPHLPAPI_IcmpCreateFile || !IPHLPAPI_IcmpSendEcho || !IPHLPAPI_IcmpCloseHandle) {
@@ -44,26 +61,11 @@ int32 ping_ipv4(IPAddr address, int32 payload_size, int32 timeout) NO_EXCEPT
         return -1;
     }
 
-    char* send_data = (char *) malloc(payload_size);
-    if (!send_data) {
-        IPHLPAPI_IcmpCloseHandle(hIcmp);
-
-        return -1;
-    }
-
+    // The reply is at the start since the reply struct needs the alignment, the payload are only bytes
+    const DWORD reply_size = (DWORD) (ping_memory_size(payload_size) - payload_size);
+    byte* const reply_buffer = memory;
+    byte* const send_data = memory + reply_size;
     memset(send_data, 'A', payload_size);
-
-    const DWORD reply_size = (DWORD) (
-        sizeof(ICMP_ECHO_REPLY) + payload_size + 8 + sizeof(IO_STATUS_BLOCK)
-    );
-
-    BYTE* reply_buffer = (BYTE *) malloc(reply_size);
-    if (!reply_buffer) {
-        free(send_data);
-        IPHLPAPI_IcmpCloseHandle(hIcmp);
-
-        return -1;
-    }
 
     const DWORD replies = IPHLPAPI_IcmpSendEcho(
         hIcmp, address,
@@ -82,8 +84,6 @@ int32 ping_ipv4(IPAddr address, int32 payload_size, int32 timeout) NO_EXCEPT
         }
     }
 
-    free(reply_buffer);
-    free(send_data);
     IPHLPAPI_IcmpCloseHandle(hIcmp);
 
     return result;
@@ -94,12 +94,13 @@ int32 ping_ipv4(IPAddr address, int32 payload_size, int32 timeout) NO_EXCEPT
  *
  * @param const SOCKADDR_IN6*   address         Destination IPv6 address
  * @param int32                 payload_size    Echo payload size in bytes
+ * @param byte*                 memory          At least ping_memory_size(payload_size) bytes, 8 byte aligned
  * @param int32                 timeout         Timeout in milliseconds
  *
  * @return int32 -1 on error, 0 on timeout, round trip time in ms on success
  */
 static inline
-int32 ping_ipv6(const SOCKADDR_IN6* const address, int32 payload_size, int32 timeout) NO_EXCEPT
+int32 ping_ipv6(const SOCKADDR_IN6* const address, int32 payload_size, byte* const memory, int32 timeout) NO_EXCEPT
 {
     #if !defined(COMS_IMPLICIT_LINKING) || !COMS_IMPLICIT_LINKING
         if (!IPHLPAPI_Icmp6CreateFile || !IPHLPAPI_Icmp6SendEcho2 || !IPHLPAPI_IcmpCloseHandle) {
@@ -112,26 +113,11 @@ int32 ping_ipv6(const SOCKADDR_IN6* const address, int32 payload_size, int32 tim
         return -1;
     }
 
-    char* send_data = (char *) malloc(payload_size);
-    if (!send_data) {
-        IPHLPAPI_IcmpCloseHandle(hIcmp);
-
-        return -1;
-    }
-
+    // The reply is at the start since the reply struct needs the alignment, the payload are only bytes
+    const DWORD reply_size = (DWORD) (ping_memory_size(payload_size) - payload_size);
+    byte* const reply_buffer = memory;
+    byte* const send_data = memory + reply_size;
     memset(send_data, 'A', payload_size);
-
-    const DWORD reply_size = (DWORD) (
-        sizeof(ICMPV6_ECHO_REPLY) + payload_size + 8 + sizeof(IO_STATUS_BLOCK)
-    );
-
-    BYTE* reply_buffer = (BYTE *) malloc(reply_size);
-    if (!reply_buffer) {
-        free(send_data);
-        IPHLPAPI_IcmpCloseHandle(hIcmp);
-
-        return -1;
-    }
 
     // in6addr_any lets the stack select the local source address.
     SOCKADDR_IN6 source = {};
@@ -156,8 +142,6 @@ int32 ping_ipv6(const SOCKADDR_IN6* const address, int32 payload_size, int32 tim
         }
     }
 
-    free(reply_buffer);
-    free(send_data);
     IPHLPAPI_IcmpCloseHandle(hIcmp);
 
     return result;
@@ -172,6 +156,7 @@ int32 ping_ipv6(const SOCKADDR_IN6* const address, int32 payload_size, int32 tim
  *
  * @param const char*   host            Hostname or IP address
  * @param int32         payload_size    Echo payload size in bytes
+ * @param byte*         memory          At least ping_memory_size(payload_size) bytes, 8 byte aligned
  * @param int32         timeout         Timeout in milliseconds
  *
  * @return int32 -1 on error, 0 on timeout, round trip time in ms on success
@@ -179,9 +164,9 @@ int32 ping_ipv6(const SOCKADDR_IN6* const address, int32 payload_size, int32 tim
  * The socket library must be initialized by the caller (socket_init() / socket_cleanup())
  */
 static inline
-int32 ping_host(const char* const host, int32 payload_size, int32 timeout = 2000) NO_EXCEPT
+int32 ping_host(const char* const host, int32 payload_size, byte* const memory, int32 timeout = 2000) NO_EXCEPT
 {
-    if (!host || !*host || payload_size <= 0 || payload_size > 65500) {
+    if (!host || !*host || !memory || payload_size <= 0 || payload_size > 65500) {
         return -1;
     }
 
@@ -207,9 +192,9 @@ int32 ping_host(const char* const host, int32 payload_size, int32 timeout = 2000
 
             if (family == AF_INET) {
                 const sockaddr_in* const v4 = (const sockaddr_in *) address->ai_addr;
-                result = ping_ipv4(v4->sin_addr.S_un.S_addr, payload_size, timeout);
+                result = ping_ipv4(v4->sin_addr.S_un.S_addr, payload_size, memory, timeout);
             } else {
-                result = ping_ipv6((const SOCKADDR_IN6 *) address->ai_addr, payload_size, timeout);
+                result = ping_ipv6((const SOCKADDR_IN6 *) address->ai_addr, payload_size, memory, timeout);
             }
 
             if (result > 0) {

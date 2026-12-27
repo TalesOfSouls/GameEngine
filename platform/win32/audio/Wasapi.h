@@ -14,6 +14,21 @@ struct WasapiSetting {
     IAudioClient* wasapi_handle;
     IAudioRenderClient* render_client;
 
+    // Position of the device with the time it was measured
+    IAudioClock* clock;
+
+    // Units of the clock per second
+    uint64 clock_frequency;
+
+    // Signaled by the device after every period (auto reset)
+    HANDLE event;
+
+    // Frames we keep queued
+    uint32 target_frame_count;
+
+    // Frames written since the start
+    uint64 frames_submitted;
+
     // Size of the WASAPI buffer in frames (1 frame = 1 sample for all channels)
     uint32 buffer_frame_count;
 

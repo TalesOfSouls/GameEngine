@@ -60,6 +60,21 @@ void coms_thread_priority_background() NO_EXCEPT
     setpriority(PRIO_PROCESS, (id_t) syscall(SYS_gettid), 5);
 }
 
+/**
+ * Raises the priority of the calling thread (audio mixing)
+ *
+ * The audio is mixed only a few milliseconds ahead, the thread must run in time even if all cores are busy.
+ * Only for threads that sleep most of the time and never wait for slow work.
+ * Linux: a negative nice value requires privileges (e.g. RLIMIT_NICE), without them the priority doesn't change
+ *
+ * @return void
+ */
+inline
+void coms_thread_priority_audio() NO_EXCEPT
+{
+    setpriority(PRIO_PROCESS, (id_t) syscall(SYS_gettid), -16);
+}
+
 // Stack size of the threads (same as the win32 default)
 #define COMS_THREAD_STACK_SIZE (1 * MEGABYTE)
 

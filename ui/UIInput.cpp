@@ -532,23 +532,31 @@ void ui_input_scroll_to_caret(UILayout* const layout, UIInput* const input) NO_E
         }
 
         ui_input_scroll_set(layout, input, UI_SCROLL_AXIS_Y, scroll);
-    } else {
-        const f32 caret_x = font_system_text_range_width(layout->font, text, 0, input->caret, input->font.size);
-        const f32 text_width = font_system_text_range_width(layout->font, text, 0, ui_string_length(layout, input->content), input->font.size);
-        const f32 view = dim->dim.x - 2.0f * UI_DEFAULT_TEXT_PADDING - UI_INPUT_CARET_WIDTH;
-
-        f32 scroll = input->scroll.x;
-        if (caret_x < scroll) {
-            scroll = caret_x;
-        } else if (caret_x > scroll + view) {
-            scroll = caret_x - view;
-        }
-
-        // Deleting text at the end -> show as much text as possible
-        scroll = oms_min(scroll, oms_max(text_width - view, 0.0f));
-
-        ui_input_scroll_set(layout, input, UI_SCROLL_AXIS_X, scroll);
     }
+
+    // Line of the caret, a single line input only has one line
+    // The lines of a textarea are not wrapped, without the horizontal scrolling the caret leaves the element
+    const int32 length = ui_string_length(layout, input->content);
+    const int32 line_start = ui_text_line_start(text, input->caret);
+    const int32 line_end = ui_text_line_end(text, input->caret, length);
+    const f32 caret_x = font_system_text_range_width(layout->font, text, line_start, input->caret, input->font.size);
+    const f32 text_width = font_system_text_range_width(layout->font, text, line_start, line_end, input->font.size);
+
+    UIScrollInfo scroll_info;
+    const f32 scrollbar = ui_input_scroll_info(layout, input, &scroll_info) ? UI_SCROLLBAR_SIZE : 0.0f;
+    const f32 view = dim->dim.x - 2.0f * UI_DEFAULT_TEXT_PADDING - UI_INPUT_CARET_WIDTH - scrollbar;
+
+    f32 scroll = input->scroll.x;
+    if (caret_x < scroll) {
+        scroll = caret_x;
+    } else if (caret_x > scroll + view) {
+        scroll = caret_x - view;
+    }
+
+    // Deleting text at the end -> show as much text as possible
+    scroll = oms_min(scroll, oms_max(text_width - view, 0.0f));
+
+    ui_input_scroll_set(layout, input, UI_SCROLL_AXIS_X, scroll);
 }
 
 ////////////////////////////////////////////////////////////////

@@ -11,6 +11,9 @@
 #include "../stdlib/Defines.h"
 #include "../camera/Camera.h"
 #include "../gpuapi/anti_aliasing/AntiAliasingType.h"
+#include "LightSimulationType.h"
+#include "SkillLighting.h"
+#include "ShadowType.h"
 #include "../ui/UICachePatch.h"
 
 struct RenderSettings {
@@ -31,6 +34,35 @@ struct RenderSettings {
     // Max. 1 frame ahead of the gpu: the render loop waits for the frame before the last one before it takes the next
     // render frame -> short driver queue, the render frame (camera, input) is newer when it reaches the screen
     byte low_latency;
+
+    // How the light of lamps, fire, ... is calculated
+    // @type LightSimulationType
+    byte light_simulation;
+
+    // @type ShadowType
+    byte shadow_type;
+
+    // Emitters (particles, light emitters) light up their surroundings
+    bool emitter_lights;
+
+    // Light of the skills, doesn't depend on emitter_lights
+    // @type SkillLighting
+    byte skill_lighting;
+
+    // Reflections of the scene in the materials, 0 = only the sky + terrain (otherwise the renderer needs a copy of the scene)
+    byte reflection_quality;
+
+    // The materials also reflect the player
+    bool player_reflection;
+
+    // The scene is drawn again from the view of the reflecting materials
+    bool real_reflections;
+
+    // Simulated liquids with refraction + reflections instead of the simple ones
+    bool advanced_water;
+
+    // Visible rays of the sun (god rays)
+    bool light_shafts;
 
     // SIMD step size of the cpu (runtime check)
     uint8 simd_step_size;

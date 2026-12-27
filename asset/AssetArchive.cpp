@@ -21,6 +21,7 @@
 #include "../object/TextureAtlas.cpp"
 #include "../audio/Audio.cpp"
 #include "../audio/Qoa.h"
+#include "../audio/SoundSet.h"
 #include "../font/Font.cpp"
 #include "../localization/Language.cpp"
 #include "../ui/UITheme.cpp"
@@ -160,6 +161,8 @@ uint32 asset_type_size(int32 type) NO_EXCEPT
             return sizeof(UITheme);
         case ASSET_TYPE_MODEL:
             return sizeof(ModelFile);
+        case ASSET_TYPE_SOUND_SET:
+            return sizeof(SoundSet);
         default:
             UNREACHABLE();
     }
@@ -187,6 +190,8 @@ uint32 asset_align_size(int32 type) NO_EXCEPT
             return alignof(UITheme);
         case ASSET_TYPE_MODEL:
             return alignof(ModelFile);
+        case ASSET_TYPE_SOUND_SET:
+            return alignof(SoundSet);
         default:
             UNREACHABLE();
     }
@@ -216,6 +221,8 @@ uint32 asset_data_align_size(int32 type) NO_EXCEPT
             return alignof(size_t);
         case ASSET_TYPE_MODEL:
             return 64; // ModelFile::data must be MODEL_MEMORY_ALIGNMENT aligned, 64 for SIMD on the vertices
+        case ASSET_TYPE_SOUND_SET:
+            return alignof(SoundSetEntry);
         default:
             UNREACHABLE();
     }
@@ -424,6 +431,12 @@ Asset* asset_archive_asset_reserve(
             id_str,
             (uint32) asset_memory_requirement
         );
+        if (!asset) {
+            LOG_1("[ERROR] No AMS memory left for asset %d", id);
+
+            return NULL;
+        }
+
         asset->official_id = id;
     } else {
         asset = (Asset *) memory_get(mem, sizeof(Asset) + ASSUMED_CACHE_LINE_SIZE + asset_memory_requirement);
@@ -610,6 +623,15 @@ void asset_archive_load_finish(
 
             if (!model_from_data(load->file.content, load->file.size, model)) {
                 LOG_1("[ERROR] Model asset %d is invalid", load->id);
+                ASSERT_TRUE(false);
+            }
+        } break;
+        case ASSET_TYPE_SOUND_SET: {
+            SoundSet* const set = (SoundSet *) load->asset->self;
+            set->sounds = (SoundSetEntry *) (set + 1);
+
+            if (!sound_set_from_data(load->file.content, load->file.size, set)) {
+                LOG_1("[ERROR] Sound set asset %d is invalid", load->id);
                 ASSERT_TRUE(false);
             }
         } break;
@@ -1046,6 +1068,19 @@ Asset* asset_archive_audio_load_begin(
     // This happens while the file system loads the data
     Asset* const asset = asset_archive_asset_reserve(element, id, id_str, ams, mem);
     load->asset = asset;
+
+    // The sound isn't played if the AMS is full, the read has to end before its buffer can be used again
+    if (!asset) {
+        if (load->pending[0]) {
+            file_async_wait(archive->fd_async, &load->file[0], true);
+            load->pending[0] = false;
+        }
+
+        chunk_free_elements(mem, load->temp_element, load->temp_count);
+        load->temp_element = -1;
+
+        return NULL;
+    }
 
     Audio* const audio = (Audio *) asset->self;
     audio->data = (byte *) (audio + 1);
@@ -1568,6 +1603,13 @@ AssetArchiveReloadResult asset_archive_asset_reload(
 
             model->data = memory;
             model_from_data(file.content, file.size, model);
+        } break;
+        case ASSET_TYPE_SOUND_SET: {
+            // The sounds are looked up with their id every time the set plays
+            SoundSet* const set = (SoundSet *) asset->self;
+            set->sounds = (SoundSetEntry *) (set + 1);
+
+            sound_set_from_data(file.content, file.size, set);
         } break;
         default: {
             UNREACHABLE();

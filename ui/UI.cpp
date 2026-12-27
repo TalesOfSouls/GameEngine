@@ -524,6 +524,21 @@ void ui_element_cache_copy(UILayout* const layout, UICore* const element, f32 zi
     element->cache_zindex_end += zindex_delta;
 }
 
+// A disabled element also dims its children (e.g. label of a checkbox)
+static
+bool ui_element_is_dimmed(const UILayout* const __restrict layout, const UICore* __restrict element) NO_EXCEPT
+{
+    while (element && element != layout->ui_root) {
+        if (element->state & UI_STATE_DISABLED) {
+            return true;
+        }
+
+        element = ui_element_parent(layout, element);
+    }
+
+    return false;
+}
+
 /**
  * Generates the vertices of one element (incl. the focus frame)
  * The vertices are not clipped yet
@@ -647,6 +662,13 @@ void ui_element_cache_element(
             UI_DEFAULT_CONTROL_BORDER_FOCUS, 2,
             vertices, indices, *zindex
         );
+    }
+
+    if (ui_element_is_dimmed(layout, element)) {
+        for (int32 i = vertex_start; i < vertices->count; ++i) {
+            const uint32 color = vertices->elements[i].color;
+            vertices->elements[i].color = (color & 0xFFFFFF00) | (((color & 0xFF) * UI_DISABLED_ALPHA) >> 8);
+        }
     }
 }
 
@@ -1847,21 +1869,27 @@ void ui_select_open(UILayout* const layout, UISelect* const select, bool open) N
 }
 
 /**
- * Replaces the options (e.g. options that are only known at runtime like the connected monitors)
- * The old option texts stay in the element buffer (unused) -> don't call this every frame
+ * Uses a stored list of options, e.g. a select that switches between different lists at runtime
+ * The lists are only stored once (ui_string_list_store) -> a single selection can be switched as often as necessary
  *
- * @param int32 selected Selected option (single selection, -1 = none), multi selection: nothing is checked
+ * @param UILayout* layout          UI layout
+ * @param UISelect* select          Select
+ * @param int32     options         Offset of the list
+ * @param int32     option_count    Number of options
+ * @param int32     selected        Selected option (single selection, -1 = none), multi selection: nothing is checked
+ *
+ * @return void
  */
 inline
-void ui_select_set_options(
+void ui_select_use_options(
     UILayout* const layout, UISelect* const select,
-    const SimpleString<const char>* options, int32 option_count,
+    int32 options, int32 option_count,
     int32 selected = 0
 ) NO_EXCEPT
 {
     ui_select_open(layout, select, false);
 
-    select->options = ui_string_list_store(layout, options, option_count);
+    select->options = options;
     select->option_count = (int16) option_count;
 
     if (select->select_flags & UI_SELECT_FLAG_MULTI) {
@@ -1878,6 +1906,22 @@ void ui_select_set_options(
 
     select->core.change_type |= UI_ELEMENT_CHANGE_CONTENT;
     layout->dirty |= UI_LAYOUT_DIRTY;
+}
+
+/**
+ * Replaces the options (e.g. options that are only known at runtime like the connected monitors)
+ * The old option texts stay in the element buffer (unused) -> don't call this every frame
+ *
+ * @param int32 selected Selected option (single selection, -1 = none), multi selection: nothing is checked
+ */
+inline
+void ui_select_set_options(
+    UILayout* const layout, UISelect* const select,
+    const SimpleString<const char>* options, int32 option_count,
+    int32 selected = 0
+) NO_EXCEPT
+{
+    ui_select_use_options(layout, select, ui_string_list_store(layout, options, option_count), option_count, selected);
 }
 
 // Opens/closes the popup of a popup owner (select, color picker)
@@ -2733,6 +2777,63 @@ void ui_element_scroll_into_view(UILayout* const layout, const UICore* const ele
             );
         }
     }
+}
+
+/**
+ * Enables/disables an element
+ *
+ * A disabled element is dimmed (incl. its children) and ignores the pointer + the keyboard, its value can still be
+ * changed by the program. The children keep their own state, e.g. the inputs of a disabled panel are not disabled.
+ *
+ * @param UILayout* layout      UI layout
+ * @param int32     offset      Element offset (0 = no element, nothing happens)
+ * @param bool      disabled    Disabled
+ *
+ * @return bool true if the state changed
+ */
+inline
+bool ui_element_disabled_set(UILayout* const layout, int32 offset, bool disabled) NO_EXCEPT
+{
+    if (!offset || !ui_element_state_set(layout, offset, UI_STATE_DISABLED, disabled)) {
+        return false;
+    }
+
+    const UICore* const element = ui_element_get(layout, offset);
+    layout->dirty |= UI_LAYOUT_DIRTY;
+
+    // Everything inside of the element is dimmed as well
+    for (int32 child = element->next_offset; child && child != element->skip_offset;) {
+        UICore* const child_element = ui_element_get(layout, child);
+        child_element->change_type |= UI_ELEMENT_CHANGE_CONTENT;
+        child = child_element->next_offset;
+    }
+
+    if (!disabled) {
+        return true;
+    }
+
+    // The user may be interacting with the element
+    UIInteraction* const interaction = &layout->interaction;
+    if (interaction->editing == offset) {
+        ui_input_set_editing(layout, 0);
+    }
+
+    if (interaction->nav_focus == offset) {
+        interaction->nav_focus = 0;
+    }
+
+    if (interaction->active == offset) {
+        ui_element_state_set(layout, offset, UI_STATE_ACTIVE, false);
+        interaction->active = 0;
+    }
+
+    if (interaction->popup
+        && ((const UIPanel *) ui_element_get(layout, interaction->popup))->popup_owner == offset
+    ) {
+        ui_popup_close(layout);
+    }
+
+    return true;
 }
 
 /**

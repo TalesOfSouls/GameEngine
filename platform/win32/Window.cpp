@@ -9,6 +9,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../system/Window.h"
+#include "../../image/Image.h"
 #include "../../utils/StringUtils.h"
 #include <windows.h>
 
@@ -613,6 +614,68 @@ HBITMAP CreateBitmapFromRGBA(
     }
 
     return hbitmap;
+}
+
+/**
+ * Copies the content of the window that is currently shown (client area, without the cursor) into image->pixels
+ *
+ * The window manager provides the content -> works with every gpu api and other windows in front of it are not
+ * part of the image. Must be called by the thread of the window.
+ *
+ * @param const Window* w       Window
+ * @param Image*        image   Size of the client area + pixel memory (width * height * 4 bytes),
+ *                              output: pixels + image_settings
+ *
+ * @return bool false if the window couldn't be captured
+ */
+inline
+bool window_screenshot(const Window* const __restrict w, Image* const __restrict image) NO_EXCEPT
+{
+    const HWND hwnd = ((const WindowPlatform *) w->platform_window)->hwnd;
+
+    const HDC screen = GetDC(NULL);
+    if (!screen) {
+        return false;
+    }
+
+    const HDC hdc = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, (int32) image->width, (int32) image->height);
+    ReleaseDC(NULL, screen);
+
+    bool captured = false;
+    if (hdc && bitmap) {
+        const HGDIOBJ old = SelectObject(hdc, bitmap);
+
+        // PW_RENDERFULLCONTENT is required for content that is drawn by a gpu api
+        captured = PrintWindow(hwnd, hdc, PW_CLIENTONLY | PW_RENDERFULLCONTENT) != 0;
+
+        // GetDIBits() requires that the bitmap isn't selected
+        SelectObject(hdc, old);
+
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = (LONG) image->width;
+        // Negative = the first row is the top row
+        info.bmiHeader.biHeight = -(LONG) image->height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+
+        captured = captured
+            && GetDIBits(hdc, bitmap, 0, image->height, image->pixels, &info, DIB_RGB_COLORS) == (int32) image->height;
+    }
+
+    if (bitmap) {
+        DeleteObject(bitmap);
+    }
+
+    if (hdc) {
+        DeleteDC(hdc);
+    }
+
+    image->image_settings = IMAGE_SETTING_PIXEL_BGR | 4;
+
+    return captured;
 }
 
 #endif

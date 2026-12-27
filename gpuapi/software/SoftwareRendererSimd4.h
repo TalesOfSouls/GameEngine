@@ -305,7 +305,7 @@ void soft_raster_tri4(
             }
 
             f32_4 rgba[4];
-            if constexpr (Shader::FLAT) {
+            IF_CONSTEXPR(Shader::FLAT) {
                 rgba[0] = flat_rgba[0];
                 rgba[1] = flat_rgba[1];
                 rgba[2] = flat_rgba[2];
@@ -316,7 +316,7 @@ void soft_raster_tri4(
                 f.px = x;
                 f.depth = depth;
 
-                if constexpr (Shader::PERSPECTIVE) {
+                IF_CONSTEXPR(Shader::PERSPECTIVE) {
                     f.w = one / simd_fma(wa, px, wr);
                 }
 
@@ -330,7 +330,7 @@ void soft_raster_tri4(
                 unload_masked_f32_4(depth, &depth_row[x], mask);
             }
 
-            if constexpr (Shader::FLAT) {
+            IF_CONSTEXPR(Shader::FLAT) {
                 if (!state->blend) {
                     unload_masked_int32_4(flat_pixel, (int32 *) &color_row[x], bits_int32_4(mask));
 

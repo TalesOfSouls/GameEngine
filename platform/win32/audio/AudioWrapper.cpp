@@ -19,11 +19,16 @@
 #include "WinMM.cpp"
 
 // Fallback order if an API fails to load (the preferred API is the first one)
-static const SoundApiType _audio_api_order[] = {
-    SOUND_API_TYPE_WASAPI,
-    SOUND_API_TYPE_XAUDIO2,
-    SOUND_API_TYPE_DIRECT_SOUND,
-    SOUND_API_TYPE_WINMM,
+static const AudioApiOption _audio_api_order[] = {
+    // The device wakes the audio thread
+    {SOUND_API_TYPE_WASAPI, 20},
+
+    // Size of one of the 3 queued buffers
+    {SOUND_API_TYPE_XAUDIO2, 20},
+
+    // The write cursor is already 10 - 30 ms ahead of the play cursor
+    {SOUND_API_TYPE_DIRECT_SOUND, 50},
+    {SOUND_API_TYPE_WINMM, 50},
 };
 
 /**
@@ -128,6 +133,64 @@ void audio_play_buffer(
         } break;
         default:
             UNREACHABLE();
+    }
+}
+
+/**
+ * Waits until the audio device needs new data
+ *
+ * @param const ApiAudioSetting*    api_setting Api specific setting
+ * @param SoundApiType              type        Audio API
+ * @param uint32                    timeout_us  Max. time to wait
+ *
+ * @return bool false = the API can't wait (nothing was waited), the caller has to sleep
+ */
+inline
+bool audio_buffer_wait(const ApiAudioSetting* const api_setting, SoundApiType type, uint32 timeout_us) NO_EXCEPT
+{
+    return type == SOUND_API_TYPE_WASAPI && wasapi_buffer_wait(&api_setting->wasapi_setting, timeout_us);
+}
+
+/**
+ * Loads the functions of an API again that is already in use
+ * A reloaded library starts with new globals but keeps the audio settings of the replaced version
+ *
+ * Loading a library again only adds a reference. The replaced version never releases its own reference
+ * -> it is released here, the new version continues with the one it just added.
+ *
+ * @param SoundApiType type Audio API
+ *
+ * @return void
+ */
+inline
+void audio_api_rebind(SoundApiType type) NO_EXCEPT
+{
+    switch (type) {
+        case SOUND_API_TYPE_WASAPI:
+        case SOUND_API_TYPE_XAUDIO2: {
+            #if !defined(COMS_IMPLICIT_LINKING) || !COMS_IMPLICIT_LINKING
+                const bool is_first = !_ole32_lib_ref_count;
+                if (ole32_init() && is_first) {
+                    LibraryHandle replaced = _ole32_lib;
+                    library_dyn_unload(&replaced);
+                }
+            #endif
+        } break;
+        case SOUND_API_TYPE_WINMM: {
+            if (!_winmm_lib_ref_count) {
+                if (!winmm_lib_load()) {
+                    return;
+                }
+
+                LibraryHandle replaced = _winmm_lib;
+                library_dyn_unload(&replaced);
+            }
+
+            ++_winmm_lib_ref_count;
+        } break;
+        default: {
+            // The other APIs only call methods of their objects
+        }
     }
 }
 

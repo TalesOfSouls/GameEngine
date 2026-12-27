@@ -25,6 +25,10 @@ CONSTEXPR int32 shader_program_optimize(const char* __restrict input, char* __re
     char* write_ptr = output;
     bool in_string = false;
 
+    // The end of a preprocessor directive is its line break, it must never be removed
+    bool is_directive = false;
+    bool is_after_directive = false;
+
     while (*read_ptr) {
         str_skip_empty(&read_ptr);
 
@@ -39,6 +43,12 @@ CONSTEXPR int32 shader_program_optimize(const char* __restrict input, char* __re
             )
         ) {
             *write_ptr++ = '\n';
+            is_after_directive = is_directive;
+            is_directive = false;
+        }
+
+        if (*read_ptr == '#') {
+            is_directive = true;
         }
 
         // Handle single-line comments (//)
@@ -80,7 +90,7 @@ CONSTEXPR int32 shader_program_optimize(const char* __restrict input, char* __re
                     || *read_ptr == '>' || *read_ptr == '<'
                 )
             ) {
-                if (write_ptr != output && (is_whitespace(*(write_ptr - 1)) || *(write_ptr - 1) == '\n')) {
+                if (write_ptr != output && ((is_whitespace(*(write_ptr - 1)) && *(write_ptr - 1) != '\n') || (*(write_ptr - 1) == '\n' && !is_after_directive))) {
                     --write_ptr;
                 }
 

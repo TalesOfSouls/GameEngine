@@ -1200,14 +1200,14 @@ void soft_output(
 //
 //      struct MyShader {
 //          // Varyings the setup interpolates (SoftVertex::varying)
-//          static constexpr int32 VARYINGS = 2;
+//          static CONSTEXPR int32 VARYINGS = 2;
 //
 //          // true = perspective correct varyings + w (3D), false = affine + w = 1 (2D)
-//          static constexpr bool PERSPECTIVE = false;
+//          static CONSTEXPR bool PERSPECTIVE = false;
 //
 //          // true = the output is SoftTri::color without discard -> fragment() is never called,
 //          // without blending the encoded color is written directly (fastest path)
-//          static constexpr bool FLAT = false;
+//          static CONSTEXPR bool FLAT = false;
 //
 //          // Shades one pixel, false = discard
 //          static FORCE_INLINE bool fragment(const SoftPixel& p, f32* rgba) NO_EXCEPT;
@@ -1437,7 +1437,7 @@ void soft_raster_tri(
             }
 
             f32 rgba[4];
-            if constexpr (Shader::FLAT) {
+            IF_CONSTEXPR(Shader::FLAT) {
                 rgba[0] = tri->color[0];
                 rgba[1] = tri->color[1];
                 rgba[2] = tri->color[2];
@@ -1447,7 +1447,7 @@ void soft_raster_tri(
                 p.px = x;
                 p.depth = depth;
 
-                if constexpr (Shader::PERSPECTIVE) {
+                IF_CONSTEXPR(Shader::PERSPECTIVE) {
                     p.w = 1.0f / (tri->inv_w[0] * px + wr);
                 }
 
@@ -1460,7 +1460,7 @@ void soft_raster_tri(
                 depth_row[x] = depth;
             }
 
-            if constexpr (Shader::FLAT) {
+            IF_CONSTEXPR(Shader::FLAT) {
                 if (!state->blend) {
                     color_row[x] = flat_pixel;
 
@@ -1535,9 +1535,9 @@ void soft_shader_set(
 
 // Built-in shader: color of the primitive (SoftPrimitive::color)
 struct SoftShaderColor {
-    static constexpr int32 VARYINGS = 0;
-    static constexpr bool PERSPECTIVE = false;
-    static constexpr bool FLAT = true;
+    static CONSTEXPR int32 VARYINGS = 0;
+    static CONSTEXPR bool PERSPECTIVE = false;
+    static CONSTEXPR bool FLAT = true;
 
     static FORCE_INLINE bool fragment(const SoftPixel&, f32*) NO_EXCEPT { return true; }
 

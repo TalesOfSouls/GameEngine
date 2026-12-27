@@ -442,12 +442,12 @@ struct Array {
     T data[N];
 
     // Accessor for convenience
-    constexpr T& operator[](size_t i) { return data[i]; }
-    constexpr const T& operator[](size_t i) const { return data[i]; }
+    CONSTEXPR T& operator[](size_t i) { return data[i]; }
+    CONSTEXPR const T& operator[](size_t i) const { return data[i]; }
 
     // Get raw pointer (useful for C APIs)
-    constexpr T* elements() { return data; }
-    constexpr const T* elements() const { return data; }
+    CONSTEXPR T* elements() { return data; }
+    CONSTEXPR const T* elements() const { return data; }
 };
 
 // Data type helpers

@@ -106,19 +106,20 @@ bool asset_audio_load_start(
         return true;
     }
 
-    ThreadPoolJob* const job = thread_pool_add_work_start(pool);
-    if (!job) {
-        atomic_set_release(&request->state, (uint32) ASSET_AUDIO_LOAD_NONE);
-
-        return false;
-    }
-
+    // Also filled if the queue is full, the owner of the request can try again with the values of the request
     request->asset = NULL;
     request->archive = archive;
     request->ams = ams;
     request->mem = mem;
     request->asset_id = asset_id;
     request->is_persistent = is_persistent;
+
+    ThreadPoolJob* const job = thread_pool_add_work_start(pool);
+    if (!job) {
+        atomic_set_release(&request->state, (uint32) ASSET_AUDIO_LOAD_NONE);
+
+        return false;
+    }
 
     job->func = asset_audio_load_work;
     job->arg = request;

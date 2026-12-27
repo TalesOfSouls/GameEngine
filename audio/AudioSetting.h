@@ -31,6 +31,14 @@ enum SoundApiType : byte {
     SOUND_API_TYPE_SIZE,
 };
 
+// Audio API of a platform, see _audio_api_order
+struct AudioApiOption {
+    SoundApiType type;
+
+    // Smallest AudioSetting::latency that plays without gaps
+    uint16 latency_min_ms;
+};
+
 struct AudioSetting {
     f32 master_volume;
 
@@ -42,6 +50,9 @@ struct AudioSetting {
     uint16 sample_index;
 
     SoundApiType type;
+
+    // Frames that are kept queued, the delay of a new sound is slightly larger
+    // audio_load() raises it to the minimum of the API
     uint16 latency;
 
     // bytes per bloc

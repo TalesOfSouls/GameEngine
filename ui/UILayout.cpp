@@ -36,7 +36,7 @@
 #include "UITooltip.cpp"
 
 // Max. amount of named elements (if the hash map wasn't initialized by loading a binary layout)
-#define UI_LAYOUT_DEFAULT_ELEMENT_COUNT 512
+#define UI_LAYOUT_DEFAULT_ELEMENT_COUNT 1024
 
 /**
  * (Re-)initializes the hash map for element names in layout->data
@@ -98,7 +98,11 @@ void ui_layout_name_element(UILayout* const layout, const char* name, int32 leng
         ui_layout_hashmap_init(layout, UI_LAYOUT_DEFAULT_ELEMENT_COUNT);
     }
 
-    hashmap_insert(&layout->hash_map, name, length, ui_element_offset(layout, element));
+    if (!hashmap_insert(&layout->hash_map, name, length, ui_element_offset(layout, element))) {
+        // The element can't be found by its name, UI_LAYOUT_DEFAULT_ELEMENT_COUNT is too small
+        LOG_1("[ERROR] UI layout: too many named elements");
+        ASSERT_THROW();
+    }
 }
 
 /**
@@ -268,7 +272,7 @@ int32 layout_from_data(
  *                  +flag / -flag add/remove a flag, otherwise the flags are replaced
  *
  * Element types and their properties
- *      all:        style pos size anchor flags hidden update render
+ *      all:        style pos size anchor flags hidden disabled update render
  *      label:      text pattern capacity font_size font_color
  *      button:     text image on_click background_color background_color_hover border_color border_color_hover border_width border_image, $label
  *      image:      image
@@ -1211,6 +1215,12 @@ bool ui_txt_property_apply(
         element->state = ui_txt_bool(value)
             ? (byte) (element->state | UI_STATE_HIDDEN)
             : (byte) (element->state & ~UI_STATE_HIDDEN);
+
+        return true;
+    } else if (str_compare(key, "disabled") == 0) {
+        element->state = ui_txt_bool(value)
+            ? (byte) (element->state | UI_STATE_DISABLED)
+            : (byte) (element->state & ~UI_STATE_DISABLED);
 
         return true;
     } else if (str_compare(key, "update") == 0 || str_compare(key, "render") == 0) {
