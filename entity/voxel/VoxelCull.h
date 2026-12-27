@@ -144,9 +144,18 @@ uint32 voxel_view_cone_visible_mask(
             uint32 visible = 0;
             uint32 inside_bits = 0;
             for (int32 i = 0; i < 2; ++i) {
-                const float32x4_t vx = vsubq_f32(vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(x + i * 4)), chunk4), half4), vdupq_n_f32(cone->position.x));
-                const float32x4_t vy = vsubq_f32(vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(y + i * 4)), chunk4), half4), vdupq_n_f32(cone->position.y));
-                const float32x4_t vz = vsubq_f32(vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(z + i * 4)), chunk4), half4), vdupq_n_f32(cone->position.z));
+                const float32x4_t vx = vsubq_f32(
+                    vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(x + i * 4)), chunk4), half4),
+                    vdupq_n_f32(cone->position.x)
+                );
+                const float32x4_t vy = vsubq_f32(
+                    vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(y + i * 4)), chunk4), half4),
+                    vdupq_n_f32(cone->position.y)
+                );
+                const float32x4_t vz = vsubq_f32(
+                    vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(z + i * 4)), chunk4), half4),
+                    vdupq_n_f32(cone->position.z)
+                );
 
                 const float32x4_t len2 = vaddq_f32(vaddq_f32(vmulq_f32(vx, vx), vmulq_f32(vy, vy)), vmulq_f32(vz, vz));
                 const float32x4_t d = vaddq_f32(
@@ -175,17 +184,47 @@ uint32 voxel_view_cone_visible_mask(
                 const __m256 chunk8 = _mm256_set1_ps(chunk_size);
                 const __m256 half8 = _mm256_set1_ps(half_size);
 
-                const __m256 vx = _mm256_sub_ps(_mm256_add_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256((const __m256i *) x)), chunk8), half8), _mm256_set1_ps(cone->position.x));
-                const __m256 vy = _mm256_sub_ps(_mm256_add_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256((const __m256i *) y)), chunk8), half8), _mm256_set1_ps(cone->position.y));
-                const __m256 vz = _mm256_sub_ps(_mm256_add_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256((const __m256i *) z)), chunk8), half8), _mm256_set1_ps(cone->position.z));
+                const __m256 vx = _mm256_sub_ps(
+                    _mm256_add_ps(
+                        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256((const __m256i *) x)), chunk8),
+                        half8
+                    ),
+                    _mm256_set1_ps(cone->position.x)
+                );
+                const __m256 vy = _mm256_sub_ps(
+                    _mm256_add_ps(
+                        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256((const __m256i *) y)), chunk8),
+                        half8
+                    ),
+                    _mm256_set1_ps(cone->position.y)
+                );
+                const __m256 vz = _mm256_sub_ps(
+                    _mm256_add_ps(
+                        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_loadu_si256((const __m256i *) z)), chunk8),
+                        half8
+                    ),
+                    _mm256_set1_ps(cone->position.z)
+                );
 
-                const __m256 len2 = _mm256_add_ps(_mm256_add_ps(_mm256_mul_ps(vx, vx), _mm256_mul_ps(vy, vy)), _mm256_mul_ps(vz, vz));
+                const __m256 len2 = _mm256_add_ps(
+                    _mm256_add_ps(_mm256_mul_ps(vx, vx), _mm256_mul_ps(vy, vy)),
+                    _mm256_mul_ps(vz, vz)
+                );
                 const __m256 d = _mm256_add_ps(
-                    _mm256_add_ps(_mm256_mul_ps(vx, _mm256_set1_ps(cone->direction.x)), _mm256_mul_ps(vy, _mm256_set1_ps(cone->direction.y))),
+                    _mm256_add_ps(
+                        _mm256_mul_ps(vx, _mm256_set1_ps(cone->direction.x)),
+                        _mm256_mul_ps(vy, _mm256_set1_ps(cone->direction.y))
+                    ),
                     _mm256_mul_ps(vz, _mm256_set1_ps(cone->direction.z))
                 );
-                const __m256 perp = _mm256_sqrt_ps(_mm256_max_ps(_mm256_sub_ps(len2, _mm256_mul_ps(d, d)), _mm256_setzero_ps()));
-                const __m256 dist = _mm256_sub_ps(_mm256_mul_ps(perp, _mm256_set1_ps(cone->cos_angle)), _mm256_mul_ps(d, _mm256_set1_ps(cone->sin_angle)));
+                const __m256 perp = _mm256_sqrt_ps(_mm256_max_ps(
+                    _mm256_sub_ps(len2, _mm256_mul_ps(d, d)),
+                    _mm256_setzero_ps()
+                ));
+                const __m256 dist = _mm256_sub_ps(
+                    _mm256_mul_ps(perp, _mm256_set1_ps(cone->cos_angle)),
+                    _mm256_mul_ps(d, _mm256_set1_ps(cone->sin_angle))
+                );
 
                 const __m256 ok = _mm256_or_ps(
                     _mm256_cmp_ps(len2, _mm256_set1_ps(radius * radius), _CMP_LE_OQ),
@@ -195,7 +234,11 @@ uint32 voxel_view_cone_visible_mask(
                 const uint32 visible = (uint32) _mm256_movemask_ps(ok) & mask;
 
                 if (inside) {
-                    *inside = (uint32) _mm256_movemask_ps(_mm256_cmp_ps(dist, _mm256_set1_ps(-radius), _CMP_LE_OQ)) & visible;
+                    *inside = (uint32) _mm256_movemask_ps(_mm256_cmp_ps(
+                        dist,
+                        _mm256_set1_ps(-radius),
+                        _CMP_LE_OQ
+                    )) & visible;
                 }
 
                 return visible;
@@ -210,17 +253,44 @@ uint32 voxel_view_cone_visible_mask(
                 uint32 visible = 0;
                 uint32 inside_bits = 0;
                 for (int32 i = 0; i < 2; ++i) {
-                    const __m128 vx = _mm_sub_ps(_mm_add_ps(_mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128((const __m128i *) (x + i * 4))), chunk4), half4), _mm_set1_ps(cone->position.x));
-                    const __m128 vy = _mm_sub_ps(_mm_add_ps(_mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128((const __m128i *) (y + i * 4))), chunk4), half4), _mm_set1_ps(cone->position.y));
-                    const __m128 vz = _mm_sub_ps(_mm_add_ps(_mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128((const __m128i *) (z + i * 4))), chunk4), half4), _mm_set1_ps(cone->position.z));
+                    const __m128 vx = _mm_sub_ps(
+                        _mm_add_ps(
+                            _mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128((const __m128i *) (x + i * 4))), chunk4),
+                            half4
+                        ),
+                        _mm_set1_ps(cone->position.x)
+                    );
+                    const __m128 vy = _mm_sub_ps(
+                        _mm_add_ps(
+                            _mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128((const __m128i *) (y + i * 4))), chunk4),
+                            half4
+                        ),
+                        _mm_set1_ps(cone->position.y)
+                    );
+                    const __m128 vz = _mm_sub_ps(
+                        _mm_add_ps(
+                            _mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128((const __m128i *) (z + i * 4))), chunk4),
+                            half4
+                        ),
+                        _mm_set1_ps(cone->position.z)
+                    );
 
-                    const __m128 len2 = _mm_add_ps(_mm_add_ps(_mm_mul_ps(vx, vx), _mm_mul_ps(vy, vy)), _mm_mul_ps(vz, vz));
+                    const __m128 len2 = _mm_add_ps(
+                        _mm_add_ps(_mm_mul_ps(vx, vx), _mm_mul_ps(vy, vy)),
+                        _mm_mul_ps(vz, vz)
+                    );
                     const __m128 d = _mm_add_ps(
-                        _mm_add_ps(_mm_mul_ps(vx, _mm_set1_ps(cone->direction.x)), _mm_mul_ps(vy, _mm_set1_ps(cone->direction.y))),
+                        _mm_add_ps(
+                            _mm_mul_ps(vx, _mm_set1_ps(cone->direction.x)),
+                            _mm_mul_ps(vy, _mm_set1_ps(cone->direction.y))
+                        ),
                         _mm_mul_ps(vz, _mm_set1_ps(cone->direction.z))
                     );
                     const __m128 perp = _mm_sqrt_ps(_mm_max_ps(_mm_sub_ps(len2, _mm_mul_ps(d, d)), _mm_setzero_ps()));
-                    const __m128 dist = _mm_sub_ps(_mm_mul_ps(perp, _mm_set1_ps(cone->cos_angle)), _mm_mul_ps(d, _mm_set1_ps(cone->sin_angle)));
+                    const __m128 dist = _mm_sub_ps(
+                        _mm_mul_ps(perp, _mm_set1_ps(cone->cos_angle)),
+                        _mm_mul_ps(d, _mm_set1_ps(cone->sin_angle))
+                    );
 
                     const __m128 ok = _mm_or_ps(
                         _mm_cmple_ps(len2, _mm_set1_ps(radius * radius)),
@@ -286,17 +356,35 @@ uint32 voxel_view_cone_visible_mask_16(
     const __m512 chunk16 = _mm512_set1_ps(CHUNK_SIZE * VOXEL_WORLD_SIZE);
     const __m512 half16 = _mm512_set1_ps(size * 0.5f);
 
-    const __m512 vx = _mm512_sub_ps(_mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_loadu_si512((const void *) x)), chunk16), half16), _mm512_set1_ps(cone->position.x));
-    const __m512 vy = _mm512_sub_ps(_mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_loadu_si512((const void *) y)), chunk16), half16), _mm512_set1_ps(cone->position.y));
-    const __m512 vz = _mm512_sub_ps(_mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_loadu_si512((const void *) z)), chunk16), half16), _mm512_set1_ps(cone->position.z));
+    const __m512 vx = _mm512_sub_ps(
+        _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_loadu_si512((const void *) x)), chunk16), half16),
+        _mm512_set1_ps(cone->position.x)
+    );
+    const __m512 vy = _mm512_sub_ps(
+        _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_loadu_si512((const void *) y)), chunk16), half16),
+        _mm512_set1_ps(cone->position.y)
+    );
+    const __m512 vz = _mm512_sub_ps(
+        _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_loadu_si512((const void *) z)), chunk16), half16),
+        _mm512_set1_ps(cone->position.z)
+    );
 
-    const __m512 len2 = _mm512_add_ps(_mm512_add_ps(_mm512_mul_ps(vx, vx), _mm512_mul_ps(vy, vy)), _mm512_mul_ps(vz, vz));
+    const __m512 len2 = _mm512_add_ps(
+        _mm512_add_ps(_mm512_mul_ps(vx, vx), _mm512_mul_ps(vy, vy)),
+        _mm512_mul_ps(vz, vz)
+    );
     const __m512 d = _mm512_add_ps(
-        _mm512_add_ps(_mm512_mul_ps(vx, _mm512_set1_ps(cone->direction.x)), _mm512_mul_ps(vy, _mm512_set1_ps(cone->direction.y))),
+        _mm512_add_ps(
+            _mm512_mul_ps(vx, _mm512_set1_ps(cone->direction.x)),
+            _mm512_mul_ps(vy, _mm512_set1_ps(cone->direction.y))
+        ),
         _mm512_mul_ps(vz, _mm512_set1_ps(cone->direction.z))
     );
     const __m512 perp = _mm512_sqrt_ps(_mm512_max_ps(_mm512_sub_ps(len2, _mm512_mul_ps(d, d)), _mm512_setzero_ps()));
-    const __m512 dist = _mm512_sub_ps(_mm512_mul_ps(perp, _mm512_set1_ps(cone->cos_angle)), _mm512_mul_ps(d, _mm512_set1_ps(cone->sin_angle)));
+    const __m512 dist = _mm512_sub_ps(
+        _mm512_mul_ps(perp, _mm512_set1_ps(cone->cos_angle)),
+        _mm512_mul_ps(d, _mm512_set1_ps(cone->sin_angle))
+    );
 
     const uint32 near_bits = (uint32) _mm512_cmp_ps_mask(len2, _mm512_set1_ps(radius * radius), _CMP_LE_OQ);
     const uint32 cone_bits = (uint32) _mm512_cmp_ps_mask(dist, _mm512_set1_ps(radius), _CMP_LE_OQ);
@@ -335,18 +423,41 @@ uint32 voxel_view_cone_visible_mask_sve(
         const svbool_t pg = svwhilelt_b32_s32(i, count);
 
         // Same operation order as voxel_view_cone_is_visible (same result)
-        const svfloat32_t vx = svsub_n_f32_x(pg, svadd_n_f32_x(pg, svmul_n_f32_x(pg, svcvt_f32_s32_x(pg, svld1_s32(pg, x + i)), chunk_size), half_size), cone->position.x);
-        const svfloat32_t vy = svsub_n_f32_x(pg, svadd_n_f32_x(pg, svmul_n_f32_x(pg, svcvt_f32_s32_x(pg, svld1_s32(pg, y + i)), chunk_size), half_size), cone->position.y);
-        const svfloat32_t vz = svsub_n_f32_x(pg, svadd_n_f32_x(pg, svmul_n_f32_x(pg, svcvt_f32_s32_x(pg, svld1_s32(pg, z + i)), chunk_size), half_size), cone->position.z);
+        const svfloat32_t vx = svsub_n_f32_x(
+            pg,
+            svadd_n_f32_x(pg, svmul_n_f32_x(pg, svcvt_f32_s32_x(pg, svld1_s32(pg, x + i)), chunk_size), half_size),
+            cone->position.x
+        );
+        const svfloat32_t vy = svsub_n_f32_x(
+            pg,
+            svadd_n_f32_x(pg, svmul_n_f32_x(pg, svcvt_f32_s32_x(pg, svld1_s32(pg, y + i)), chunk_size), half_size),
+            cone->position.y
+        );
+        const svfloat32_t vz = svsub_n_f32_x(
+            pg,
+            svadd_n_f32_x(pg, svmul_n_f32_x(pg, svcvt_f32_s32_x(pg, svld1_s32(pg, z + i)), chunk_size), half_size),
+            cone->position.z
+        );
 
-        const svfloat32_t len2 = svadd_f32_x(pg, svadd_f32_x(pg, svmul_f32_x(pg, vx, vx), svmul_f32_x(pg, vy, vy)), svmul_f32_x(pg, vz, vz));
+        const svfloat32_t len2 = svadd_f32_x(
+            pg,
+            svadd_f32_x(pg, svmul_f32_x(pg, vx, vx), svmul_f32_x(pg, vy, vy)),
+            svmul_f32_x(pg, vz, vz)
+        );
         const svfloat32_t d = svadd_f32_x(
             pg,
             svadd_f32_x(pg, svmul_n_f32_x(pg, vx, cone->direction.x), svmul_n_f32_x(pg, vy, cone->direction.y)),
             svmul_n_f32_x(pg, vz, cone->direction.z)
         );
-        const svfloat32_t perp = svsqrt_f32_x(pg, svmax_n_f32_x(pg, svsub_f32_x(pg, len2, svmul_f32_x(pg, d, d)), 0.0f));
-        const svfloat32_t dist = svsub_f32_x(pg, svmul_n_f32_x(pg, perp, cone->cos_angle), svmul_n_f32_x(pg, d, cone->sin_angle));
+        const svfloat32_t perp = svsqrt_f32_x(
+            pg,
+            svmax_n_f32_x(pg, svsub_f32_x(pg, len2, svmul_f32_x(pg, d, d)), 0.0f)
+        );
+        const svfloat32_t dist = svsub_f32_x(
+            pg,
+            svmul_n_f32_x(pg, perp, cone->cos_angle),
+            svmul_n_f32_x(pg, d, cone->sin_angle)
+        );
 
         const svbool_t ok = svorr_b_z(pg, svcmple_n_f32(pg, len2, radius * radius), svcmple_n_f32(pg, dist, radius));
 
@@ -371,7 +482,11 @@ uint32 voxel_view_cone_visible_mask_sve(
  * @return uint32
  */
 static inline
-uint32 voxel_near_batch_visible(VoxelNearBatch* const __restrict batch, const ViewCone* const __restrict cone, int32 steps) NO_EXCEPT
+uint32 voxel_near_batch_visible(
+    VoxelNearBatch* const __restrict batch,
+    const ViewCone* const __restrict cone,
+    int32 steps
+) NO_EXCEPT
 {
     if (!batch->count) {
         return 0;
@@ -400,7 +515,15 @@ uint32 voxel_near_batch_visible(VoxelNearBatch* const __restrict batch, const Vi
     // 8 chunks at once
     uint32 visible = 0;
     for (int32 b = 0; b < batch->count; b += 8) {
-        visible |= voxel_view_cone_visible_mask(cone, batch->x + b, batch->y + b, batch->z + b, 1, (mask >> b) & 0xFF, steps) << b;
+        visible |= voxel_view_cone_visible_mask(
+            cone,
+            batch->x + b,
+            batch->y + b,
+            batch->z + b,
+            1,
+            (mask >> b) & 0xFF,
+            steps
+        ) << b;
     }
 
     return visible;

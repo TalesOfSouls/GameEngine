@@ -243,7 +243,10 @@ void object_store_init(
  * @return int32 Region index (rz * regions_x + rx)
  */
 FORCE_INLINE
-int32 object_region_index(const ObjectRegionWindow* const __restrict window, const f32* const __restrict position) NO_EXCEPT
+int32 object_region_index(
+    const ObjectRegionWindow* const __restrict window,
+    const f32* const __restrict position
+) NO_EXCEPT
 {
     const int32 rx = (int32) floorf((position[0] + window->border) / window->region_size) - window->origin_x;
     const int32 rz = (int32) floorf((position[2] + window->border) / window->region_size) - window->origin_z;
@@ -284,7 +287,12 @@ f32 object_region_distance2(const ObjectRegionWindow* const window, int32 region
  * @return void
  */
 FORCE_INLINE
-void object_region_absolute(const ObjectRegionWindow* const window, int32 region, int32* const ax, int32* const az) NO_EXCEPT
+void object_region_absolute(
+    const ObjectRegionWindow* const window,
+    int32 region,
+    int32* const ax,
+    int32* const az
+) NO_EXCEPT
 {
     *ax = window->absolute_x + region % window->regions_x;
     *az = window->absolute_z + region / window->regions_x;
@@ -325,7 +333,14 @@ void object_region_path_absolute(
 ) NO_EXCEPT
 {
     char d[PATH_MAX_LENGTH];
-    sprintf_fast(d, (int32) sizeof(d), "%s/%d_%d", directory, floor_div(ax, OBJECT_REGION_SHARD), floor_div(az, OBJECT_REGION_SHARD));
+    sprintf_fast(
+        d,
+        (int32) sizeof(d),
+        "%s/%d_%d",
+        directory,
+        floor_div(ax, OBJECT_REGION_SHARD),
+        floor_div(az, OBJECT_REGION_SHARD)
+    );
     sprintf_fast(path, PATH_MAX_LENGTH, "%s/o_%d_%d.omso", d, ax, az);
 
     if (dir) {
@@ -528,7 +543,10 @@ bool object_store_region_load(ObjectStore* const store, int32 region) NO_EXCEPT
     for (uint32 i = 0; i < header.count; ++i) {
         const uint32 index = i % OBJECT_STORE_READ_RECORDS;
         if (!index) {
-            const uint32 size = (uint32) sizeof(MapObject) * oms_min(header.count - i, (uint32) OBJECT_STORE_READ_RECORDS);
+            const uint32 size = (uint32) sizeof(MapObject) * oms_min(
+                header.count - i,
+                (uint32) OBJECT_STORE_READ_RECORDS
+            );
             if (file_read_at(fh, sizeof(header) + (uint64) i * sizeof(MapObject), records, size) != size) {
                 ok = false;
                 break;
@@ -705,7 +723,13 @@ int32 object_store_stream(
  * @return int32 Number of regions
  */
 inline
-int32 object_store_regions_near(const ObjectStore* const __restrict store, f32 x, f32 z, f32 distance, int32* const __restrict out) NO_EXCEPT
+int32 object_store_regions_near(
+    const ObjectStore* const __restrict store,
+    f32 x,
+    f32 z,
+    f32 distance,
+    int32* const __restrict out
+) NO_EXCEPT
 {
     int32 count = 0;
     for (int32 i = 0; i < store->window.region_count; ++i) {
@@ -930,7 +954,12 @@ struct ObjectSaveBatch {
  * @return size_t
  */
 inline
-size_t object_save_batch_memory_size(int32 capacity, int32 region_capacity, uint32 action_size, uint32 action_capacity) NO_EXCEPT
+size_t object_save_batch_memory_size(
+    int32 capacity,
+    int32 region_capacity,
+    uint32 action_size,
+    uint32 action_capacity
+) NO_EXCEPT
 {
     return ALIGN_UP(sizeof(ObjectSaveRegion) * region_capacity, 64)
         + ALIGN_UP(sizeof(MapObject) * capacity, 64)
@@ -1009,7 +1038,11 @@ int32 object_store_snapshot(ObjectStore* const __restrict store, ObjectSaveBatch
             const void* const actions = list_pool_get(&store->actions, record->actions, &action_count);
             ASSERT_TRUE((uint32) (batch->action_count + action_count) <= store->actions.capacity);
             if (actions) {
-                memcpy(batch->actions + (size_t) batch->action_count * batch->action_size, actions, (size_t) batch->action_size * action_count);
+                memcpy(
+                    batch->actions + (size_t) batch->action_count * batch->action_size,
+                    actions,
+                    (size_t) batch->action_size * action_count
+                );
             }
             record->actions = (uint16) action_count;
             batch->action_count += action_count;
@@ -1032,7 +1065,10 @@ int32 object_store_snapshot(ObjectStore* const __restrict store, ObjectSaveBatch
  * @return void
  */
 inline
-void object_store_save_failed(ObjectStore* const __restrict store, const ObjectSaveBatch* const __restrict batch) NO_EXCEPT
+void object_store_save_failed(
+    ObjectStore* const __restrict store,
+    const ObjectSaveBatch* const __restrict batch
+) NO_EXCEPT
 {
     for (int32 i = 0; i < batch->region_count; ++i) {
         store->regions[batch->regions[i].region].dirty = true;
@@ -1087,10 +1123,17 @@ bool object_region_write(
     header.action_count = (uint32) region->action_count;
 
     bool ok = file_write_at(fh, 0, &header, sizeof(header))
-        && file_write_at(fh, sizeof(header), batch->records + region->first, (uint32) (sizeof(MapObject) * region->count))
+        && file_write_at(
+            fh,
+            sizeof(header),
+            batch->records + region->first,
+            (uint32) (sizeof(MapObject) * region->count)
+        )
         && (!region->action_count || file_write_at(
-            fh, sizeof(header) + sizeof(MapObject) * (uint64) region->count,
-            batch->actions + (size_t) region->action_first * batch->action_size, batch->action_size * (uint32) region->action_count
+            fh,
+            sizeof(header) + sizeof(MapObject) * (uint64) region->count,
+            batch->actions + (size_t) region->action_first * batch->action_size,
+            batch->action_size * (uint32) region->action_count
         ));
 
     file_flush(fh);
@@ -1204,7 +1247,9 @@ bool object_store_shift_clean(const ObjectStore* const store, int32 drx, int32 d
     for (int32 region = 0; region < store->window.region_count; ++region) {
         const int32 rx = region % store->window.regions_x - drx;
         const int32 rz = region / store->window.regions_x - drz;
-        if (((uint32) rx >= (uint32) store->window.regions_x || (uint32) rz >= (uint32) store->window.regions_z) && store->regions[region].dirty) {
+        if (((uint32) rx >= (uint32) store->window.regions_x || (uint32) rz >= (uint32) store->window.regions_z)
+            && store->regions[region].dirty
+        ) {
             return false;
         }
     }

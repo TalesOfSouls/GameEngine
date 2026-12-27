@@ -180,7 +180,11 @@ void model_animation_sample(
         switch (ch->path) {
             case MODEL_CHANNEL_POSITION: {
                     if (bones[bone].parent == MODEL_INVALID_BONE) {
-                        pose[bone].position = { value[0] * translation_scale, value[1] * translation_scale, value[2] * translation_scale };
+                        pose[bone].position = {
+                            value[0] * translation_scale,
+                            value[1] * translation_scale,
+                            value[2] * translation_scale
+                        };
                     } else if (full_translation) {
                         pose[bone].position = { value[0], value[1], value[2] };
                     }
@@ -198,7 +202,13 @@ void model_animation_sample(
 }
 
 // out = a * (1 - t) + b * t, e.g. walk -> run transition
-void model_pose_blend(const ModelTransform* __restrict a, const ModelTransform* __restrict b, f32 t, uint32 count, ModelTransform* __restrict out) NO_EXCEPT
+void model_pose_blend(
+    const ModelTransform* __restrict a,
+    const ModelTransform* __restrict b,
+    f32 t,
+    uint32 count,
+    ModelTransform* __restrict out
+) NO_EXCEPT
 {
     for (uint32 i = 0; i < count; ++i) {
         for (int32 j = 0; j < 3; ++j) {
@@ -280,7 +290,12 @@ void model_mat4_from_transform(const ModelTransform* __restrict t, f32* __restri
 
 // Local pose -> model space matrices (out = bone_count * 16 floats)
 // Works in a single loop since parents are always defined before their children
-CONSTEXPR void model_pose_to_model_space(const ModelFile* skel_file, const ModelSkeleton* skeleton, const ModelTransform* pose, f32* out) NO_EXCEPT
+CONSTEXPR void model_pose_to_model_space(
+    const ModelFile* skel_file,
+    const ModelSkeleton* skeleton,
+    const ModelTransform* pose,
+    f32* out
+) NO_EXCEPT
 {
     const ModelBone* bones = model_skeleton_bones(skel_file, skeleton);
 
@@ -296,7 +311,12 @@ CONSTEXPR void model_pose_to_model_space(const ModelFile* skel_file, const Model
 }
 
 // Inverse bind matrices (out = bone_count * 16 floats), only needs to be calculated once per skeleton
-CONSTEXPR void model_skeleton_inverse_bind(const ModelFile* skel_file, const ModelSkeleton* skeleton, f32* out, f32* temp) NO_EXCEPT
+CONSTEXPR void model_skeleton_inverse_bind(
+    const ModelFile* skel_file,
+    const ModelSkeleton* skeleton,
+    f32* out,
+    f32* temp
+) NO_EXCEPT
 {
     const ModelBone* bones = model_skeleton_bones(skel_file, skeleton);
 
@@ -317,7 +337,11 @@ CONSTEXPR void model_skeleton_inverse_bind(const ModelFile* skel_file, const Mod
 
 // Final skinning matrices for the gpu: model_space * inverse_bind
 // model_space is overwritten with the result
-void model_skin_matrices(const ModelSkeleton* __restrict skeleton, const f32* __restrict inverse_bind, f32* __restrict model_space) NO_EXCEPT
+void model_skin_matrices(
+    const ModelSkeleton* __restrict skeleton,
+    const f32* __restrict inverse_bind,
+    f32* __restrict model_space
+) NO_EXCEPT
 {
     f32 temp[16];
     for (uint32 i = 0; i < skeleton->bone_count; ++i) {

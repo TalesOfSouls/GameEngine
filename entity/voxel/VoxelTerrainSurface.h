@@ -185,7 +185,12 @@ int32 voxel_terrain_surface_base_height(const VoxelTerrainSurface* const surface
  * @return int32 y of the top face of the liquid, 0 = no liquid (or outside of the window)
  */
 FORCE_INLINE
-int32 voxel_terrain_surface_liquid(const VoxelTerrainSurface* const surface, int32 x, int32 z, int32* const kind = NULL) NO_EXCEPT
+int32 voxel_terrain_surface_liquid(
+    const VoxelTerrainSurface* const surface,
+    int32 x,
+    int32 z,
+    int32* const kind = NULL
+) NO_EXCEPT
 {
     const int32 index = voxel_terrain_surface_index(surface, x, z);
     const uint16 liquid = index < 0 ? 0 : surface->base_liquids[index];
@@ -266,7 +271,11 @@ bool voxel_terrain_surface_set(VoxelTerrainSurface* const surface, int32 x, int3
  * @return int32 y of the top face of the liquid, 0 = no liquid
  */
 FORCE_INLINE
-int32 voxel_terrain_surface_placed_liquid(const VoxelTerrainSurface* const surface, int32 index, int32* const kind) NO_EXCEPT
+int32 voxel_terrain_surface_placed_liquid(
+    const VoxelTerrainSurface* const surface,
+    int32 index,
+    int32* const kind
+) NO_EXCEPT
 {
     const uint16 liquid = surface->liquids[index];
     *kind = voxel_liquid_kind(liquid);
@@ -285,7 +294,12 @@ int32 voxel_terrain_surface_placed_liquid(const VoxelTerrainSurface* const surfa
  * @return bool The column changed
  */
 inline
-bool voxel_terrain_surface_placed_liquid_set(VoxelTerrainSurface* const surface, int32 index, int32 kind, int32 level) NO_EXCEPT
+bool voxel_terrain_surface_placed_liquid_set(
+    VoxelTerrainSurface* const surface,
+    int32 index,
+    int32 kind,
+    int32 level
+) NO_EXCEPT
 {
     const uint16 liquid = voxel_liquid_from_level(kind, surface->heights[index], level);
     const uint16 previous = surface->liquids[index];
@@ -321,7 +335,8 @@ void voxel_terrain_surface_liquids_count(VoxelTerrainSurface* const surface, int
     for (int32 cx = rx * VOXEL_REGION_SIZE; cx < (rx + 1) * VOXEL_REGION_SIZE; ++cx) {
         int32 count = 0;
         for (int32 z = 0; z < CHUNK_SIZE; ++z) {
-            const uint16* const row = surface->liquids + (size_t) (cz * CHUNK_SIZE + z) * surface->width + (size_t) cx * CHUNK_SIZE;
+            const uint16* const row = surface->liquids + (size_t) (cz * CHUNK_SIZE + z) * surface->width
+                + (size_t) cx * CHUNK_SIZE;
             for (int32 x = 0; x < CHUNK_SIZE; ++x) {
                 count += row[x] != 0;
             }
@@ -377,7 +392,10 @@ bool voxel_terrain_surface_liquids_rebuild(
             continue;
         }
 
-        for (int32 cy = (ry + 1) * VOXEL_REGION_SIZE_Y - 1; cy >= oms_max(ry * VOXEL_REGION_SIZE_Y, lowest / CHUNK_SIZE); --cy)
+        for (int32 cy = (ry + 1) * VOXEL_REGION_SIZE_Y - 1; cy >= oms_max(
+            ry * VOXEL_REGION_SIZE_Y,
+            lowest / CHUNK_SIZE
+        ); --cy)
         for (int32 cz = 0; cz < VOXEL_REGION_SIZE; ++cz)
         for (int32 cx = 0; cx < VOXEL_REGION_SIZE; ++cx) {
             const v3_int32 chunk = {
@@ -392,7 +410,8 @@ bool voxel_terrain_surface_liquids_rebuild(
 
             for (int32 z = 0; z < CHUNK_SIZE; ++z)
             for (int32 x = 0; x < CHUNK_SIZE; ++x) {
-                const size_t index = offset + (size_t) (cz * CHUNK_SIZE + z) * surface->width + (size_t) (cx * CHUNK_SIZE + x);
+                const size_t index = offset + (size_t) (cz * CHUNK_SIZE + z) * surface->width
+                    + (size_t) (cx * CHUNK_SIZE + x);
                 const int32 height = surface->heights[index];
                 for (int32 y = CHUNK_SIZE - 1; y >= 0 && cy * CHUNK_SIZE + y > height && !surface->liquids[index]; --y) {
                     surface->liquids[index] = voxel_liquid_from_level(
@@ -426,7 +445,10 @@ void voxel_terrain_surface_gaps_rebuild(
 {
     // Scratch that isn't used by the chunk decoder
     uint8* const scratch = storage->surface_raw;
-    static_assert(sizeof(storage->surface_raw) >= (size_t) VOXEL_SURFACE_GAP_CHUNKS * VOXEL_CHUNK_VOXELS, "The scratch must fit a chunk column");
+    static_assert(
+        sizeof(storage->surface_raw) >= (size_t) VOXEL_SURFACE_GAP_CHUNKS * VOXEL_CHUNK_VOXELS,
+        "The scratch must fit a chunk column"
+    );
 
     for (int32 cz = rz * VOXEL_REGION_SIZE; cz < (rz + 1) * VOXEL_REGION_SIZE; ++cz)
     for (int32 cx = rx * VOXEL_REGION_SIZE; cx < (rx + 1) * VOXEL_REGION_SIZE; ++cx) {
@@ -456,8 +478,14 @@ void voxel_terrain_surface_gaps_rebuild(
         }
 
         voxel_surface_gaps_chunk_update(
-            &surface->gaps, cx, cz, &voxels,
-            surface->heights + offset, surface->types + offset, surface->base_heights + offset, surface->base_types + offset,
+            &surface->gaps,
+            cx,
+            cz,
+            &voxels,
+            surface->heights + offset,
+            surface->types + offset,
+            surface->base_heights + offset,
+            surface->base_types + offset,
             surface->width
         );
     }
@@ -494,7 +522,8 @@ inline
 void voxel_terrain_surface_region_reset(VoxelTerrainSurface* const surface, int32 rx, int32 rz) NO_EXCEPT
 {
     for (int32 z = 0; z < VOXEL_REGION_COLUMNS; ++z) {
-        const size_t offset = (size_t) (rz * VOXEL_REGION_COLUMNS + z) * surface->width + (size_t) rx * VOXEL_REGION_COLUMNS;
+        const size_t offset = (size_t) (rz * VOXEL_REGION_COLUMNS + z) * surface->width
+            + (size_t) rx * VOXEL_REGION_COLUMNS;
         memcpy(surface->heights + offset, surface->base_heights + offset, sizeof(int16) * VOXEL_REGION_COLUMNS);
         memcpy(surface->types + offset, surface->base_types + offset, sizeof(uint8) * VOXEL_REGION_COLUMNS);
         memset(surface->liquids + offset, 0, sizeof(uint16) * VOXEL_REGION_COLUMNS);
@@ -514,7 +543,12 @@ void voxel_terrain_surface_region_reset(VoxelTerrainSurface* const surface, int3
  * @return bool false if the region has no (valid) tile
  */
 inline
-bool voxel_terrain_surface_region_load(VoxelTerrainSurface* const __restrict surface, VoxelTerrainStorage* const __restrict storage, int32 rx, int32 rz) NO_EXCEPT
+bool voxel_terrain_surface_region_load(
+    VoxelTerrainSurface* const __restrict surface,
+    VoxelTerrainStorage* const __restrict storage,
+    int32 rx,
+    int32 rz
+) NO_EXCEPT
 {
     const size_t offset = (size_t) rz * VOXEL_REGION_COLUMNS * surface->width + (size_t) rx * VOXEL_REGION_COLUMNS;
     bool has_liquids;
@@ -531,7 +565,11 @@ bool voxel_terrain_surface_region_load(VoxelTerrainSurface* const __restrict sur
     if (!has_liquids) {
         if (is_loaded) {
             for (int32 z = 0; z < VOXEL_REGION_COLUMNS; ++z) {
-                memset(surface->liquids + offset + (size_t) z * surface->width, 0, sizeof(uint16) * VOXEL_REGION_COLUMNS);
+                memset(
+                    surface->liquids + offset + (size_t) z * surface->width,
+                    0,
+                    sizeof(uint16) * VOXEL_REGION_COLUMNS
+                );
             }
         }
 
@@ -560,7 +598,11 @@ bool voxel_terrain_surface_region_load(VoxelTerrainSurface* const __restrict sur
  * @return int32 Number of regions without (valid) surface tile
  */
 inline
-int32 voxel_terrain_surface_load(VoxelTerrainSurface* const __restrict surface, VoxelTerrainStorage* const __restrict storage, uint64* const __restrict missing_mask = NULL) NO_EXCEPT
+int32 voxel_terrain_surface_load(
+    VoxelTerrainSurface* const __restrict surface,
+    VoxelTerrainStorage* const __restrict storage,
+    uint64* const __restrict missing_mask = NULL
+) NO_EXCEPT
 {
     const int32 regions_x = surface->width / VOXEL_REGION_COLUMNS;
     const int32 regions_z = surface->depth / VOXEL_REGION_COLUMNS;
@@ -626,11 +668,19 @@ void voxel_terrain_surface_shift(VoxelTerrainSurface* const surface, int32 drx, 
             }
 
             for (int32 a = 0; a < 4; ++a) {
-                memmove(arrays16[a] + (size_t) z * width + copy_x0, arrays16[a] + (size_t) src_z * width + copy_x0 + dx, sizeof(int16) * (copy_x1 - copy_x0));
+                memmove(
+                    arrays16[a] + (size_t) z * width + copy_x0,
+                    arrays16[a] + (size_t) src_z * width + copy_x0 + dx,
+                    sizeof(int16) * (copy_x1 - copy_x0)
+                );
             }
 
             for (int32 a = 0; a < 2; ++a) {
-                memmove(arrays8[a] + (size_t) z * width + copy_x0, arrays8[a] + (size_t) src_z * width + copy_x0 + dx, sizeof(uint8) * (copy_x1 - copy_x0));
+                memmove(
+                    arrays8[a] + (size_t) z * width + copy_x0,
+                    arrays8[a] + (size_t) src_z * width + copy_x0 + dx,
+                    sizeof(uint8) * (copy_x1 - copy_x0)
+                );
             }
         }
     }
@@ -646,7 +696,10 @@ void voxel_terrain_surface_shift(VoxelTerrainSurface* const surface, int32 drx, 
         for (int32 rx = 0; rx < regions_x; ++rx) {
             const int32 sx = rx + drx;
             const int32 sz = rz + drz;
-            if ((uint32) sx < (uint32) regions_x && (uint32) sz < (uint32) regions_z && (dirty & (1ULL << (sz * regions_x + sx)))) {
+            if ((uint32) sx < (uint32) regions_x
+                && (uint32) sz < (uint32) regions_z
+                && (dirty & (1ULL << (sz * regions_x + sx)))
+            ) {
                 moved |= 1ULL << (rz * regions_x + rx);
             }
         }
@@ -672,7 +725,11 @@ void voxel_terrain_surface_shift(VoxelTerrainSurface* const surface, int32 drx, 
  * @return uint64 Tiles that failed
  */
 inline
-uint64 voxel_terrain_surface_save(VoxelTerrainSurface* const __restrict surface, VoxelTerrainStorage* const __restrict storage, uint64 tiles) NO_EXCEPT
+uint64 voxel_terrain_surface_save(
+    VoxelTerrainSurface* const __restrict surface,
+    VoxelTerrainStorage* const __restrict storage,
+    uint64 tiles
+) NO_EXCEPT
 {
     const int32 regions_x = surface->width / VOXEL_REGION_COLUMNS;
     const int32 region_count = regions_x * (surface->depth / VOXEL_REGION_COLUMNS);
@@ -688,7 +745,16 @@ uint64 voxel_terrain_surface_save(VoxelTerrainSurface* const __restrict surface,
         const int32 rz = i / regions_x;
         const size_t offset = (size_t) rz * VOXEL_REGION_COLUMNS * surface->width + (size_t) rx * VOXEL_REGION_COLUMNS;
 
-        if (!voxel_terrain_surface_write(storage, rx, rz, surface->heights + offset, surface->types + offset, surface->liquids + offset, &surface->gaps, surface->width)) {
+        if (!voxel_terrain_surface_write(
+            storage,
+            rx,
+            rz,
+            surface->heights + offset,
+            surface->types + offset,
+            surface->liquids + offset,
+            &surface->gaps,
+            surface->width
+        )) {
             failed |= 1ULL << i;
         }
     }

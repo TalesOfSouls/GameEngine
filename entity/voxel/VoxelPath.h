@@ -408,7 +408,15 @@ int32 voxel_path_solve(
 ) NO_EXCEPT
 {
     const JpsGrid* const grid = &finder->grid;
-    const int32 point_count = jps_find_path(&finder->search, grid, start, goal, finder->points, VOXEL_PATH_POINTS_MAX, true);
+    const int32 point_count = jps_find_path(
+        &finder->search,
+        grid,
+        start,
+        goal,
+        finder->points,
+        VOXEL_PATH_POINTS_MAX,
+        true
+    );
     if (point_count < 2 || point_count > VOXEL_PATH_POINTS_MAX) {
         return 0;
     }
@@ -423,7 +431,11 @@ int32 voxel_path_solve(
         const int32 dy = b.y - a.y;
         const int32 diagonal = oms_min(oms_max(dx, -dx), oms_max(dy, -dy));
         if (a.z == b.z && diagonal && oms_max(dx, -dx) != oms_max(dy, -dy)) {
-            finder->corners[corner_count++] = { a.x + (dx > 0 ? diagonal : -diagonal), a.y + (dy > 0 ? diagonal : -diagonal), a.z };
+            finder->corners[corner_count++] = {
+                a.x + (dx > 0 ? diagonal : -diagonal),
+                a.y + (dy > 0 ? diagonal : -diagonal),
+                a.z
+            };
         }
 
         finder->corners[corner_count++] = b;
@@ -433,7 +445,9 @@ int32 voxel_path_solve(
     int32 current = 0;
     while (current < corner_count - 1) {
         int32 next = current + 1;
-        while (next + 1 < corner_count && voxel_path_line_is_free(grid, finder->corners[current], finder->corners[next + 1])) {
+        while (next + 1 < corner_count
+            && voxel_path_line_is_free(grid, finder->corners[current], finder->corners[next + 1])
+        ) {
             ++next;
         }
 
@@ -536,12 +550,19 @@ VoxelPathResult voxel_path_find(
 
         *count = oms_min(waypoint_count, VOXEL_PATH_WAYPOINTS);
         for (int32 i = 0; i < *count; ++i) {
-            const int32 floor = finder->spans[jps_grid_cell(&finder->grid, waypoints[i].x, waypoints[i].y, waypoints[i].z)].floor;
+            const int32 floor = finder->spans[jps_grid_cell(
+                &finder->grid,
+                waypoints[i].x,
+                waypoints[i].y,
+                waypoints[i].z
+            )].floor;
             waypoints[i] = { waypoints[i].x + origin.x, floor + origin.y, waypoints[i].y + origin.z };
         }
 
         // More jump points than expected
-        if (!waypoint_count && (start_cell.x != goal_cell.x || start_cell.y != goal_cell.y || start_cell.z != goal_cell.z)) {
+        if (!waypoint_count
+            && (start_cell.x != goal_cell.x || start_cell.y != goal_cell.y || start_cell.z != goal_cell.z)
+        ) {
             return VOXEL_PATH_CLOSEST;
         }
 
@@ -583,7 +604,13 @@ VoxelPathResult voxel_path_find(
  * @return uint32 Number of the request
  */
 inline
-uint32 voxel_path_request(VoxelPathfinder* const finder, v3_int32 start, v3_int32 target, v3_int32 home, int32 height) NO_EXCEPT
+uint32 voxel_path_request(
+    VoxelPathfinder* const finder,
+    v3_int32 start,
+    v3_int32 target,
+    v3_int32 home,
+    int32 height
+) NO_EXCEPT
 {
     ASSERT_TRUE(finder->request_state.load() == VOXEL_PATH_REQUEST_NONE);
 

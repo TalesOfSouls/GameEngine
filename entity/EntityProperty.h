@@ -18,17 +18,17 @@
 #include <math.h>
 
 // Max. bytes of the custom state of an entity
-#define ENTITY_STATE_MAX 128
+#define ENTITY_STATE_MAX 224
 
 // Max. properties that are visible at the same time (rows of the properties window)
 // A class can have more if they depend on its kind (EntityProperty::kinds)
-#define ENTITY_ROWS_MAX 36
+#define ENTITY_ROWS_MAX 72
 
 // Max. number of names in the list of a property
-#define ENTITY_OPTIONS_MAX 96
+#define ENTITY_OPTIONS_MAX 104
 
 enum EntityPropertyType : byte {
-    // byte, 0 / 1 (checkbox)
+    // Bit of a byte, max = the bit: 1 for a byte that is only 0 / 1, otherwise a value of the flag enum (checkbox)
     ENTITY_PROPERTY_BOOL,
 
     // f32 in [min, max] (slider)
@@ -48,6 +48,9 @@ enum EntityPropertyType : byte {
 
     // char[max] utf8, null terminated (input field)
     ENTITY_PROPERTY_TEXT,
+
+    // byte in [min, max], a whole number (slider)
+    ENTITY_PROPERTY_BYTE,
 };
 
 // Texts of an ENTITY_PROPERTY_ENUM
@@ -64,7 +67,7 @@ struct EntityProperty {
     // Byte offset in the state
     uint16 offset;
 
-    // Range of f32 properties
+    // Range of f32 + byte properties
     f32 min;
     f32 max;
 
@@ -80,10 +83,16 @@ struct EntityProperty {
 
     // Offset of a bool property that has to be on (or off with is_inverted), 0 = always available
     uint16 condition = 0;
+
+    // Bit of the condition byte, 0 = the whole byte
+    byte condition_flag = 0;
     bool is_inverted = false;
 
-    // Text of a f32 property that is 0, NULL = the number
+    // Text of a f32 or byte property that is 0, NULL = the number
     const char* zero_text = NULL;
+
+    // Values of the condition byte (1 << value) that make the property available, 0 = every value except 0
+    uint32 condition_values = 0;
 };
 
 typedef void (*EntityInitFunc)(byte* state);
@@ -137,6 +146,46 @@ void entity_state_get(
 }
 
 /**
+ * Checks if a bool property is on
+ *
+ * @param const EntityProperty* property    Property (ENTITY_PROPERTY_BOOL)
+ * @param const byte*           state       State
+ *
+ * @return bool
+ */
+FORCE_INLINE
+bool entity_property_is_on(
+    const EntityProperty* const __restrict property,
+    const byte* const __restrict state
+) NO_EXCEPT
+{
+    return (state[property->offset] & (byte) property->max) != 0;
+}
+
+/**
+ * Changes a bool property, the other flags of the same byte stay the same
+ *
+ * @param const EntityProperty* property    Property (ENTITY_PROPERTY_BOOL)
+ * @param byte*                 state       State
+ * @param bool                  is_on       New value
+ *
+ * @return void
+ */
+FORCE_INLINE
+void entity_property_on_set(
+    const EntityProperty* const __restrict property,
+    byte* const __restrict state,
+    bool is_on
+) NO_EXCEPT
+{
+    if (is_on) {
+        state[property->offset] |= (byte) property->max;
+    } else {
+        state[property->offset] &= ~(byte) property->max;
+    }
+}
+
+/**
  * Reads a property as f32 (bool = 0/1, color = the packed value)
  *
  * @param const EntityProperty* property    Property
@@ -149,8 +198,9 @@ f32 entity_property_f32(const EntityProperty* const __restrict property, const b
 {
     switch (property->type) {
         case ENTITY_PROPERTY_BOOL:
-            return state[property->offset] ? 1.0f : 0.0f;
+            return entity_property_is_on(property, state) ? 1.0f : 0.0f;
         case ENTITY_PROPERTY_ENUM:
+        case ENTITY_PROPERTY_BYTE:
             return (f32) state[property->offset];
         case ENTITY_PROPERTY_F32:
         case ENTITY_PROPERTY_F32_FINE: {
@@ -169,7 +219,7 @@ f32 entity_property_f32(const EntityProperty* const __restrict property, const b
 }
 
 /**
- * Position of a f32 property on its slider
+ * Position of a f32 or byte property on its slider
  *
  * @param const EntityProperty* property    Property
  * @param f32                   value       Value
@@ -186,7 +236,7 @@ f32 entity_property_to_slider(const EntityProperty* const property, f32 value) N
 }
 
 /**
- * Value of a f32 property for a slider position
+ * Value of a f32 or byte property for a slider position
  *
  * @param const EntityProperty* property    Property
  * @param f32                   slider      0.0 - 1.0
@@ -198,7 +248,22 @@ f32 entity_property_from_slider(const EntityProperty* const property, f32 slider
 {
     const f32 position = property->type == ENTITY_PROPERTY_F32_FINE ? slider * slider * slider : slider;
 
-    return property->min + position * (property->max - property->min);
+    const f32 value = property->min + position * (property->max - property->min);
+
+    return property->type == ENTITY_PROPERTY_BYTE ? floorf(value + 0.5f) : value;
+}
+
+FORCE_INLINE
+bool entity_property_condition_is_met(
+    const EntityProperty* const __restrict property,
+    const byte* const __restrict state
+) NO_EXCEPT
+{
+    const byte value = property->condition_flag
+        ? (byte) (state[property->condition] & property->condition_flag)
+        : state[property->condition];
+
+    return property->condition_values ? value < 32 && ((property->condition_values >> value) & 1U) : value != 0;
 }
 
 /**
@@ -224,7 +289,9 @@ int32 entity_property_rows(
     for (int32 i = 0; i < entity_class->property_count && count < ENTITY_ROWS_MAX; ++i) {
         const EntityProperty* const property = &entity_class->properties[i];
         if ((!property->kinds || (property->kinds & kind)) && (!property->modes || (property->modes & mode))
-            && (!property->condition || (state[property->condition] != 0) != property->is_inverted)) {
+            && ((!property->condition && !property->condition_flag)
+                || entity_property_condition_is_met(property, state) != property->is_inverted
+            )) {
             rows[count++] = i;
         }
     }
@@ -257,6 +324,12 @@ void entity_state_clamp(const EntityClass* const __restrict entity_class, byte* 
             // NaN isn't >= min
             value = value >= property->min ? oms_min(value, property->max) : property->min;
             memcpy(state + property->offset, &value, sizeof(value));
+        } else if (property->type == ENTITY_PROPERTY_BYTE) {
+            state[property->offset] = (byte) oms_clamp(
+                (int32) state[property->offset],
+                (int32) property->min,
+                (int32) property->max
+            );
         } else if (property->type == ENTITY_PROPERTY_TEXT) {
             state[property->offset + (int32) property->max - 1] = '\0';
         }

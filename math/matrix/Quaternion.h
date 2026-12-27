@@ -40,6 +40,18 @@ quaternion quat_axis_angle(const v3_f32& axis, f32 angle_rad)
     return { axis.x * s, axis.y * s, axis.z * s, c };
 }
 
+// Rotation from +z to a direction without roll, the length of the direction doesn't matter
+inline
+quaternion quat_from_direction(const v3_f32& direction)
+{
+    const quaternion yaw = quat_axis_angle({ 0.0f, 1.0f, 0.0f }, atan2f(direction.x, direction.z));
+    const quaternion pitch = quat_axis_angle(
+        { 1.0f, 0.0f, 0.0f }, -atan2f(direction.y, sqrtf(direction.x * direction.x + direction.z * direction.z))
+    );
+
+    return quat_mul(yaw, pitch);
+}
+
 CONSTEXPR inline
 v3_f32 quat_rotate_vec3(const quaternion& q, const v3_f32& v)
 {

@@ -81,7 +81,13 @@ int32_16 world_hash16(int32_16 x, int32 zs) NO_EXCEPT
  * @return int32 Number of finished positions
  */
 inline
-int32 world_noise_row16(const f64* const __restrict x, int32 count, f64 z, uint32 seed, f32* const __restrict out) NO_EXCEPT
+int32 world_noise_row16(
+    const f64* const __restrict x,
+    int32 count,
+    f64 z,
+    uint32 seed,
+    f32* const __restrict out
+) NO_EXCEPT
 {
     const f64 fz = floor(z);
     const int32 iz = (int32) (int64) fz;
@@ -107,10 +113,14 @@ int32 world_noise_row16(const f64* const __restrict x, int32 count, f64 z, uint3
         const int32_16 h3 = world_hash16(hx1, zs1);
 
         const f32_16 dx1 = tx - 1.0f;
-        const f32_16 g0 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h0) * tx + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h0) * dz0;
-        const f32_16 g1 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h1) * dx1 + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h1) * dz0;
-        const f32_16 g2 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h2) * tx + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h2) * dz1;
-        const f32_16 g3 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h3) * dx1 + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h3) * dz1;
+        const f32_16 g0 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h0) * tx
+            + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h0) * dz0;
+        const f32_16 g1 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h1) * dx1
+            + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h1) * dz0;
+        const f32_16 g2 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h2) * tx
+            + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h2) * dz1;
+        const f32_16 g3 = world_noise_gradient16(WORLD_NOISE_GRADIENT_X, h3) * dx1
+            + world_noise_gradient16(WORLD_NOISE_GRADIENT_Z, h3) * dz1;
 
         // world_smooth()
         const f32_16 sx = tx * tx * tx * (tx * (tx * 6.0f - 15.0f) + 10.0f);

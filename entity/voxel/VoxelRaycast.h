@@ -169,7 +169,11 @@ bool voxel_raycast(
             }
 
             const int32 type = chunk_voxels
-                ? (int32) chunk_voxels[voxel_index(v[0] & VOXEL_CHUNK_MASK, v[1] & VOXEL_CHUNK_MASK, v[2] & VOXEL_CHUNK_MASK)]
+                ? (int32) chunk_voxels[voxel_index(
+                    v[0] & VOXEL_CHUNK_MASK,
+                    v[1] & VOXEL_CHUNK_MASK,
+                    v[2] & VOXEL_CHUNK_MASK
+                )]
                 : chunk_type;
 
             if (type == VOXEL_UNKNOWN) {

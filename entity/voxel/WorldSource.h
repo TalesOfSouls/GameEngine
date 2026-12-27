@@ -231,7 +231,11 @@ void world_source_tile_delta_decode(byte* const raw) NO_EXCEPT
  * @return bool
  */
 inline
-bool world_source_tile_decode(const byte* const compressed, uint32 compressed_size, byte raw[WORLD_TILE_RAW_SIZE]) NO_EXCEPT
+bool world_source_tile_decode(
+    const byte* const compressed,
+    uint32 compressed_size,
+    byte raw[WORLD_TILE_RAW_SIZE]
+) NO_EXCEPT
 {
     if (lz4_decode_safe(compressed, compressed_size, raw, WORLD_TILE_RAW_SIZE) != WORLD_TILE_RAW_SIZE) {
         return false;
@@ -574,7 +578,11 @@ WorldColumnNoise world_column_noise(uint32 seed, int32 vx, int32 vz) NO_EXCEPT
     noise.jitter1_z = world_noise((f64) vx / j1, (f64) vz / j1, seed + 14);
     noise.jitter2_z = world_noise((f64) vx / j2, (f64) vz / j2, seed + 16);
     noise.detail = world_fbm((f64) vx, (f64) vz, WORLD_COLUMN_DETAIL_WAVELENGTH, WORLD_COLUMN_DETAIL_OCTAVES, seed + 7);
-    noise.type = world_noise((f64) vx / WORLD_COLUMN_TYPE_WAVELENGTH, (f64) vz / WORLD_COLUMN_TYPE_WAVELENGTH, seed + 11);
+    noise.type = world_noise(
+        (f64) vx / WORLD_COLUMN_TYPE_WAVELENGTH,
+        (f64) vz / WORLD_COLUMN_TYPE_WAVELENGTH,
+        seed + 11
+    );
 
     return noise;
 }
@@ -590,7 +598,12 @@ WorldColumnNoise world_column_noise(uint32 seed, int32 vx, int32 vz) NO_EXCEPT
  * @return WorldColumn
  */
 inline
-WorldColumn world_column_finish(const WorldSampleGrid* const __restrict grid, int32 vx, int32 vz, const WorldColumnNoise* const __restrict noise) NO_EXCEPT
+WorldColumn world_column_finish(
+    const WorldSampleGrid* const __restrict grid,
+    int32 vx,
+    int32 vz,
+    const WorldColumnNoise* const __restrict noise
+) NO_EXCEPT
 {
     WorldColumn column;
 
@@ -980,7 +993,9 @@ void world_column_row(
         // Rows without towers/cities (almost all of them)
         WorldFeature features[1];
         if (steps >= 4
-            && (!grid->feature_count || !world_features_in_area(grid, vx, vz, vx + count - 1, vz, features, ARRAY_COUNT(features)))
+            && (!grid->feature_count
+                || !world_features_in_area(grid, vx, vz, vx + count - 1, vz, features, ARRAY_COUNT(features))
+            )
         ) {
             const WorldColumnNoiseRow noise = { jitter1_x, jitter2_x, jitter1_z, jitter2_z, detail, type };
 

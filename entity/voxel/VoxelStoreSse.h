@@ -30,10 +30,22 @@ __m128i voxel_table_lookup_16(const uint8* const table, __m128i v) NO_EXCEPT
 {
     const __m128i high = _mm_set1_epi8(0x70);
     const __m128i first = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) table), _mm_adds_epu8(v, high));
-    const __m128i second = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) (table + 16)), _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(16)), high));
-    const __m128i third = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) (table + 32)), _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(32)), high));
-    const __m128i fourth = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) (table + 48)), _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(48)), high));
-    const __m128i fifth = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) (table + 64)), _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(64)), high));
+    const __m128i second = _mm_shuffle_epi8(
+        _mm_loadu_si128((const __m128i *) (table + 16)),
+        _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(16)), high)
+    );
+    const __m128i third = _mm_shuffle_epi8(
+        _mm_loadu_si128((const __m128i *) (table + 32)),
+        _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(32)), high)
+    );
+    const __m128i fourth = _mm_shuffle_epi8(
+        _mm_loadu_si128((const __m128i *) (table + 48)),
+        _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(48)), high)
+    );
+    const __m128i fifth = _mm_shuffle_epi8(
+        _mm_loadu_si128((const __m128i *) (table + 64)),
+        _mm_adds_epu8(_mm_xor_si128(v, _mm_set1_epi8(64)), high)
+    );
 
     return _mm_or_si128(_mm_or_si128(_mm_or_si128(first, second), _mm_or_si128(third, fourth)), fifth);
 }

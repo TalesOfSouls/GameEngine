@@ -73,7 +73,11 @@ uint32 voxel_mesh_row_surface_sve(
     for (int32 a = 0; a < CHUNK_SIZE; a += (int32) svcntb()) {
         const svbool_t pg = svwhilelt_b8_s32(a, CHUNK_SIZE);
 
-        *((svbool_t *) (mask + a / 8)) = svcmpne_n_u8(pg, voxel_table_lookup_sve(tables->surface, svld1_u8(pg, voxels + a)), 0);
+        *((svbool_t *) (mask + a / 8)) = svcmpne_n_u8(
+            pg,
+            voxel_table_lookup_sve(tables->surface, svld1_u8(pg, voxels + a)),
+            0
+        );
     }
 
     uint32 bits;

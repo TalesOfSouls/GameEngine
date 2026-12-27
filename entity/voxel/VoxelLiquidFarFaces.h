@@ -158,7 +158,8 @@ int32 voxel_liquid_far_sides_find(
 
             // The side ends at the ground or at the liquid next to it
             const int32 next_level = oms_max(
-                voxel_terrain_surface_placed_liquid(surface, next, &next_kind), voxel_terrain_surface_liquid(surface, nx, nz)
+                voxel_terrain_surface_placed_liquid(surface, next, &next_kind),
+                voxel_terrain_surface_liquid(surface, nx, nz)
             );
             const int32 ground = oms_max(surface->heights[index], surface->heights[next]) + 1;
             const int32 bottom = oms_max(oms_max(ground, next_level), level - VOXEL_LIQUID_FACE_SIZE_MAX);

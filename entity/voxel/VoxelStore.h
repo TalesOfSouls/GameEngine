@@ -239,7 +239,11 @@ void voxel_store_init(VoxelStore* const __restrict store, byte* __restrict memor
  * @return void
  */
 FORCE_INLINE
-void voxel_slot_editor_only_set(VoxelStore* const __restrict store, VoxelSlot* const __restrict slot, bool editor_only) NO_EXCEPT
+void voxel_slot_editor_only_set(
+    VoxelStore* const __restrict store,
+    VoxelSlot* const __restrict slot,
+    bool editor_only
+) NO_EXCEPT
 {
     if (slot->editor_only != editor_only) {
         slot->editor_only = editor_only;
@@ -248,7 +252,11 @@ void voxel_slot_editor_only_set(VoxelStore* const __restrict store, VoxelSlot* c
 }
 
 FORCE_INLINE
-void voxel_slot_models_set(VoxelStore* const __restrict store, VoxelSlot* const __restrict slot, bool has_models) NO_EXCEPT
+void voxel_slot_models_set(
+    VoxelStore* const __restrict store,
+    VoxelSlot* const __restrict slot,
+    bool has_models
+) NO_EXCEPT
 {
     if (slot->has_models != has_models) {
         slot->has_models = has_models;
@@ -257,7 +265,11 @@ void voxel_slot_models_set(VoxelStore* const __restrict store, VoxelSlot* const 
 }
 
 FORCE_INLINE
-void voxel_slot_liquids_set(VoxelStore* const __restrict store, VoxelSlot* const __restrict slot, bool has_liquids) NO_EXCEPT
+void voxel_slot_liquids_set(
+    VoxelStore* const __restrict store,
+    VoxelSlot* const __restrict slot,
+    bool has_liquids
+) NO_EXCEPT
 {
     if (slot->has_liquids != has_liquids) {
         slot->has_liquids = has_liquids;
@@ -266,7 +278,11 @@ void voxel_slot_liquids_set(VoxelStore* const __restrict store, VoxelSlot* const
 }
 
 FORCE_INLINE
-void voxel_slot_materials_set(VoxelStore* const __restrict store, VoxelSlot* const __restrict slot, bool has_materials) NO_EXCEPT
+void voxel_slot_materials_set(
+    VoxelStore* const __restrict store,
+    VoxelSlot* const __restrict slot,
+    bool has_materials
+) NO_EXCEPT
 {
     if (slot->has_materials != has_materials) {
         slot->has_materials = has_materials;
@@ -424,7 +440,11 @@ bool voxel_slot_own(VoxelStore* const __restrict store, VoxelSlot* const __restr
  * @return bool false if the pool is full
  */
 inline
-bool voxel_slot_assign(VoxelStore* const __restrict store, VoxelSlot* const __restrict slot, const uint8* const __restrict voxels) NO_EXCEPT
+bool voxel_slot_assign(
+    VoxelStore* const __restrict store,
+    VoxelSlot* const __restrict slot,
+    const uint8* const __restrict voxels
+) NO_EXCEPT
 {
     uint8 uniform;
     if (voxel_chunk_uniform(voxels, &uniform) && uniform < VOXEL_TYPE_COUNT) {
@@ -604,7 +624,11 @@ int32 voxel_store_get(VoxelStore* const store, int32 x, int32 y, int32 z) NO_EXC
  * @return const uint8* Voxels (index with voxel_index()), NULL if the whole chunk has the type *type
  */
 inline
-const uint8* voxel_store_chunk_voxels(VoxelStore* const __restrict store, v3_int32 chunk, int32* const __restrict type) NO_EXCEPT
+const uint8* voxel_store_chunk_voxels(
+    VoxelStore* const __restrict store,
+    v3_int32 chunk,
+    int32* const __restrict type
+) NO_EXCEPT
 {
     // Same as the y checks of voxel_store_get() (>> is a floor division)
     if (chunk.y < VOXEL_WORLD_ORIGIN_Y) {
@@ -613,7 +637,9 @@ const uint8* voxel_store_chunk_voxels(VoxelStore* const __restrict store, v3_int
         return NULL;
     }
 
-    if (chunk.y >= VOXEL_WORLD_ORIGIN_Y + VOXEL_WORLD_CHUNKS_Y || !voxel_world_chunk_is_in_map(&store->window_size, chunk)) {
+    if (chunk.y >= VOXEL_WORLD_ORIGIN_Y + VOXEL_WORLD_CHUNKS_Y
+        || !voxel_world_chunk_is_in_map(&store->window_size, chunk)
+    ) {
         *type = VOXEL_AIR;
 
         return NULL;
@@ -869,9 +895,15 @@ void voxel_liquid_update(
  * @return void
  */
 inline
-void voxel_surface_gaps_update(VoxelStore* const __restrict store, VoxelTerrainSurface* const __restrict surface) NO_EXCEPT
+void voxel_surface_gaps_update(
+    VoxelStore* const __restrict store,
+    VoxelTerrainSurface* const __restrict surface
+) NO_EXCEPT
 {
-    static_assert((int32) VOXEL_SURFACE_GAP_VOXEL_UNKNOWN == (int32) VOXEL_UNKNOWN, "The types of the chunks are used directly");
+    static_assert(
+        (int32) VOXEL_SURFACE_GAP_VOXEL_UNKNOWN == (int32) VOXEL_UNKNOWN,
+        "The types of the chunks are used directly"
+    );
 
     VoxelSurfaceGaps* const gaps = &surface->gaps;
     for (int32 c = 0; gaps->dirty_count && c < gaps->chunks_x * gaps->chunks_z; ++c) {
@@ -904,8 +936,14 @@ void voxel_surface_gaps_update(VoxelStore* const __restrict store, VoxelTerrainS
             }
 
             is_changed = voxel_surface_gaps_chunk_update(
-                gaps, cx, cz, &voxels,
-                surface->heights + offset, surface->types + offset, surface->base_heights + offset, surface->base_types + offset,
+                gaps,
+                cx,
+                cz,
+                &voxels,
+                surface->heights + offset,
+                surface->types + offset,
+                surface->base_heights + offset,
+                surface->base_types + offset,
                 surface->width
             );
         }
@@ -945,7 +983,9 @@ int32 voxel_store_set(
 ) NO_EXCEPT
 {
     const v3_int32 chunk = voxel_chunk_of(x, y, z);
-    VoxelSlot* const slot = voxel_world_chunk_is_in_map(&store->window_size, chunk) ? voxel_store_chunk(store, chunk) : NULL;
+    VoxelSlot* const slot = voxel_world_chunk_is_in_map(&store->window_size, chunk)
+        ? voxel_store_chunk(store, chunk)
+        : NULL;
     if (!slot) {
         return VOXEL_UNKNOWN;
     }
@@ -990,7 +1030,8 @@ int32 voxel_store_set(
             voxel_liquid_update(store, surface, column, { x, y, z }, level, kind);
         }
 
-        const int32 chunk_column = (z - surface->min_z) / CHUNK_SIZE * surface->gaps.chunks_x + (x - surface->min_x) / CHUNK_SIZE;
+        const int32 chunk_column = (z - surface->min_z) / CHUNK_SIZE * surface->gaps.chunks_x
+            + (x - surface->min_x) / CHUNK_SIZE;
         if (!surface->gaps.dirty[chunk_column]) {
             surface->gaps.dirty[chunk_column] = true;
             ++surface->gaps.dirty_count;
@@ -1032,7 +1073,11 @@ bool voxel_chunk_is_editable(const VoxelWindowSize* const size, v3_int32 chunk, 
  * @return bool
  */
 inline
-bool voxel_slot_save(VoxelSlot* const __restrict slot, VoxelTerrainStorage* const __restrict storage, uint32 edit_counter) NO_EXCEPT
+bool voxel_slot_save(
+    VoxelSlot* const __restrict slot,
+    VoxelTerrainStorage* const __restrict storage,
+    uint32 edit_counter
+) NO_EXCEPT
 {
     const uint32 revision = voxel_terrain_chunk_write(storage, slot->coord, slot->voxels);
     if (!revision) {
@@ -1501,7 +1546,12 @@ void voxel_store_clear(VoxelStore* const store) NO_EXCEPT
  * @return void
  */
 inline
-void voxel_store_shift(VoxelStore* const __restrict store, int32 dx, int32 dz, VoxelSlot* const __restrict temp) NO_EXCEPT
+void voxel_store_shift(
+    VoxelStore* const __restrict store,
+    int32 dx,
+    int32 dz,
+    VoxelSlot* const __restrict temp
+) NO_EXCEPT
 {
     memcpy(temp, store->slots, sizeof(VoxelSlot) * VOXEL_CACHE_SLOTS);
 

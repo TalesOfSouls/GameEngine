@@ -266,7 +266,11 @@ void voxel_tree_leaves_hang(VoxelTree* const tree, int32 length, uint32* const s
 }
 
 inline
-void voxel_tree_broadleaf(VoxelTree* const __restrict tree, const VoxelTreeParams* const __restrict params, uint32* const __restrict state) NO_EXCEPT
+void voxel_tree_broadleaf(
+    VoxelTree* const __restrict tree,
+    const VoxelTreeParams* const __restrict params,
+    uint32* const __restrict state
+) NO_EXCEPT
 {
     const f32 height = (f32) voxel_tree_random_int(state, params->height_min, params->height_max);
     const f32 radius_top = oms_max(params->trunk_radius * 0.35f, 0.5f);
@@ -305,7 +309,8 @@ void voxel_tree_broadleaf(VoxelTree* const __restrict tree, const VoxelTreeParam
         };
 
         // The upper branches are younger -> shorter
-        const f32 length = height * params->branch_length * (1.0f - 0.6f * crown) * voxel_tree_random(state, 0.75f, 1.15f);
+        const f32 length = height * params->branch_length * (1.0f - 0.6f * crown)
+            * voxel_tree_random(state, 0.75f, 1.15f);
         const f32 slope = params->branch_slope * voxel_tree_random(state, 0.7f, 1.3f);
         const f32 radius = oms_max((params->trunk_radius + (radius_top - params->trunk_radius) * t) * 0.55f, 0.5f);
 
@@ -340,12 +345,22 @@ void voxel_tree_broadleaf(VoxelTree* const __restrict tree, const VoxelTreeParam
     }
 
     if (params->leaf_radius > 0.0f) {
-        voxel_tree_leaves(tree, nodes[VOXEL_TREE_TRUNK_NODES - 1], params->leaf_radius * 1.1f, params->leaf_flatness, state);
+        voxel_tree_leaves(
+            tree,
+            nodes[VOXEL_TREE_TRUNK_NODES - 1],
+            params->leaf_radius * 1.1f,
+            params->leaf_flatness,
+            state
+        );
     }
 }
 
 inline
-void voxel_tree_conifer(VoxelTree* const __restrict tree, const VoxelTreeParams* const __restrict params, uint32* const __restrict state) NO_EXCEPT
+void voxel_tree_conifer(
+    VoxelTree* const __restrict tree,
+    const VoxelTreeParams* const __restrict params,
+    uint32* const __restrict state
+) NO_EXCEPT
 {
     const int32 height = voxel_tree_random_int(state, params->height_min, params->height_max);
     const v3_f32 bottom = {};
@@ -388,7 +403,11 @@ void voxel_tree_conifer(VoxelTree* const __restrict tree, const VoxelTreeParams*
 }
 
 inline
-void voxel_tree_palm(VoxelTree* const __restrict tree, const VoxelTreeParams* const __restrict params, uint32* const __restrict state) NO_EXCEPT
+void voxel_tree_palm(
+    VoxelTree* const __restrict tree,
+    const VoxelTreeParams* const __restrict params,
+    uint32* const __restrict state
+) NO_EXCEPT
 {
     const f32 height = (f32) voxel_tree_random_int(state, params->height_min, params->height_max);
     const f32 lean = height * params->lean * voxel_tree_random(state, 0.3f, 1.0f);
@@ -421,10 +440,28 @@ void voxel_tree_palm(VoxelTree* const __restrict tree, const VoxelTreeParams* co
             const f32 py = top.y + 1.0f + length * (slope * t - (slope + 0.45f) * t * t);
             const f32 pz = top.z + z * length * t;
 
-            voxel_tree_set(tree, voxel_tree_round(px), voxel_tree_round(py), voxel_tree_round(pz), VOXEL_TREE_PART_LEAVES);
+            voxel_tree_set(
+                tree,
+                voxel_tree_round(px),
+                voxel_tree_round(py),
+                voxel_tree_round(pz),
+                VOXEL_TREE_PART_LEAVES
+            );
             if (t > 0.2f && t < 0.75f) {
-                voxel_tree_set(tree, voxel_tree_round(px - z), voxel_tree_round(py), voxel_tree_round(pz + x), VOXEL_TREE_PART_LEAVES);
-                voxel_tree_set(tree, voxel_tree_round(px + z), voxel_tree_round(py), voxel_tree_round(pz - x), VOXEL_TREE_PART_LEAVES);
+                voxel_tree_set(
+                    tree,
+                    voxel_tree_round(px - z),
+                    voxel_tree_round(py),
+                    voxel_tree_round(pz + x),
+                    VOXEL_TREE_PART_LEAVES
+                );
+                voxel_tree_set(
+                    tree,
+                    voxel_tree_round(px + z),
+                    voxel_tree_round(py),
+                    voxel_tree_round(pz - x),
+                    VOXEL_TREE_PART_LEAVES
+                );
             }
         }
     }
@@ -440,7 +477,11 @@ void voxel_tree_palm(VoxelTree* const __restrict tree, const VoxelTreeParams* co
  * @return void
  */
 inline
-void voxel_tree_generate(VoxelTree* const __restrict tree, const VoxelTreeParams* const __restrict params, uint32 seed) NO_EXCEPT
+void voxel_tree_generate(
+    VoxelTree* const __restrict tree,
+    const VoxelTreeParams* const __restrict params,
+    uint32 seed
+) NO_EXCEPT
 {
     memset(tree->parts, VOXEL_TREE_PART_NONE, sizeof(tree->parts));
 

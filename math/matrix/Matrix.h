@@ -485,6 +485,57 @@ T vec3_fma(T a, T b, decltype(T::x) scalar) NO_EXCEPT
     return {a.x + b.x * scalar, a.y + b.y * scalar, a.z + b.z * scalar};
 }
 
+// t = 0 -> a, t = 1 -> b
+template<typename T>
+CONSTEXPR FORCE_INLINE
+T vec3_lerp(T a, T b, decltype(T::x) t) NO_EXCEPT
+{
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// Squared distance between two points, cheaper than the distance if it's only compared
+template<typename T>
+CONSTEXPR FORCE_INLINE
+auto vec3_distance2(T a, T b) NO_EXCEPT -> decltype(a.x)
+{
+    return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
+}
+
+CONSTEXPR FORCE_INLINE
+f32 vec3_distance2(const f32 a[3], const f32 b[3]) NO_EXCEPT
+{
+    return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
+}
+
+FORCE_INLINE
+f32 vec3_distance(v3_f32 a, v3_f32 b) NO_EXCEPT
+{
+    return intrin_sqrt_f32(vec3_distance2(a, b));
+}
+
+// Normalized direction from a to b (exact, vec3_normalize is an approximation), +z if both points are the same
+FORCE_INLINE
+v3_f32 vec3_direction(v3_f32 a, v3_f32 b) NO_EXCEPT
+{
+    const f32 length = vec3_distance(a, b);
+    if (length < 0.0001f) {
+        return {0.0f, 0.0f, 1.0f};
+    }
+
+    return {(b.x - a.x) / length, (b.y - a.y) / length, (b.z - a.z) / length};
+}
+
+// Point on a circle around the y axis, the angle [rad] starts at +z and turns to +x
+FORCE_INLINE
+v3_f32 vec3_cylindrical(f32 angle, f32 radius, f32 height) NO_EXCEPT
+{
+    f32 s;
+    f32 c;
+    SINCOSF(angle, s, c);
+
+    return {s * radius, height, c * radius};
+}
+
 template<typename T>
 FORCE_INLINE
 void vec3_cross(T* const __restrict vec, const T* const __restrict a, const T* const __restrict b) NO_EXCEPT

@@ -1,6 +1,51 @@
 #include "../TestFramework.h"
-#include "../../particle/ParticleEmitter.h"
+#include "../../particle/Particle.h"
+#include "../../particle/ParticleArea.h"
+#include "../../particle/ParticleConfig.h"
 #include "../../particle/ParticleEffect.h"
+#include "../../particle/ParticleEffects.h"
+#include "../../particle/ParticleEmitter.h"
+#include "../../particle/ParticleEmitterDefaults.h"
+#include "../../particle/ParticleEmitterFlag.h"
+#include "../../particle/ParticleEmitterLights.h"
+#include "../../particle/ParticleEmitterParticles.h"
+#include "../../particle/ParticleEmitterRadius.h"
+#include "../../particle/ParticleEmitterState.h"
+#include "../../particle/ParticleEmitterStateUtils.h"
+#include "../../particle/ParticleEmitterUtils.h"
+#include "../../particle/ParticleFlag.h"
+#include "../../particle/ParticleKind.h"
+#include "../../particle/ParticleSort.h"
+#include "../../particle/ParticleSprite.h"
+#include "../../particle/ParticleTrack.h"
+#include "../../particle/ParticleTrackUtils.h"
+#include "../../particle/ParticleVariantLook.h"
+#include "../../particle/ParticleVariantTypes.h"
+#include "../../particle/hit/ParticleHitArea.h"
+#include "../../particle/hit/ParticleHitAreaKind.h"
+#include "../../particle/hit/ParticleHitAreaUse.h"
+#include "../../particle/hit/ParticleHitAreaUtils.h"
+#include "../../particle/hit/ParticleSkillHitLook.h"
+#include "../../particle/shape/ParticleShapeLane.h"
+#include "../../particle/shape/ParticleShapeLook.h"
+#include "../../particle/shape/ParticleShapeUtils.h"
+#include "../../particle/shape/ParticleShapeWay.h"
+#include "../../particle/shape/ParticleShapeWayUtils.h"
+#include "../../particle/shape/ParticleSkillShape.h"
+#include "../../particle/skill/ParticleAffinity.h"
+#include "../../particle/skill/ParticleAffinityLook.h"
+#include "../../particle/skill/ParticleSkill.h"
+#include "../../particle/skill/ParticleSkillFlag.h"
+#include "../../particle/skill/ParticleSkillLook.h"
+#include "../../particle/skill/ParticleSkillMirror.h"
+#include "../../particle/skill/ParticleSkillPath.h"
+#include "../../particle/skill/ParticleSkillSettings.h"
+#include "../../particle/spell/ParticleSpell.h"
+#include "../../particle/spell/ParticleSpellCreate.h"
+#include "../../particle/target/ParticleTarget.h"
+#include "../../particle/target/ParticleTargets.h"
+#include "../../particle/target/ParticleTargetsChoose.h"
+#include "../../particle/target/ParticleTargetsLane.h"
 
 /**
  * Tests for the particle emitters: generated particles, their lights + order
@@ -29,7 +74,7 @@ static void test_particle_emitter_particles() {
         // Strange settings must also stay inside of the culling radius
         for (int32 variant = 0; variant < 5; ++variant) {
             if (variant == 1) {
-                emitter.state.weather_wind = 0;
+                emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_WEATHER_WIND;
                 emitter.state.wind = 3.0f;
                 emitter.state.wind_direction = 77.0f;
                 emitter.state.variation = 1.0f;
@@ -195,19 +240,19 @@ static void test_particle_emitter_weather() {
         ParticleEmitter emitter = particle_test_emitter(kind);
         emitter.scale = 2.0f;
         emitter.state.rate = 200.0f;
-        emitter.state.per_area = 0;
+        emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_PER_AREA;
         if ((PARTICLE_CAST_BITS >> kind) & 1U) {
             emitter.state.life = 4.0f;
             emitter.state.burst = 4.0f;
         }
-        emitter.state.weather_wind = 1;
+        emitter.state.flags |= PARTICLE_EMITTER_FLAG_WEATHER_WIND;
         emitter.state.wind_influence = 0.5f;
         const int32 count = particle_emitter_particles(
             &emitter, emitter.position, time, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX, NULL, &wind
         );
 
         // The own wind is scaled with the object, the speed of the sand only matters for the own wind
-        emitter.state.weather_wind = 0;
+        emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_WEATHER_WIND;
         emitter.state.wind = 1.0f;
         emitter.state.speed = kind == PARTICLE_SANDSTORM ? 1.0f : emitter.state.speed;
         emitter.state.wind_direction = 90.0f;
@@ -232,7 +277,7 @@ static void test_particle_emitter_weather() {
     ParticleEmitter smoke = particle_test_emitter(PARTICLE_SMOKE);
     smoke.state.wind_influence = 1.0f;
     TEST_TRUE(particle_test_center_x(&smoke, time, &wind) > 3.0f);
-    smoke.state.weather_wind = 0;
+    smoke.state.flags &= ~PARTICLE_EMITTER_FLAG_WEATHER_WIND;
     smoke.state.wind = 2.0f;
     smoke.state.wind_direction = 270.0f;
     TEST_TRUE(particle_test_center_x(&smoke, time, &wind) < -1.0f);
@@ -240,7 +285,7 @@ static void test_particle_emitter_weather() {
     // Sudden change from calm to a storm, every frame moves a particle only by the wind of this frame
     for (int32 kind = 0; kind < PARTICLE_COUNT; ++kind) {
         ParticleEmitter emitter = particle_test_emitter(kind);
-        emitter.state.weather_wind = 1;
+        emitter.state.flags |= PARTICLE_EMITTER_FLAG_WEATHER_WIND;
         emitter.state.wind_influence = 1.0f;
 
         // The time is in the middle of a cast
@@ -434,7 +479,7 @@ static void test_particle_emitter_limit() {
         emitter.state.depth = 20.0f;
         emitter.state.area_height = 3.0f;
         emitter.state.rate = 2000.0f;
-        emitter.state.per_area = 0;
+        emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_PER_AREA;
         emitter.state.speed = 5.0f;
         emitter.state.limit_width = 12.0f;
         emitter.state.limit_depth = 6.0f;
@@ -494,7 +539,7 @@ static void test_particle_emitter_lights() {
             TEST_EQUALS(count_max, 0);
             continue;
         }
-        TEST_EQUALS(count_max > 0, PARTICLE_DEFAULTS[kind].glow != 0 && PARTICLE_DEFAULTS[kind].is_illuminating != 0);
+        TEST_EQUALS(count_max > 0, (PARTICLE_DEFAULTS[kind].flags & PARTICLE_EMITTER_FLAG_GLOW) != 0 && (PARTICLE_DEFAULTS[kind].flags & PARTICLE_EMITTER_FLAG_ILLUMINATING) != 0);
     }
 
     // One light for a small fire, a large one is split
@@ -506,7 +551,7 @@ static void test_particle_emitter_lights() {
     TEST_EQUALS_WITH_DELTA(lights[0].position[0], emitter.position[0] - 2.5f, 0.6f);
     TEST_EQUALS_WITH_DELTA(lights[3].position[2], emitter.position[2] + 2.5f, 0.6f);
 
-    emitter.state.is_illuminating = 0;
+    emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_ILLUMINATING;
     TEST_EQUALS(particle_emitter_lights(&emitter, camera, 5.0, NULL, lights), 0);
 
     // Bursts flash + are dark afterwards
@@ -579,7 +624,11 @@ static void test_particle_emitter_bubbles() {
     TEST_EQUALS_WITH_DELTA(particle_test_center_x(&emitter, time, &wind), 0.0f, 0.2f);
 
     for (int32 limited = 0; limited < 2; ++limited) {
-        emitter.state.is_surface_limited = (byte) limited;
+        emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_SURFACE_LIMITED;
+        if (limited) {
+            emitter.state.flags |= PARTICLE_EMITTER_FLAG_SURFACE_LIMITED;
+        }
+
         const int32 count = particle_emitter_particles(
             &emitter, emitter.position, time, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX, NULL, &wind
         );
@@ -632,7 +681,7 @@ static void test_particle_emitter_leaves() {
         emitter.state = state;
         TEST_EQUALS((int32) emitter.state.leaf, leaf);
         emitter.state.rate = 200.0f;
-        emitter.state.weather_wind = 0;
+        emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_WEATHER_WIND;
         emitter.state.wind = 2.0f;
 
         const f64 step = 0.001;
@@ -766,7 +815,7 @@ static void test_particle_spell_scenery_light() {
 
     // The user turned the light of the emitter off
     ParticleEmitter emitter = particle_test_emitter(PARTICLE_METEOR);
-    emitter.state.is_illuminating = 0;
+    emitter.state.flags &= ~PARTICLE_EMITTER_FLAG_ILLUMINATING;
     EmitterLight lights[PARTICLE_EMITTER_LIGHTS_MAX];
     EmitterLight light;
     TEST_FALSE(particle_spell_scenery_light(&emitter, lights, particle_emitter_lights(&emitter, camera, 21.0, NULL, lights), &light));
@@ -1044,6 +1093,19 @@ static void particle_test_spell(const ParticleEmitter* const emitter) {
             is_valid &= distance2 <= radius * radius && particle->color[3] > 0.0f && particle->color[3] <= 1.0f
                 && sprite < PARTICLE_SPRITE_COUNT && !isnan(particle->params[0] + particle->params[2] + particle->params[3]);
         }
+
+        // Both together are the same as the particles + the lights alone
+        if (frame % 8 == 0) {
+            EmitterLight lights[2][PARTICLE_EMITTER_LIGHTS_MAX] = {};
+            int32 light_count = -1;
+            is_valid &= particle_spell_particles_lights(
+                emitter, emitter->position, 700.0 + 0.031 * (f64) frame,
+                particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX, lights[0], &light_count
+            ) == count;
+            is_valid &= particle_spell_lights(emitter, emitter->position, 700.0 + 0.031 * (f64) frame, lights[1]) == light_count
+                && memcmp(particle_test_particles[0], particle_test_particles[1], sizeof(Particle) * (size_t) count) == 0
+                && memcmp(lights[0], lights[1], sizeof(lights[0])) == 0;
+        }
     }
     TEST_TRUE(is_valid);
     TEST_TRUE(count_max > 1 && count_max < 600);
@@ -1177,7 +1239,7 @@ static void test_particle_skill_size() {
     effect.kind = PARTICLE_SKILL;
     effect.variant = PARTICLE_SKILL_MISSILES;
     effect.affinity = PARTICLE_AFFINITY_FIRE;
-    effect.shape = PARTICLE_SHAPE_PROJECTILE;
+    effect.skill.shape = PARTICLE_SHAPE_PROJECTILE;
 
     int32 count;
     f32 min[3];
@@ -1191,21 +1253,21 @@ static void test_particle_skill_size() {
     // 0 is the same as 1
     ParticleEmitter emitter;
     ParticleEffect same = effect;
-    same.size = 1.0f;
-    same.speed = 1.0f;
+    same.skill.size = 1.0f;
+    same.skill.speed = 1.0f;
     static Particle others[PARTICLE_EMITTER_PARTICLES_MAX];
     TEST_TRUE(particle_effect_emitter(&same, same.start + 0.6, &emitter));
     TEST_EQUALS(particle_emitter_particles(&emitter, emitter.position, same.start + 0.6, others, PARTICLE_EMITTER_PARTICLES_MAX), count);
     TEST_MEMORY_EQUALS(others, particle_test_particles[0], sizeof(others[0]) * (size_t) count);
 
     // 1.7 of 7 units after 1 second with a fifth of the speed, the orb is above the ground
-    effect.size = 7.0f;
-    effect.speed = 0.2f;
+    effect.skill.size = 7.0f;
+    effect.skill.speed = 0.2f;
     TEST_TRUE(particle_test_effect_measure(&effect, 1.0, &count, min, max));
     TEST_TRUE(max[0] - min[0] > 3.0f * normal[0]);
     TEST_TRUE(max[0] - min[0] > 2.8f && max[2] < 6.5f);
     ParticleEffect fast = effect;
-    fast.speed = 1.0f;
+    fast.skill.speed = 1.0f;
     TEST_TRUE(particle_test_effect_measure(&fast, 1.0, &count, min, max));
     TEST_TRUE(max[2] > 7.0f);
 
@@ -1215,12 +1277,12 @@ static void test_particle_skill_size() {
     TEST_FALSE(particle_effect_emitter(&effect, effect.start + 6.0, &emitter));
 
     // Beam
-    effect.shape = PARTICLE_SHAPE_BEAM;
-    effect.speed = 1.0f;
-    effect.size = 1.0f;
+    effect.skill.shape = PARTICLE_SHAPE_BEAM;
+    effect.skill.speed = 1.0f;
+    effect.skill.size = 1.0f;
     TEST_TRUE(particle_test_effect_measure(&effect, 1.0, &count, min, max));
     normal[1] = max[1] - min[1];
-    effect.size = 6.0f;
+    effect.skill.size = 6.0f;
     TEST_TRUE(particle_test_effect_measure(&effect, 1.0, &count, min, max));
     TEST_TRUE(max[1] - min[1] > 2.0f * normal[1]);
 
@@ -1236,10 +1298,10 @@ static void test_particle_skill_size() {
 
             for (int32 i = 0; i < (int32) ARRAY_COUNT(FACTORS); ++i) {
                 effect.variant = (byte) skill;
-                effect.shape = (byte) shape;
+                effect.skill.shape = (byte) shape;
                 effect.affinity = (byte) ((skill + i) % PARTICLE_AFFINITY_COUNT);
-                effect.size = FACTORS[i][0];
-                effect.speed = FACTORS[i][1];
+                effect.skill.size = FACTORS[i][0];
+                effect.skill.speed = FACTORS[i][1];
                 TEST_TRUE(particle_effect_emitter(&effect, effect.start + 0.1, &emitter));
                 ParticleEmitterState prepared = emitter.state;
                 particle_emitter_state_prepare(&prepared);
@@ -1272,19 +1334,21 @@ static void test_particle_skill_shapes() {
             effect.yaw = 0.7f;
             effect.kind = PARTICLE_SKILL;
             effect.variant = (byte) skill;
-            effect.shape = (byte) shape;
+            effect.skill.shape = (byte) shape;
 
             // The default settings + other ones
             // The other ones only change the places of the parts, a part of the skills is enough
             for (int32 other = 0; other < (skill % 4 ? 1 : 3); ++other) {
-                effect.distance = other == 1 ? 20.0f : (other == 2 ? 0.5f : 0.0f);
-                effect.parts = other == 1 ? 12 : (other == 2 ? 1 : 0);
+                effect.skill.distance = other == 1 ? 20.0f : (other == 2 ? 0.5f : 0.0f);
+                effect.skill.parts = other == 1 ? 12 : (other == 2 ? 1 : 0);
 
                 ParticleEmitter emitter;
                 TEST_TRUE(particle_effect_emitter(&effect, effect.start + 0.1, &emitter));
-                TEST_EQUALS((int32) emitter.state.shape, shape);
+                TEST_EQUALS((int32) emitter.state.skill.shape, shape);
                 TEST_EQUALS(emitter.state.color_start, PARTICLE_SKILL_LOOKS[skill].color_start);
-                const f64 life = (f64) emitter.state.life;
+                ParticleEmitterState prepared = emitter.state;
+                particle_emitter_state_prepare(&prepared);
+                const f64 life = (f64) prepared.life;
                 const f32 radius = particle_emitter_radius(&emitter);
                 TEST_FALSE(particle_effect_emitter(&effect, effect.start + life + 0.1, &emitter));
 
@@ -1315,8 +1379,20 @@ static void test_particle_skill_shapes() {
                     if (frames % 4) {
                         continue;
                     }
-                    EmitterLight lights[PARTICLE_EMITTER_LIGHTS_MAX];
-                    is_valid &= particle_spell_lights(&emitter, emitter.position, effect.start + age, lights) <= PARTICLE_EMITTER_LIGHTS_MAX;
+                    EmitterLight lights[PARTICLE_EMITTER_LIGHTS_MAX] = {};
+                    const int32 light_count = particle_spell_lights(&emitter, emitter.position, effect.start + age, lights);
+                    is_valid &= light_count <= PARTICLE_EMITTER_LIGHTS_MAX;
+
+                    // Both together are the same as the particles + the lights alone
+                    EmitterLight both_lights[PARTICLE_EMITTER_LIGHTS_MAX] = {};
+                    int32 both_light_count = -1;
+                    is_valid &= particle_spell_particles_lights(
+                        &emitter, emitter.position, effect.start + age,
+                        particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX, both_lights, &both_light_count
+                    ) == count;
+                    is_valid &= both_light_count == light_count
+                        && memcmp(particle_test_particles[0], particle_test_particles[1], sizeof(Particle) * (size_t) count) == 0
+                        && memcmp(lights, both_lights, sizeof(EmitterLight) * (size_t) light_count) == 0;
                 }
                 TEST_TRUE(is_valid);
 
@@ -1338,7 +1414,7 @@ static void test_particle_skill_shapes() {
     TEST_EQUALS_WITH_DELTA(state.life, PARTICLE_SHAPE_LOOKS[PARTICLE_SHAPE_FAN].life, 0.001f);
     TEST_EQUALS_WITH_DELTA(particle_shape_distance(&state), PARTICLE_SHAPE_LOOKS[PARTICLE_SHAPE_FAN].distance, 0.001f);
     particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_COUNT);
-    TEST_EQUALS((int32) state.shape, (int32) PARTICLE_SHAPE_FAN);
+    TEST_EQUALS((int32) state.skill.shape, (int32) PARTICLE_SHAPE_FAN);
     particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_OWN);
     TEST_EQUALS(state.color_start, 0x123456U);
     state.color_start = PARTICLE_DEFAULTS[PARTICLE_SKILL].color_start;
@@ -1360,7 +1436,486 @@ static void test_particle_skill_shapes() {
     TEST_TRUE(is_inside);
 }
 
-// Every element with every shape + the own effect: visible, finite, in the radius, not too many particles
+static int32 particle_test_effect_lights(const ParticleEffect* const effect, f64 age, EmitterLight lights[PARTICLE_EMITTER_LIGHTS_MAX]) {
+    ParticleEmitter emitter;
+
+    return particle_effect_emitter(effect, effect->start + age, &emitter)
+        ? particle_spell_lights(&emitter, emitter.position, effect->start + age, lights) : 0;
+}
+
+// Is a particle close to a position?
+static bool particle_test_effect_reaches(const ParticleEffect* const effect, const ParticleTargets* const targets, f64 age, const f32 position[3]) {
+    ParticleEmitter emitter;
+    if (!particle_effect_emitter(effect, effect->start + age, &emitter)) {
+        return false;
+    }
+    emitter.targets = targets;
+
+    const int32 count = particle_emitter_particles(
+        &emitter, emitter.position, effect->start + age, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX
+    );
+    for (int32 i = 0; i < count; ++i) {
+        if (vec3_distance2(particle_test_particles[0][i].position, position) < 1.2f * 1.2f) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Chain + multiplied projectiles: number of hits, the order of the figures, every figure is reached one after the other
+static void test_particle_skill_jumps() {
+    ParticleEmitterState state = PARTICLE_DEFAULTS[PARTICLE_SKILL];
+    particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_CHAIN);
+    TEST_EQUALS(particle_shape_hits(&state), 5);
+    state.skill.parts = 9;
+    TEST_EQUALS(particle_shape_hits(&state), 9);
+    state.skill.generations = 4;
+    TEST_EQUALS(particle_shape_hits(&state), 9);
+
+    particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_MULTIPLIER);
+    TEST_EQUALS(particle_shape_hits(&state), 1 + 2 + 4 + 8);
+    state.skill.parts = 3;
+    state.skill.generations = 2;
+    TEST_EQUALS(particle_shape_hits(&state), 1 + 3 + 9);
+    state.skill.parts = 1;
+    TEST_EQUALS(particle_shape_hits(&state), 3);
+    state.skill.parts = 100;
+    state.skill.generations = 100;
+    TEST_EQUALS(particle_shape_hits(&state), PARTICLE_SHAPE_HITS_MAX);
+    TEST_EQUALS(particle_shape_generations(&state), PARTICLE_SHAPE_GENERATIONS_MAX);
+
+    // The figures stand in a line, 3 units between two of them, the last one is too far away
+    ParticleTargets line = {};
+    const f32 aim[3] = { 100.0f, 0.0f, 5.0f };
+    static CONSTEXPR f32 PLACES[] = { 11.0f, 5.0f, 25.0f, 8.0f, 14.0f };
+    for (int32 i = 0; i < (int32) ARRAY_COUNT(PLACES); ++i) {
+        const ParticleTarget target = { {100.0f, 0.0f, PLACES[i]}, 0.9f, (uint32) i };
+        particle_targets_add(&line, &target, aim, 100.0f);
+    }
+    const ParticleTarget far_away = { {100.0f, 0.0f, 500.0f}, 0.9f, 99 };
+    particle_targets_add(&line, &far_away, aim, 100.0f);
+    TEST_EQUALS(line.count, (int32) ARRAY_COUNT(PLACES));
+
+    particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_CHAIN);
+    ParticleTargets chain = line;
+    particle_targets_choose(&chain, 0, &state, aim, particle_shape_jump(&state));
+    static CONSTEXPR uint32 ORDER[] = { 1, 3, 0, 4 };
+    for (int32 i = 0; i < (int32) ARRAY_COUNT(ORDER); ++i) {
+        TEST_EQUALS(chain.targets[chain.hits[0][i]].id, ORDER[i]);
+    }
+    TEST_EQUALS((int32) chain.hits[0][4], PARTICLE_TARGET_NONE);
+
+    // The multiplied projectiles never hit the same figure twice in a row, but they come back if there aren't enough figures
+    particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_MULTIPLIER);
+    ParticleTargets tree = line;
+    state.skill.jump = 7.0f;
+    particle_targets_choose(&tree, 0, &state, aim, particle_shape_jump(&state));
+    int32 hit_count = 0;
+    bool is_valid = true;
+    for (int32 i = 1; i < PARTICLE_SHAPE_HITS_MAX; ++i) {
+        const int32 parent = tree.hits[0][(i - 1) / 2];
+        is_valid &= i < particle_shape_hits(&state) || tree.hits[0][i] == PARTICLE_TARGET_NONE;
+        if (tree.hits[0][i] == PARTICLE_TARGET_NONE) {
+            continue;
+        }
+        ++hit_count;
+        is_valid &= parent != PARTICLE_TARGET_NONE && parent != tree.hits[0][i] && ((i & 1) || tree.hits[0][i] != tree.hits[0][i - 1])
+            && vec3_distance2(tree.targets[parent].position, tree.targets[tree.hits[0][i]].position)
+                <= particle_shape_jump(&state) * particle_shape_jump(&state);
+    }
+    TEST_TRUE(is_valid);
+    TEST_TRUE(hit_count > 6);
+
+    // Nobody is in front of the figure
+    ParticleTargets nobody = line;
+    const f32 other_side[3] = { 100.0f, 0.0f, -50.0f };
+    particle_targets_choose(&nobody, 0, &state, other_side, 4.0f);
+    TEST_EQUALS((int32) nobody.hits[0][0], PARTICLE_TARGET_NONE);
+
+    // Only the nearest ones remain, sorted by their distance
+    ParticleTargets crowd = {};
+    for (int32 i = 0; i < 3 * PARTICLE_TARGETS_MAX; ++i) {
+        const ParticleTarget target = { {100.0f, 0.0f, 5.0f + (f32) (i * 7 % (3 * PARTICLE_TARGETS_MAX))}, 0.9f, (uint32) i };
+        particle_targets_add(&crowd, &target, aim, 1000.0f);
+    }
+    TEST_EQUALS(crowd.count, PARTICLE_TARGETS_MAX);
+    is_valid = true;
+    for (int32 i = 0; i < crowd.count; ++i) {
+        is_valid &= fabsf(crowd.targets[i].position[2] - 5.0f - (f32) i) < 0.001f;
+    }
+    TEST_TRUE(is_valid);
+
+    // The skill reaches one figure after the other, also if the emitter is turned + scaled
+    ParticleEffect effect = {};
+    effect.start = 1234.5;
+    effect.strength = 1.5f;
+    effect.yaw = 0.8f;
+    effect.kind = PARTICLE_SKILL;
+    effect.variant = PARTICLE_SKILL_CHAIN_LIGHTNING;
+    effect.skill.shape = PARTICLE_SHAPE_CHAIN;
+    effect.position[0] = 100.0f;
+    const f32* const second = chain.targets[chain.hits[0][1]].position;
+    const f32* const last = chain.targets[chain.hits[0][3]].position;
+    TEST_FALSE(particle_test_effect_reaches(&effect, &chain, 0.3, second));
+    TEST_TRUE(particle_test_effect_reaches(&effect, &chain, 1.0, second));
+    TEST_FALSE(particle_test_effect_reaches(&effect, &chain, 1.0, last));
+    TEST_TRUE(particle_test_effect_reaches(&effect, &chain, 1.6, last));
+    TEST_FALSE(particle_test_effect_reaches(&effect, &chain, 1.6, line.targets[line.count - 1].position));
+
+    // All multipliers + depths, without figures: valid, limited, the last hits are visible until the end
+    int32 count_max = 0;
+    for (int32 multiplier = 1; multiplier <= 12; ++multiplier) {
+        for (int32 generations = 1; generations <= PARTICLE_SHAPE_GENERATIONS_MAX; ++generations) {
+            effect = {};
+            effect.start = 1234.5;
+            effect.strength = 1.0f;
+            effect.kind = PARTICLE_SKILL;
+            effect.variant = (byte) ((multiplier * 7 + generations) % PARTICLE_SKILL_COUNT);
+            effect.affinity = (byte) ((multiplier + generations) % PARTICLE_AFFINITY_COUNT);
+            effect.skill.shape = PARTICLE_SHAPE_MULTIPLIER;
+            effect.skill.parts = (byte) multiplier;
+            effect.skill.generations = (byte) generations;
+            effect.skill.jump = 5.0f;
+
+            ParticleEmitter emitter;
+            TEST_TRUE(particle_effect_emitter(&effect, effect.start, &emitter));
+            TEST_EQUALS(particle_shape_generations(&emitter.state), generations);
+            TEST_EQUALS_WITH_DELTA(particle_shape_jump(&emitter.state), 5.0f, 0.001f);
+            particle_emitter_state_prepare(&emitter.state);
+            is_valid = true;
+            int32 most = 0;
+            for (int32 k = 1; k < 24; ++k) {
+                int32 count;
+                f32 min[3];
+                f32 max[3];
+                EmitterLight lights[PARTICLE_EMITTER_LIGHTS_MAX];
+                const f64 age = (f64) emitter.state.life * (f64) k / 25.0;
+                is_valid &= particle_test_effect_measure(&effect, age, &count, min, max);
+                is_valid &= particle_test_effect_lights(&effect, age, lights) <= PARTICLE_EMITTER_LIGHTS_MAX;
+                most = oms_max(most, count);
+            }
+            TEST_TRUE(is_valid);
+            TEST_TRUE(most > 20);
+            count_max = oms_max(count_max, most);
+        }
+    }
+    TEST_TRUE(count_max < 2500);
+}
+
+// Settings of one modifier, false = there are no more modifiers
+static bool particle_test_modifier_set(ParticleSkillSettings* const skill, int32 modifier) {
+    switch (modifier) {
+        case 0: skill->pierce = 3; break;
+        case 1: skill->flags |= PARTICLE_SKILL_FLAG_RETURNING; break;
+        case 2: skill->homing = 1.0f; skill->pierce = 2; break;
+        case 3: skill->path = PARTICLE_PATH_SPIRAL; skill->swing = 0.8f; break;
+        case 4: skill->path = PARTICLE_PATH_WAVE; skill->swing = 1.0f; break;
+        case 5: skill->orbit = 1.5f; break;
+        case 6: skill->bounces = 3; break;
+        case 7: skill->explosion = 3.0f; break;
+        case 8: skill->ground_time = 3.0f; break;
+        case 9: skill->push = 3.0f; break;
+        case 10: skill->push = -3.0f; break;
+        case 11: skill->fuse = 1.5f; skill->explosion = 2.0f; break;
+        case 12: skill->repeats = 3; skill->repeat_power = 1.3f; break;
+        case 13: skill->repeats = 2; skill->repeat_power = 0.6f; skill->repeat_delay = 0.3f; break;
+        case 14: skill->charge = 1.5f; break;
+        case 15: skill->channel = 3.0f; break;
+        case 16: skill->mirror = PARTICLE_MIRROR_BACK; break;
+        case 17: skill->mirror = PARTICLE_MIRROR_ALL; break;
+        case 18: skill->second_affinity = PARTICLE_AFFINITY_WATER; break;
+        case 19: skill->second_affinity = PARTICLE_AFFINITY_LIGHTNING; skill->flags |= PARTICLE_SKILL_FLAG_ALTERNATING; break;
+        case 20: skill->second_skill = PARTICLE_SKILL_CHAIN_LIGHTNING + 1; break;
+        case 21: {
+            // Everything together
+            *skill = {
+                .homing = 0.5f, .swing = 0.5f, .orbit = 1.0f, .explosion = 2.0f, .ground_time = 2.0f, .push = -3.0f, .fuse = 0.5f,
+                .repeat_delay = 0.5f, .repeat_power = 1.2f, .charge = 1.0f, .channel = 1.0f, .shape = skill->shape, .pierce = 2,
+                .flags = PARTICLE_SKILL_FLAG_RETURNING | PARTICLE_SKILL_FLAG_ALTERNATING, .path = PARTICLE_PATH_SPIRAL,
+                .bounces = 2, .repeats = 2, .mirror = PARTICLE_MIRROR_ALL,
+                .second_affinity = PARTICLE_AFFINITY_FIRE, .second_skill = PARTICLE_SKILL_CHAIN_LIGHTNING + 1
+            };
+        } break;
+        default: return false;
+    }
+
+    return true;
+}
+
+// Every modifier with every shape + without one: valid, in the radius, visible + not too many particles
+static void test_particle_skill_modifiers() {
+    int32 count_max = 0;
+    for (int32 modifier = 0;; ++modifier) {
+        ParticleEffect effect = {};
+        if (!particle_test_modifier_set(&effect.skill, modifier)) {
+            TEST_TRUE(modifier > 16);
+            break;
+        }
+
+        for (int32 shape = 0; shape < PARTICLE_SHAPE_COUNT; ++shape) {
+            effect = {};
+            effect.start = 1234.5;
+            effect.strength = 1.0f;
+            effect.kind = PARTICLE_SKILL;
+            effect.variant = (byte) ((modifier * 11 + shape * 3) % PARTICLE_SKILL_COUNT);
+            effect.affinity = (byte) ((modifier + shape) % PARTICLE_AFFINITY_COUNT);
+            effect.skill.shape = (byte) shape;
+            particle_test_modifier_set(&effect.skill, modifier);
+
+            ParticleEmitter emitter;
+            TEST_TRUE(particle_effect_emitter(&effect, effect.start, &emitter));
+            particle_emitter_state_prepare(&emitter.state);
+            bool is_valid = true;
+            int32 most = 0;
+            int32 visible = 0;
+            for (int32 k = 1; k < 20; ++k) {
+                int32 count;
+                f32 min[3];
+                f32 max[3];
+                EmitterLight lights[PARTICLE_EMITTER_LIGHTS_MAX];
+                const f64 age = (f64) emitter.state.life * (f64) k / 20.0;
+                is_valid &= particle_test_effect_measure(&effect, age, &count, min, max);
+                is_valid &= particle_test_effect_lights(&effect, age, lights) <= PARTICLE_EMITTER_LIGHTS_MAX;
+                most = oms_max(most, count);
+                visible += count > 5;
+            }
+            TEST_TRUE(is_valid);
+            TEST_TRUE(visible >= 8);
+
+            // Everything together can reach the limit of the emitter
+            count_max = modifier < 21 ? oms_max(count_max, most) : count_max;
+        }
+    }
+    TEST_TRUE(count_max < 5000);
+}
+
+// Way of a projectile: it starts + ends at the points, it never jumps + stays above the ground
+static void test_particle_shape_way() {
+    ParticleEmitterState state = PARTICLE_DEFAULTS[PARTICLE_SKILL];
+    particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_VOLLEY);
+    for (int32 modifier = 0; modifier < 7; ++modifier) {
+        for (int32 speed = 0; speed < 3; ++speed) {
+            state.skill = {};
+            state.skill.shape = PARTICLE_SHAPE_VOLLEY;
+            state.skill.speed = 0.5f * (f32) (speed + 1);
+            particle_test_modifier_set(&state.skill, modifier);
+
+            ParticleEmitter emitter = {};
+            emitter.state = state;
+            emitter.scale = 1.0f;
+            ParticleSpell spell = {};
+            spell.emitter = &emitter;
+            spell.state = &emitter.state;
+            spell.rotation = { 0.0f, 0.0f, 0.0f, 1.0f };
+            spell.size = 1.0f;
+
+            ParticleShapeLane lane = {};
+            lane.index = 1;
+            lane.count = 5;
+            lane.from = { 0.5f, 1.2f, 0.4f };
+            lane.to = { -1.0f, 0.9f, 9.0f };
+            lane.hash = 77;
+            ParticleShapeWay way;
+            particle_shape_lane_way(&spell, &lane, &way);
+            const f32 end = particle_way_time(&way);
+            TEST_TRUE(way.legs >= 1 && way.legs <= PARTICLE_WAY_LEGS_MAX);
+            TEST_TRUE(end > 0.0f && end < 20.0f);
+            TEST_TRUE(vec3_distance(particle_way_at(&way, 0.0f), lane.from) < 0.01f);
+            TEST_TRUE(vec3_distance(particle_way_at(&way, end), way.points[way.legs]) < 0.01f);
+            TEST_EQUALS((int32) way.kinds[way.legs], (int32) ((state.skill.flags & PARTICLE_SKILL_FLAG_RETURNING) ? PARTICLE_WAY_CAUGHT : PARTICLE_WAY_HIT));
+
+            bool is_valid = true;
+            v3_f32 last = lane.from;
+            const f32 step_max = 4.0f * PARTICLE_SHAPE_SPEED * oms_max(state.skill.speed, 1.0f) * end / 400.0f + 0.15f;
+            for (int32 i = 1; i <= 400; ++i) {
+                const v3_f32 point = particle_way_at(&way, end * (f32) i / 400.0f);
+                is_valid &= vec3_distance(point, last) < step_max && point.y >= 0.0f;
+                last = point;
+            }
+            TEST_TRUE(is_valid);
+        }
+    }
+}
+
+// Extent of an effect at a time since the cast, false = nothing is visible
+static bool particle_test_box(const ParticleEffect* const effect, f64 age, f32 min[3], f32 max[3]) {
+    int32 count;
+
+    return particle_test_effect_measure(effect, age, &count, min, max) && count;
+}
+
+static f32 particle_test_life(const ParticleEffect* const effect) {
+    ParticleEmitter emitter;
+    if (!particle_effect_emitter(effect, effect->start, &emitter)) {
+        return 0.0f;
+    }
+    particle_emitter_state_prepare(&emitter.state);
+
+    return emitter.state.life;
+}
+
+// Every modifier does what its name says
+static void test_particle_skill_modifiers_effect() {
+    ParticleEffect usual = {};
+    usual.start = 1234.5;
+    usual.strength = 1.0f;
+    usual.kind = PARTICLE_SKILL;
+    usual.variant = PARTICLE_SKILL_CHAIN_LIGHTNING;
+    usual.affinity = PARTICLE_AFFINITY_FIRE;
+    usual.skill.shape = PARTICLE_SHAPE_PROJECTILE;
+    usual.skill.distance = 8.0f;
+    const f32 life = particle_test_life(&usual);
+    f32 min[3];
+    f32 max[3];
+
+    // Charge: nothing reaches the target before its end, the skill starts later
+    ParticleEffect effect = usual;
+    effect.skill.charge = 2.0f;
+    TEST_EQUALS_WITH_DELTA(particle_test_life(&effect), life + 2.0f, 0.01f);
+    TEST_TRUE(particle_test_box(&effect, 1.9, min, max));
+    TEST_TRUE(max[2] < 4.0f);
+    TEST_TRUE(particle_test_box(&effect, 3.2, min, max));
+    TEST_TRUE(max[2] > 7.0f);
+
+    // Orbit: it stays around the figure first
+    effect = usual;
+    effect.skill.orbit = 2.0f;
+    TEST_TRUE(particle_test_box(&effect, 1.5, min, max));
+    TEST_TRUE(max[2] < 4.0f && particle_test_life(&effect) > life + 1.9f);
+
+    // Repetitions, channel
+    effect = usual;
+    effect.skill.repeats = 2;
+    effect.skill.repeat_delay = 1.0f;
+    TEST_EQUALS_WITH_DELTA(particle_test_life(&effect), life + 2.0f, 0.01f);
+    effect = usual;
+    effect.skill.channel = 3.0f;
+    TEST_TRUE(particle_test_life(&effect) > life + 2.0f);
+
+    // Mirror: there is something behind the figure
+    TEST_TRUE(particle_test_box(&usual, 1.0, min, max));
+    TEST_TRUE(min[2] > -4.0f);
+    effect = usual;
+    effect.skill.mirror = PARTICLE_MIRROR_BACK;
+    TEST_TRUE(particle_test_box(&effect, 1.0, min, max));
+    TEST_TRUE(min[2] < -6.0f && max[2] > 6.0f);
+    effect.skill.mirror = PARTICLE_MIRROR_ALL;
+    TEST_TRUE(particle_test_box(&effect, 1.0, min, max));
+    TEST_TRUE(min[0] < -6.0f && max[0] > 6.0f);
+
+    // Explosion after the fuse: larger than the usual hit
+    effect = usual;
+    effect.skill.explosion = 5.0f;
+    effect.skill.fuse = 2.0f;
+    f64 biggest = 0.0;
+    f32 width = 0.0f;
+    for (f64 age = 0.5; age < 5.0; age += 0.05) {
+        if (particle_test_box(&effect, age, min, max) && max[0] - min[0] > width) {
+            width = max[0] - min[0];
+            biggest = age;
+        }
+    }
+    TEST_TRUE(width > 7.0f && biggest > 2.3);
+
+    // Ground effect: the target still burns at the end
+    effect = usual;
+    effect.skill.ground_time = 6.0f;
+    TEST_TRUE(particle_test_box(&effect, 6.0, min, max));
+    TEST_TRUE(min[2] > 5.0f && min[1] > -2.0f && max[1] < 3.0f);
+
+    // Return: it is close to the figure again, after the usual effect has already ended
+    effect = usual;
+    effect.skill.flags |= PARTICLE_SKILL_FLAG_RETURNING;
+    bool is_back = false;
+    bool was_away = false;
+    for (f64 age = 0.3; age < (f64) particle_test_life(&effect); age += 0.02) {
+        ParticleEmitter emitter;
+        TEST_TRUE(particle_effect_emitter(&effect, effect.start + age, &emitter));
+        const int32 count = particle_emitter_particles(
+            &emitter, emitter.position, effect.start + age, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX
+        );
+        int32 close = 0;
+        for (int32 i = 0; i < count; ++i) {
+            close += particle_test_particles[0][i].position[2] < 2.0f;
+        }
+        was_away |= close == 0 && age > 0.6;
+        is_back |= was_away && close > 5;
+    }
+    TEST_TRUE(was_away && is_back);
+}
+
+// Figures + walls on the way of the projectiles
+static void test_particle_skill_lanes() {
+    ParticleEmitterState state = PARTICLE_DEFAULTS[PARTICLE_SKILL];
+    particle_emitter_state_shape_set(&state, PARTICLE_SHAPE_PROJECTILE);
+    state.skill.distance = 10.0f;
+    state.skill.pierce = 1;
+
+    // Order along the way: 2, 0, 3, figure 1 is beside it
+    ParticleTargets targets = {};
+    static CONSTEXPR f32 PLACES[][2] = { {0.3f, 5.0f}, {4.0f, 5.0f}, {-0.2f, 3.0f}, {0.0f, 8.0f} };
+    const f32 position[3] = { 100.0f, 2.0f, 50.0f };
+    targets.count = (int32) ARRAY_COUNT(PLACES);
+    for (int32 i = 0; i < targets.count; ++i) {
+        targets.targets[i] = { {position[0] + PLACES[i][0], position[1], position[2] + PLACES[i][1]}, 0.9f, (uint32) i };
+    }
+
+    v3_f32 from;
+    v3_f32 to;
+    particle_lane_line(&state, 0, 0, &from, &to);
+    TEST_EQUALS_WITH_DELTA(to.z, 10.0f, 0.001f);
+    int32 used[PARTICLE_TARGETS_MAX] = {};
+    particle_targets_lanes_clear(&targets);
+    particle_targets_lane_choose(&targets, &state, 0, position, &from.x, &to.x, 1.0f, used);
+    TEST_EQUALS((int32) targets.lanes[0][0], 2);
+    TEST_EQUALS((int32) targets.lanes[0][1], 0);
+    TEST_EQUALS((int32) targets.lanes[0][2], PARTICLE_TARGET_NONE);
+
+    // More than there are: it flies until its end
+    state.skill.pierce = 5;
+    particle_targets_lanes_clear(&targets);
+    particle_targets_lane_choose(&targets, &state, 0, position, &from.x, &to.x, 1.0f, used);
+    TEST_EQUALS((int32) targets.lanes[0][2], 3);
+    TEST_EQUALS((int32) targets.lanes[0][3], PARTICLE_LANE_POINT);
+    TEST_EQUALS((int32) targets.lanes[0][4], PARTICLE_TARGET_NONE);
+
+    // A wall: the way after it goes to the figure at the side
+    state.skill.pierce = 0;
+    state.skill.bounces = 1;
+    targets.count = 2;
+    targets.targets[0].position[0] = position[0] + 50.0f;
+    const f32 wall[3] = { 0.0f, 1.0f, 5.0f };
+    const f32 side[3] = { 5.0f, 1.0f, 5.0f };
+    particle_targets_lanes_clear(&targets);
+    particle_targets_lane_wall_add(&targets, 0, wall);
+    particle_targets_lane_choose(&targets, &state, 0, position, &from.x, side, 1.0f, used);
+    TEST_EQUALS((int32) targets.lanes[0][0], PARTICLE_LANE_POINT);
+    TEST_EQUALS((int32) targets.lanes[0][1], 1);
+    TEST_EQUALS((int32) targets.lanes[0][2], PARTICLE_TARGET_NONE);
+
+    // Homing: the projectile turns to the figure beside its way, the particles arrive there
+    ParticleEffect effect = {};
+    effect.start = 1234.5;
+    effect.strength = 1.0f;
+    effect.kind = PARTICLE_SKILL;
+    effect.variant = PARTICLE_SKILL_CHAIN_LIGHTNING;
+    effect.skill.shape = PARTICLE_SHAPE_PROJECTILE;
+    effect.skill.distance = 8.0f;
+    effect.skill.homing = 1.0f;
+    memcpy(effect.position, position, sizeof(effect.position));
+    particle_targets_lanes_clear(&targets);
+    memset(used, 0, sizeof(used));
+    state.skill = effect.skill;
+    particle_targets_lane_choose(&targets, &state, 0, position, &from.x, &to.x, 1.0f, used);
+    TEST_EQUALS((int32) targets.lanes[0][0], 1);
+    bool is_reached = false;
+    for (f64 age = 0.3; age < 3.0; age += 0.1) {
+        is_reached |= particle_test_effect_reaches(&effect, &targets, age, targets.targets[1].position);
+    }
+    TEST_TRUE(is_reached);
+}
+
 // An aura never ends, it is close to the ground + stays at the figure, nothing jumps if the figure turns
 static void test_particle_skill_aura() {
     static ParticleTracks tracks;
@@ -1369,7 +1924,7 @@ static void test_particle_skill_aura() {
         ParticleEmitter emitter = particle_test_emitter(PARTICLE_SKILL);
         particle_emitter_state_skill_set(&emitter.state, skill);
         particle_emitter_state_shape_set(&emitter.state, PARTICLE_SHAPE_AURA);
-        emitter.state.is_attached = 1;
+        emitter.state.flags |= PARTICLE_EMITTER_FLAG_ATTACHED;
 
         const f32 camera[3] = { 0.0f, 3.0f, -5.0f };
         const f32 radius = particle_emitter_radius(&emitter);
@@ -1430,9 +1985,9 @@ static void test_particle_skill_ring() {
         effect.strength = 1.0f;
         effect.kind = PARTICLE_SKILL;
         effect.variant = SKILLS[test / (int32) ARRAY_COUNT(SHAPES)];
-        effect.shape = SHAPES[test % (int32) ARRAY_COUNT(SHAPES)];
-        effect.distance = 8.0f;
-        effect.parts = 8;
+        effect.skill.shape = SHAPES[test % (int32) ARRAY_COUNT(SHAPES)];
+        effect.skill.distance = 8.0f;
+        effect.skill.parts = 8;
 
         // Farthest particle in the direction of every attack before the first one hits
         ParticleEmitter emitter;
@@ -1486,7 +2041,7 @@ static void test_particle_warning_affinities() {
 
             ParticleEmitter emitter;
             TEST_TRUE(particle_effect_emitter(&effect, 10.5, &emitter));
-            TEST_TRUE(emitter.state.glow && emitter.state.affinity == affinity && emitter.state.variant == variant);
+            TEST_TRUE((emitter.state.flags & PARTICLE_EMITTER_FLAG_GLOW) && emitter.state.affinity == affinity && emitter.state.variant == variant);
             TEST_EQUALS(
                 emitter.state.color_start,
                 affinity ? PARTICLE_AFFINITY_LOOKS[affinity].color_start : PARTICLE_DEFAULTS[PARTICLE_WARNING].color_start
@@ -1527,13 +2082,15 @@ static void test_particle_skill_affinities() {
                 effect.strength = 1.0f;
                 effect.kind = PARTICLE_SKILL;
                 effect.variant = (byte) skill;
-                effect.shape = (byte) shape;
+                effect.skill.shape = (byte) shape;
                 effect.affinity = (byte) affinity;
 
                 ParticleEmitter emitter;
                 TEST_TRUE(particle_effect_emitter(&effect, effect.start + 0.1, &emitter));
                 TEST_EQUALS(emitter.state.color_start, PARTICLE_AFFINITY_LOOKS[affinity].color_start);
-                const f64 life = (f64) emitter.state.life;
+                ParticleEmitterState prepared = emitter.state;
+                particle_emitter_state_prepare(&prepared);
+                const f64 life = (f64) prepared.life;
                 const f32 radius = particle_emitter_radius(&emitter);
 
                 int32 most = 0;
@@ -1567,7 +2124,7 @@ static void test_particle_skill_affinities() {
 static void test_particle_skill_trail() {
     ParticleEmitter emitter = particle_test_emitter(PARTICLE_SKILL);
     particle_emitter_state_shape_set(&emitter.state, PARTICLE_SHAPE_TRAIL);
-    emitter.state.is_attached = 1;
+    emitter.state.flags |= PARTICLE_EMITTER_FLAG_ATTACHED;
 
     static ParticleTracks tracks;
     f32 position[3] = {};
@@ -1758,6 +2315,173 @@ static void test_particle_effect() {
     }
 }
 
+static ParticleEmitter particle_test_skill(int32 skill, int32 shape) {
+    ParticleEmitter emitter = particle_test_emitter(PARTICLE_SKILL);
+    particle_emitter_state_variant_set(&emitter.state, skill);
+    particle_emitter_state_shape_set(&emitter.state, shape);
+    emitter.is_once = true;
+
+    return emitter;
+}
+
+static bool particle_test_areas_have(const ParticleHitArea* areas, int32 count, f32 x, f32 z, f32 radius) {
+    const f32 position[3] = { 12.0f + x, 3.0f, -7.0f + z };
+    for (int32 i = 0; i < count; ++i) {
+        if (particle_hit_area_has_figure(&areas[i], position, radius, 1.8f)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static ParticleHitArea particle_test_areas[1024];
+
+static void test_particle_hit_areas() {
+    // A figure at the end of the cone is hit, a figure beside or behind it isn't
+    ParticleEmitter emitter = particle_test_skill(PARTICLE_SKILL_DEEP_BREATH, PARTICLE_SHAPE_CONE);
+    ParticleHitArea* const areas = particle_test_areas;
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 1);
+    TEST_EQUALS((int32) areas[0].kind, PARTICLE_HIT_AREA_CONE);
+    TEST_EQUALS(areas[0].length, 5.0f);
+    TEST_TRUE(particle_test_areas_have(areas, 1, 0.0f, 4.9f, 0.0f) && !particle_test_areas_have(areas, 1, 0.0f, 5.4f, 0.3f));
+    TEST_TRUE(particle_test_areas_have(areas, 1, 0.0f, 5.2f, 0.3f) && !particle_test_areas_have(areas, 1, 0.0f, -1.0f, 0.3f));
+    TEST_TRUE(particle_test_areas_have(areas, 1, 2.0f, 3.5f, 0.0f) && !particle_test_areas_have(areas, 1, 3.0f, 3.0f, 0.0f));
+    TEST_TRUE(particle_test_areas_have(areas, 1, 3.0f, 3.0f, 1.0f));
+
+    // It isn't active before the cast + after its end
+    TEST_FALSE(particle_hit_area_is_active(&areas[0]));
+    const uint32 id = areas[0].id;
+    particle_spell_areas(&emitter, 1.0, areas, 1024);
+    TEST_TRUE(particle_hit_area_is_active(&areas[0]) && areas[0].id == id);
+    TEST_EQUALS(particle_spell_areas(&emitter, 100.0, areas, 1024), 1);
+    TEST_FALSE(particle_hit_area_is_active(&areas[0]));
+
+    // Figures above + below
+    const f32 above[3] = { 12.0f, 3.0f + PARTICLE_HIT_AREA_HEIGHT + 0.1f, -4.0f };
+    const f32 below[3] = { 12.0f, 3.0f - PARTICLE_HIT_AREA_DEPTH - 2.0f, -4.0f };
+    TEST_TRUE(!particle_hit_area_has_figure(&areas[0], above, 0.3f, 1.8f) && !particle_hit_area_has_figure(&areas[0], below, 0.3f, 1.8f));
+
+    // All directions
+    emitter.state.skill.mirror = PARTICLE_MIRROR_ALL;
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 4);
+    TEST_TRUE(particle_test_areas_have(areas, 4, 0.0f, -4.0f, 0.0f) && particle_test_areas_have(areas, 4, -4.0f, 0.0f, 0.0f));
+    TEST_FALSE(particle_test_areas_have(areas, 4, 3.0f, 3.0f, 0.0f));
+
+    // The own effect flies along a line, it turns + grows with the emitter
+    emitter = particle_test_skill(PARTICLE_SKILL_DEEP_BREATH, PARTICLE_SHAPE_OWN);
+    emitter.rotation[1] = sinf(0.25f * OMS_PI_F32);
+    emitter.rotation[3] = cosf(0.25f * OMS_PI_F32);
+    emitter.scale = 2.0f;
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 1);
+    TEST_EQUALS((int32) areas[0].kind, PARTICLE_HIT_AREA_LINE);
+    TEST_TRUE(particle_test_areas_have(areas, 1, 17.5f, 1.8f, 0.0f) && !particle_test_areas_have(areas, 1, 17.5f, 2.2f, 0.0f));
+    TEST_FALSE(particle_test_areas_have(areas, 1, 0.0f, 5.0f, 0.0f));
+
+    // A wall is across the way
+    emitter = particle_test_skill(PARTICLE_SKILL_VOLCANO, PARTICLE_SHAPE_WALL);
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 1);
+    TEST_TRUE(particle_test_areas_have(areas, 1, 3.0f, 4.0f, 0.0f) && particle_test_areas_have(areas, 1, -3.0f, 4.0f, 0.0f));
+    TEST_FALSE(particle_test_areas_have(areas, 1, 0.0f, 2.0f, 0.0f));
+
+    // Warnings
+    emitter = particle_test_emitter(PARTICLE_WARNING);
+    particle_emitter_state_variant_set(&emitter.state, PARTICLE_WARNING_LINE);
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 1);
+    TEST_EQUALS_WITH_DELTA(areas[0].length, 2.0f * emitter.state.spread, 0.001f);
+    emitter = particle_test_emitter(PARTICLE_METEOR);
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 0);
+}
+
+static void test_particle_hit_areas_settings() {
+    ParticleHitArea* const areas = particle_test_areas;
+    ParticleEmitter emitter = particle_test_skill(PARTICLE_SKILL_DEEP_BREATH, PARTICLE_SHAPE_CONE);
+
+    // Only the area changes, the effect stays the same
+    const f32 camera[3] = { 12.0f, 8.0f, -20.0f };
+    const int32 count = particle_spell_particles(&emitter, camera, 1.0, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX);
+    emitter.state.skill.hit_length = 2.0f;
+    emitter.state.skill.hit_width = 0.5f;
+    emitter.state.skill.hit_offset = 1.0f;
+    TEST_EQUALS(particle_spell_particles(&emitter, camera, 1.0, particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX), count);
+    TEST_TRUE(memcmp(particle_test_particles[0], particle_test_particles[1], sizeof(Particle) * (size_t) count) == 0);
+    TEST_EQUALS(particle_spell_areas(&emitter, 1.0, areas, 1024), 1);
+    TEST_TRUE(particle_test_areas_have(areas, 1, 0.0f, 10.9f, 0.0f) && !particle_test_areas_have(areas, 1, 0.0f, 0.9f, 0.0f));
+    TEST_EQUALS_WITH_DELTA(areas[0].width, 0.5f * PARTICLE_HIT_AREA_CONE_ANGLE, 0.001f);
+
+    emitter.state.skill.hit_area = PARTICLE_HIT_AREA_NONE;
+    TEST_EQUALS(particle_spell_areas(&emitter, 1.0, areas, 1024), 0);
+
+    // One line instead of all circles of a volley, the explosions have their own area
+    emitter = particle_test_skill(PARTICLE_SKILL_MISSILES, PARTICLE_SHAPE_VOLLEY);
+    emitter.state.skill.parts = 5;
+    emitter.state.skill.explosion = 3.0f;
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 10);
+    emitter.state.skill.hit_area = PARTICLE_HIT_AREA_LINE;
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 6);
+    int32 lines = 0;
+    for (int32 i = 0; i < 6; ++i) {
+        lines += areas[i].kind == PARTICLE_HIT_AREA_LINE && areas[i].use == PARTICLE_HIT_USE_SKILL && areas[i].length == 7.0f;
+    }
+    TEST_EQUALS(lines, 1);
+
+    // The circle is at the target
+    emitter.state.skill.hit_area = PARTICLE_HIT_AREA_CIRCLE;
+    emitter.state.skill.explosion = 0.0f;
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 1024), 1);
+    TEST_TRUE(particle_test_areas_have(areas, 1, 0.0f, 7.0f, 0.0f) && !particle_test_areas_have(areas, 1, 0.0f, 0.0f, 0.0f));
+
+    // The list can be too small
+    emitter = particle_test_skill(PARTICLE_SKILL_MISSILES, PARTICLE_SHAPE_RING_ATTACKS);
+    TEST_EQUALS(particle_spell_areas(&emitter, 0.0, areas, 3), 3);
+}
+
+// By default the areas are the ones of the effect: almost everything close to the ground is inside of an area
+static void test_particle_hit_areas_effect() {
+    const f32 camera[3] = { 12.0f, 8.0f, -20.0f };
+    const uint32 shapes = PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_OWN) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_CONE)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_SKY_AREA) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_AREA)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_WALL) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_LINE)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_SHIELD) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_TARGET)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_SCATTER) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_PROJECTILE)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_VOLLEY) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_BEAM)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_CONE) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_FAN)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_GROUND_RING) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_TRAIL)
+        | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_NOVA) | PARTICLE_SHAPE_BIT(PARTICLE_SHAPE_AURA);
+    for (int32 skill = 0; skill < PARTICLE_SKILL_COUNT; ++skill) {
+        for (int32 shape = 0; shape < PARTICLE_SHAPE_COUNT; ++shape) {
+            const ParticleEmitter emitter = particle_test_skill(skill, shape);
+            const int32 areas = particle_spell_areas(&emitter, 0.5, particle_test_areas, 1024);
+            TEST_TRUE(areas > 0 && areas < 1024);
+
+            // Something that flies isn't in the area until it hits
+            const ParticleSkillHitLook* const look = particle_skill_hit_look(skill);
+            if (!((shapes >> shape) & 1U) || (!shape && look && look->kind == PARTICLE_HIT_AREA_CIRCLE)) {
+                continue;
+            }
+
+            int32 all = 0;
+            int32 inside = 0;
+            ParticleEmitterState prepared = emitter.state;
+            particle_emitter_state_prepare(&prepared);
+            for (int32 step = 1; step < 4; ++step) {
+                const int32 count = particle_spell_particles(
+                    &emitter, camera, (f64) prepared.life * (f64) step / 4.0, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX
+                );
+                for (int32 i = 0; i < count; ++i) {
+                    const f32* const position = particle_test_particles[0][i].position;
+                    if (position[1] > 3.0f + PARTICLE_HIT_AREA_HEIGHT || particle_test_particles[0][i].color[3] < 0.1f) {
+                        continue;
+                    }
+                    ++all;
+                    inside += particle_test_areas_have(particle_test_areas, areas, position[0] - 12.0f, position[2] + 7.0f, 0.4f);
+                }
+            }
+            TEST_TRUE((f32) inside >= 0.7f * (f32) all);
+        }
+    }
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -1791,6 +2515,11 @@ int main() {
     TEST_RUN(test_particle_spell_variants);
     TEST_RUN(test_particle_skills);
     TEST_RUN(test_particle_skill_shapes);
+    TEST_RUN(test_particle_skill_jumps);
+    TEST_RUN(test_particle_shape_way);
+    TEST_RUN(test_particle_skill_modifiers);
+    TEST_RUN(test_particle_skill_modifiers_effect);
+    TEST_RUN(test_particle_skill_lanes);
     TEST_RUN(test_particle_skill_size);
     TEST_RUN(test_particle_skill_affinities);
     TEST_RUN(test_particle_warning_affinities);
@@ -1799,6 +2528,9 @@ int main() {
     TEST_RUN(test_particle_skill_trail);
     TEST_RUN(test_particle_plane_pack);
     TEST_RUN(test_particle_track);
+    TEST_RUN(test_particle_hit_areas);
+    TEST_RUN(test_particle_hit_areas_settings);
+    TEST_RUN(test_particle_hit_areas_effect);
 
     TEST_FINALIZE();
 

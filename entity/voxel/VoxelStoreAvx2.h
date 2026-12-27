@@ -29,11 +29,26 @@ FORCE_INLINE
 __m256i voxel_table_lookup_32(const uint8* const table, __m256i v) NO_EXCEPT
 {
     const __m256i high = _mm256_set1_epi8(0x70);
-    const __m256i first = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) table)), _mm256_adds_epu8(v, high));
-    const __m256i second = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 16))), _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(16)), high));
-    const __m256i third = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 32))), _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(32)), high));
-    const __m256i fourth = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 48))), _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(48)), high));
-    const __m256i fifth = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 64))), _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(64)), high));
+    const __m256i first = _mm256_shuffle_epi8(
+        _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) table)),
+        _mm256_adds_epu8(v, high)
+    );
+    const __m256i second = _mm256_shuffle_epi8(
+        _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 16))),
+        _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(16)), high)
+    );
+    const __m256i third = _mm256_shuffle_epi8(
+        _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 32))),
+        _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(32)), high)
+    );
+    const __m256i fourth = _mm256_shuffle_epi8(
+        _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 48))),
+        _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(48)), high)
+    );
+    const __m256i fifth = _mm256_shuffle_epi8(
+        _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) (table + 64))),
+        _mm256_adds_epu8(_mm256_xor_si256(v, _mm256_set1_epi8(64)), high)
+    );
 
     return _mm256_or_si256(_mm256_or_si256(_mm256_or_si256(first, second), _mm256_or_si256(third, fourth)), fifth);
 }

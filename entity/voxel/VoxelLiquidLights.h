@@ -105,7 +105,10 @@ void voxel_liquid_light_create(
     light->kind = (uint32) cell->kind;
 
     // The square root keeps single voxels visible
-    light->strength = sqrtf(oms_min((f32) cell->faces / (f32) (VOXEL_LIQUID_LIGHT_CELL * VOXEL_LIQUID_LIGHT_CELL), 1.0f));
+    light->strength = sqrtf(oms_min(
+        (f32) cell->faces / (f32) (VOXEL_LIQUID_LIGHT_CELL * VOXEL_LIQUID_LIGHT_CELL),
+        1.0f
+    ));
 
     const bool has_direction = length * inv >= VOXEL_LIQUID_LIGHT_DIRECTION_MIN;
     f32 behind = 0.0f;
@@ -138,7 +141,8 @@ int32 voxel_liquid_lights_find(
     VoxelLiquidLight* const __restrict lights, int32 max
 ) NO_EXCEPT
 {
-    CONSTEXPR int32 CELLS = VOXEL_LIQUID_LIGHT_CHUNK_CELLS * VOXEL_LIQUID_LIGHT_CHUNK_CELLS * VOXEL_LIQUID_LIGHT_CHUNK_CELLS;
+    CONSTEXPR int32 CELLS = VOXEL_LIQUID_LIGHT_CHUNK_CELLS * VOXEL_LIQUID_LIGHT_CHUNK_CELLS
+        * VOXEL_LIQUID_LIGHT_CHUNK_CELLS;
 
     // Different liquids can be in the same cell
     VoxelLiquidLightCell cells[CELLS * VOXEL_LIQUID_GLOW_COUNT] = {};
@@ -148,7 +152,9 @@ int32 voxel_liquid_lights_find(
 
     for (int32 i = 0; i <= face_count; ++i) {
         const VoxelLiquidFace* const face = i < face_count ? &faces[i] : NULL;
-        const int32 kind = face ? (int32) ((face->data >> VOXEL_LIQUID_FACE_KIND_SHIFT) & VOXEL_LIQUID_FACE_KIND_MASK) : VOXEL_LIQUID_NONE;
+        const int32 kind = face
+            ? (int32) ((face->data >> VOXEL_LIQUID_FACE_KIND_SHIFT) & VOXEL_LIQUID_FACE_KIND_MASK)
+            : VOXEL_LIQUID_NONE;
         const int32 direction = face ? (int32) (face->data & 7) : 0;
 
         // Faces towards the ground don't light up anything that is visible
@@ -189,7 +195,10 @@ int32 voxel_liquid_lights_find(
         int32 length = (int32) ((face->data >> VOXEL_LIQUID_FACE_LENGTH_SHIFT) & 31) + 1;
         v3_int32 voxel = face->voxel;
         while (length > 0) {
-            const int32 part = oms_min(length, VOXEL_LIQUID_LIGHT_CELL - (voxel.vec[row] & (VOXEL_LIQUID_LIGHT_CELL - 1)));
+            const int32 part = oms_min(
+                length,
+                VOXEL_LIQUID_LIGHT_CELL - (voxel.vec[row] & (VOXEL_LIQUID_LIGHT_CELL - 1))
+            );
 
             v3_f32 center;
             v3_f32 half;
@@ -255,7 +264,9 @@ int32 voxel_liquid_layer_lights_find(
         for (int32 x = -STEP; x < VOXEL_LIQUID_LIGHT_CELL + STEP; x += STEP) {
             int32 kind;
             const int32 level = voxel_terrain_surface_liquid(surface, cell_x + x, cell_z + z, &kind);
-            if (!voxel_liquid_is_glowing(kind) || voxel_terrain_surface_height(surface, cell_x + x, cell_z + z) >= level) {
+            if (!voxel_liquid_is_glowing(kind)
+                || voxel_terrain_surface_height(surface, cell_x + x, cell_z + z) >= level
+            ) {
                 is_shore = true;
                 continue;
             }

@@ -17,13 +17,22 @@
 #include "Entity.h"
 
 inline
-void ecs_create(EntityComponentSystem* ecs, BufferMemory* const buf, int32 entity_type_count, int32 component_type_count)
+void ecs_create(
+    EntityComponentSystem* ecs,
+    BufferMemory* const buf,
+    int32 entity_type_count,
+    int32 component_type_count
+)
 {
     ecs->entity_type_count = entity_type_count;
     ecs->entities = (ChunkMemory *) memory_get(buf, sizeof(ChunkMemory) * entity_type_count, ASSUMED_CACHE_LINE_SIZE);
 
     ecs->component_type_count = component_type_count;
-    ecs->components = (ChunkMemory *) memory_get(buf, sizeof(ChunkMemory) * component_type_count, ASSUMED_CACHE_LINE_SIZE);
+    ecs->components = (ChunkMemory *) memory_get(
+        buf,
+        sizeof(ChunkMemory) * component_type_count,
+        ASSUMED_CACHE_LINE_SIZE
+    );
 }
 
 inline
@@ -74,7 +83,11 @@ Entity* ecs_reserve_entity(EntityComponentSystem* ecs, uint32 entity_type)
     return entity;
 }
 
-Entity* ecs_insert_entity(EntityComponentSystem* __restrict ecs, const Entity* __restrict entity_temp, int32 entity_type)
+Entity* ecs_insert_entity(
+    EntityComponentSystem* __restrict ecs,
+    const Entity* __restrict entity_temp,
+    int32 entity_type
+)
 {
     ChunkMemory* mem = &ecs->entities[entity_type];
     int32 free_entity = chunk_reserve_one(mem);

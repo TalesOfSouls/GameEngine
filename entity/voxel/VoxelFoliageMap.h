@@ -300,7 +300,10 @@ bool voxel_foliage_map_row_update(
                     const __m256i grass_type = _mm256_cvtepi8_epi16(_mm_cmpeq_epi8(
                         _mm_loadu_si128((const __m128i *) (types + i)), _mm_set1_epi8((char) VOXEL_GRASS)
                     ));
-                    const __m256i grass = _mm256_andnot_si256(_mm256_srai_epi16(h, 15), _mm256_and_si256(above, grass_type));
+                    const __m256i grass = _mm256_andnot_si256(
+                        _mm256_srai_epi16(h, 15),
+                        _mm256_and_si256(above, grass_type)
+                    );
 
                     patch_flags[i >> 4] |= (uint8) !_mm256_testz_si256(grass, grass);
 
@@ -343,7 +346,10 @@ bool voxel_foliage_map_row_update(
                 _mm_cmpeq_epi16(liquid, _mm_setzero_si128()),
                 _mm_srai_epi16(_mm_and_si128(base, level), 15)
             );
-            const __m128i above = _mm_or_si128(dry, _mm_cmpeq_epi16(_mm_subs_epu16(level, surface), _mm_setzero_si128()));
+            const __m128i above = _mm_or_si128(
+                dry,
+                _mm_cmpeq_epi16(_mm_subs_epu16(level, surface), _mm_setzero_si128())
+            );
             const __m128i grass_type = _mm_cvtepi8_epi16(_mm_cmpeq_epi8(
                 _mm_loadl_epi64((const __m128i *) (types + i)), _mm_set1_epi8((char) VOXEL_GRASS)
             ));
@@ -509,11 +515,19 @@ void voxel_foliage_map_update(
         int32 origin_z = foliage->origin_z;
 
         if (!foliage->valid
-            || cam_x - origin_x < VOXEL_FOLIAGE_MAP_MARGIN || origin_x + VOXEL_FOLIAGE_MAP_DIM - cam_x <= VOXEL_FOLIAGE_MAP_MARGIN
-            || cam_z - origin_z < VOXEL_FOLIAGE_MAP_MARGIN || origin_z + VOXEL_FOLIAGE_MAP_DIM - cam_z <= VOXEL_FOLIAGE_MAP_MARGIN
+            || cam_x - origin_x < VOXEL_FOLIAGE_MAP_MARGIN
+            || origin_x + VOXEL_FOLIAGE_MAP_DIM - cam_x <= VOXEL_FOLIAGE_MAP_MARGIN
+            || cam_z - origin_z < VOXEL_FOLIAGE_MAP_MARGIN
+            || origin_z + VOXEL_FOLIAGE_MAP_DIM - cam_z <= VOXEL_FOLIAGE_MAP_MARGIN
         ) {
-            origin_x = (voxel_floor_div(cam_x, VOXEL_FOLIAGE_MAP_BLOCK) - VOXEL_FOLIAGE_MAP_BLOCKS / 2) * VOXEL_FOLIAGE_MAP_BLOCK;
-            origin_z = (voxel_floor_div(cam_z, VOXEL_FOLIAGE_MAP_BLOCK) - VOXEL_FOLIAGE_MAP_BLOCKS / 2) * VOXEL_FOLIAGE_MAP_BLOCK;
+            origin_x = (voxel_floor_div(
+                cam_x,
+                VOXEL_FOLIAGE_MAP_BLOCK
+            ) - VOXEL_FOLIAGE_MAP_BLOCKS / 2) * VOXEL_FOLIAGE_MAP_BLOCK;
+            origin_z = (voxel_floor_div(
+                cam_z,
+                VOXEL_FOLIAGE_MAP_BLOCK
+            ) - VOXEL_FOLIAGE_MAP_BLOCKS / 2) * VOXEL_FOLIAGE_MAP_BLOCK;
         }
 
         // Read before the comparison: changes during the comparison are caught by the next one
@@ -544,11 +558,22 @@ void voxel_foliage_map_update(
 
     // The whole window is compared: the texels that wrapped around still contain the columns that left the window,
     // they differ and are marked dirty, identical ones don't have to be uploaded
-    const int32 row_end = oms_min(foliage->compare_row + VOXEL_FOLIAGE_MAP_UPDATE_ROWS, (int32) VOXEL_FOLIAGE_MAP_BLOCKS);
+    const int32 row_end = oms_min(
+        foliage->compare_row + VOXEL_FOLIAGE_MAP_UPDATE_ROWS,
+        (int32) VOXEL_FOLIAGE_MAP_BLOCKS
+    );
     for (; foliage->compare_row < row_end; ++foliage->compare_row) {
         const int32 z0 = foliage->compare_z + foliage->compare_row * VOXEL_FOLIAGE_MAP_BLOCK;
 
-        uint64 blocks = voxel_foliage_map_blocks_update(foliage, surface, base_x, base_z, foliage->compare_x, z0, steps);
+        uint64 blocks = voxel_foliage_map_blocks_update(
+            foliage,
+            surface,
+            base_x,
+            base_z,
+            foliage->compare_x,
+            z0,
+            steps
+        );
         if (foliage->compare_full) {
             blocks = ~0ULL >> (64 - VOXEL_FOLIAGE_MAP_BLOCKS);
         }

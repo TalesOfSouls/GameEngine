@@ -53,7 +53,10 @@ f32_4 world_noise_gradient4(const f32 table[8], int32_4 hash) NO_EXCEPT
 
     #if defined(__ARM_NEON)
         // Byte indices of the f32
-        const uint8x16x2_t bytes = { { vreinterpretq_u8_f32(vld1q_f32(table)), vreinterpretq_u8_f32(vld1q_f32(table + 4)) } };
+        const uint8x16x2_t bytes = { {
+            vreinterpretq_u8_f32(vld1q_f32(table)),
+            vreinterpretq_u8_f32(vld1q_f32(table + 4))
+        } };
         const int32x4_t index = vaddq_s32(
             vmulq_s32((hash & 7).s, vdupq_n_s32(0x04040404)),
             vdupq_n_s32(0x03020100)
@@ -108,7 +111,13 @@ int32_4 world_hash4(int32_4 x, int32 zs) NO_EXCEPT
  * @return int32 Number of finished positions
  */
 inline
-int32 world_noise_row4(const f64* const __restrict x, int32 count, f64 z, uint32 seed, f32* const __restrict out) NO_EXCEPT
+int32 world_noise_row4(
+    const f64* const __restrict x,
+    int32 count,
+    f64 z,
+    uint32 seed,
+    f32* const __restrict out
+) NO_EXCEPT
 {
     const f64 fz = floor(z);
     const int32 iz = (int32) (int64) fz;

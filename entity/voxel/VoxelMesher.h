@@ -62,7 +62,11 @@ struct VoxelMeshInput {
  * @return bool false if the chunk itself is not in memory
  */
 inline
-bool voxel_mesh_input(VoxelStore* const __restrict store, v3_int32 chunk, VoxelMeshInput* const __restrict input) NO_EXCEPT
+bool voxel_mesh_input(
+    VoxelStore* const __restrict store,
+    v3_int32 chunk,
+    VoxelMeshInput* const __restrict input
+) NO_EXCEPT
 {
     const VoxelSlot* const slot = voxel_store_chunk(store, chunk);
     if (!slot) {
@@ -405,7 +409,13 @@ struct VoxelMeshColumns {
  * @return const uint8* Voxels or NULL
  */
 static inline
-const uint8* voxel_mesh_source(const VoxelMeshInput* const __restrict input, int32 dx, int32 dy, int32 dz, int32* const __restrict type) NO_EXCEPT
+const uint8* voxel_mesh_source(
+    const VoxelMeshInput* const __restrict input,
+    int32 dx,
+    int32 dy,
+    int32 dz,
+    int32* const __restrict type
+) NO_EXCEPT
 {
     const int32 outside = (dx != 0) + (dy != 0) + (dz != 0);
     if (outside == 0) {
@@ -535,7 +545,9 @@ void voxel_mesh_columns_build(
             const uint8* const voxels = voxel_mesh_source(input, dx, layer, 0, &type);
 
             const uint32 known = voxels || type != VOXEL_UNKNOWN ? 0xFFFFFFFF : 0;
-            const uint32 uniform = !voxels && known && tables->surface[voxel_mesh_table_index((uint8) type)] ? 0xFFFFFFFF : 0;
+            const uint32 uniform = !voxels && known && tables->surface[voxel_mesh_table_index((uint8) type)]
+                ? 0xFFFFFFFF
+                : 0;
 
             for (int32 i = 0; i < apron; ++i) {
                 // Column x of the mesh chunk: -apron .. -1 or CHUNK_SIZE .. CHUNK_SIZE + apron - 1

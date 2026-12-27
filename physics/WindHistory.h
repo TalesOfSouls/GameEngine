@@ -1,5 +1,5 @@
 /**
- * Wind of the last seconds, used by effects whose position is a function of their age (particle/ParticleEmitter.h)
+ * Wind of the last seconds, used by effects whose position is a function of their age (particle/ParticleEmitterParticles.h)
  *
  * Multiplying the current wind with the age would move everything that is already flying with every gust. The history
  * stores the distance the wind has covered since the start -> the difference of two times is the way in between,

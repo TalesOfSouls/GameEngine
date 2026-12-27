@@ -239,7 +239,9 @@ bool world_tile_cache_open(WorldTileCache* const __restrict cache, const char* c
 
     valid = valid
         && file_read_at(fh, header->tile_table_offset, cache->tiles, table_size) == table_size
-        && (feature_size == 0 || file_read_at(fh, header->feature_offset, cache->features, feature_size) == feature_size);
+        && (feature_size == 0
+            || file_read_at(fh, header->feature_offset, cache->features, feature_size) == feature_size
+        );
 
     for (int32 i = 0; valid && i < header->tile_count; ++i) {
         const WorldSourceTile* const tile = &cache->tiles[i];

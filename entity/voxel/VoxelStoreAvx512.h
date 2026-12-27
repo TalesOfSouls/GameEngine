@@ -30,11 +30,26 @@ FORCE_INLINE
 __m512i voxel_table_lookup_64(const uint8* const table, __m512i v) NO_EXCEPT
 {
     const __m512i high = _mm512_set1_epi8(0x70);
-    const __m512i first = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) table)), _mm512_adds_epu8(v, high));
-    const __m512i second = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 16))), _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(16)), high));
-    const __m512i third = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 32))), _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(32)), high));
-    const __m512i fourth = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 48))), _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(48)), high));
-    const __m512i fifth = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 64))), _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(64)), high));
+    const __m512i first = _mm512_shuffle_epi8(
+        _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) table)),
+        _mm512_adds_epu8(v, high)
+    );
+    const __m512i second = _mm512_shuffle_epi8(
+        _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 16))),
+        _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(16)), high)
+    );
+    const __m512i third = _mm512_shuffle_epi8(
+        _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 32))),
+        _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(32)), high)
+    );
+    const __m512i fourth = _mm512_shuffle_epi8(
+        _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 48))),
+        _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(48)), high)
+    );
+    const __m512i fifth = _mm512_shuffle_epi8(
+        _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) (table + 64))),
+        _mm512_adds_epu8(_mm512_xor_si512(v, _mm512_set1_epi8(64)), high)
+    );
 
     return _mm512_or_si512(_mm512_or_si512(_mm512_or_si512(first, second), _mm512_or_si512(third, fourth)), fifth);
 }

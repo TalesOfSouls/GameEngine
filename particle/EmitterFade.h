@@ -11,12 +11,7 @@
 
 #include "../stdlib/Stdlib.h"
 #include <math.h>
-
-// The emitters fade out over the last part of the distance (0.0 - 1.0), a short distance needs a min. length [world units]
-// otherwise the player passes it within a moment. The max. part keeps the emitter fully visible from nearby
-#define EMITTER_FADE 0.3f
-#define EMITTER_FADE_LENGTH_MIN 6.0f
-#define EMITTER_FADE_MAX 0.6f
+#include "ParticleConfig.h"
 
 /**
  * Visibility of particles + lights at the end of their distance, eases in + out

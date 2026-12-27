@@ -36,7 +36,7 @@
 #include "UITooltip.cpp"
 
 // Max. amount of named elements (if the hash map wasn't initialized by loading a binary layout)
-#define UI_LAYOUT_DEFAULT_ELEMENT_COUNT 1024
+#define UI_LAYOUT_DEFAULT_ELEMENT_COUNT 2048
 
 /**
  * (Re-)initializes the hash map for element names in layout->data

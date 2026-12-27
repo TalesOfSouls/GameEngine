@@ -80,7 +80,9 @@ int32 voxel_liquid_face_data(
     const int32 neighbor = voxel_store_get(voxels, n.x, n.y, n.z);
     if (neighbor == VOXEL_UNKNOWN
         || (voxel_flags((uint32) neighbor) & VOXEL_FLAG_OCCLUDES)
-        || (voxel_is_liquid((uint32) neighbor) && voxel_liquid_face_priority(neighbor) >= voxel_liquid_face_priority(type))
+        || (voxel_is_liquid((uint32) neighbor)
+            && voxel_liquid_face_priority(neighbor) >= voxel_liquid_face_priority(type)
+        )
     ) {
         return -1;
     }

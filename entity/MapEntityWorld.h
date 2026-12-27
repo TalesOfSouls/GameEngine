@@ -156,7 +156,12 @@ struct MapEntityWorld {
  * @return void
  */
 inline
-void map_entity_world_init(MapEntityWorld* const __restrict world, byte* const __restrict memory, size_t size, int32 slot_count) NO_EXCEPT
+void map_entity_world_init(
+    MapEntityWorld* const __restrict world,
+    byte* const __restrict memory,
+    size_t size,
+    int32 slot_count
+) NO_EXCEPT
 {
     const size_t slot_size = ALIGN_UP(sizeof(int32) * slot_count, 64);
     ASSERT_TRUE(size > slot_size && (size - slot_size) / 2 < UINT32_MAX);
@@ -266,7 +271,10 @@ void map_entity_spawn(
  * @return void
  */
 inline
-void map_entity_world_sync(MapEntityWorld* const __restrict world, const MapEntitySource* const __restrict source) NO_EXCEPT
+void map_entity_world_sync(
+    MapEntityWorld* const __restrict world,
+    const MapEntitySource* const __restrict source
+) NO_EXCEPT
 {
     if (world->is_synced && world->objects_version == source->version) {
         return;
@@ -421,7 +429,11 @@ void map_entity_world_update(
  * @return void
  */
 inline
-void map_entity_restart(MapEntityWorld* const __restrict world, const MapEntitySource* const __restrict source, int32 slot) NO_EXCEPT
+void map_entity_restart(
+    MapEntityWorld* const __restrict world,
+    const MapEntitySource* const __restrict source,
+    int32 slot
+) NO_EXCEPT
 {
     if (slot < 0 || slot >= source->count || world->of_slot[slot] < 0) {
         return;

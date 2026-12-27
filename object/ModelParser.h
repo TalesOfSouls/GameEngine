@@ -515,7 +515,10 @@ void model_assign_memory(ModelFile* file, byte* memory) NO_EXCEPT
     file->events = (ModelEvent *) model_carve(&pos, sizeof(ModelEvent) * file->event_count);
     file->hitboxes = (ModelHitbox *) model_carve(&pos, sizeof(ModelHitbox) * file->hitbox_count);
     file->shapes = (ModelShape *) model_carve(&pos, sizeof(ModelShape) * file->shape_count);
-    file->particle_systems = (ModelParticleSystem *) model_carve(&pos, sizeof(ModelParticleSystem) * file->particle_system_count);
+    file->particle_systems = (ModelParticleSystem *) model_carve(
+        &pos,
+        sizeof(ModelParticleSystem) * file->particle_system_count
+    );
     file->vertices = model_carve(&pos, (uint64) file->vertex_stride * file->vertex_count);
     file->indices = (uint32 *) model_carve(&pos, sizeof(uint32) * file->index_count);
     file->meshes = (ModelMesh *) model_carve(&pos, sizeof(ModelMesh) * file->mesh_count);
@@ -674,8 +677,12 @@ bool model_line_vertex(ModelParser* p) NO_EXCEPT
         file->bounds_max = position;
     } else {
         for (int32 i = 0; i < 3; ++i) {
-            file->bounds_min.vec[i] = position.vec[i] < file->bounds_min.vec[i] ? position.vec[i] : file->bounds_min.vec[i];
-            file->bounds_max.vec[i] = position.vec[i] > file->bounds_max.vec[i] ? position.vec[i] : file->bounds_max.vec[i];
+            file->bounds_min.vec[i] = position.vec[i] < file->bounds_min.vec[i]
+                ? position.vec[i]
+                : file->bounds_min.vec[i];
+            file->bounds_max.vec[i] = position.vec[i] > file->bounds_max.vec[i]
+                ? position.vec[i]
+                : file->bounds_max.vec[i];
         }
     }
 
@@ -1758,12 +1765,16 @@ bool model_line_particle(ModelParser* p, uint64 key) NO_EXCEPT
                 pfx->shape_param = {};
                 switch (model_token_key(&tok)) {
                     case model_key("point"): pfx->shape = MODEL_EMITTER_POINT; return true;
-                    case model_key("sphere"): pfx->shape = MODEL_EMITTER_SPHERE; return model_read_f32(p, &pfx->shape_param.x);
+                    case model_key("sphere"):
+                        pfx->shape = MODEL_EMITTER_SPHERE;
+                        return model_read_f32(p, &pfx->shape_param.x);
                     case model_key("cone"):
                         pfx->shape = MODEL_EMITTER_CONE;
                         return model_read_f32(p, &pfx->shape_param.x)
                             && model_read_f32_optional(p, &pfx->shape_param.y, 0.0f);
-                    case model_key("box"): pfx->shape = MODEL_EMITTER_BOX; return model_read_f32_array(p, pfx->shape_param.vec, 3);
+                    case model_key("box"):
+                        pfx->shape = MODEL_EMITTER_BOX;
+                        return model_read_f32_array(p, pfx->shape_param.vec, 3);
                     default: return model_error(p, "Unknown emitter shape (point, sphere, cone, box)");
                 }
             }

@@ -14,7 +14,7 @@
 #include "../stdlib/Stdlib.h"
 #include "ObjectTransform.h"
 
-#define MAP_OBJECT_PROPERTY_SIZE 128
+#define MAP_OBJECT_PROPERTY_SIZE 224
 #define MAP_OBJECT_META_SIZE 16
 
 // Max. drag coefficient of an object (MapObject::drag)
@@ -77,7 +77,7 @@ struct MapObject {
     // Optional name/tag (null terminated)
     char meta[MAP_OBJECT_META_SIZE];
 };
-static_assert(sizeof(MapObject) == 224, "Object record size changed");
+static_assert(sizeof(MapObject) == 320, "Object record size changed");
 
 /**
  * Initializes an object with the default transform
@@ -90,7 +90,12 @@ static_assert(sizeof(MapObject) == 224, "Object record size changed");
  * @return void
  */
 inline
-void map_object_init(MapObject* const __restrict object, int32 type, const f32* const __restrict position, f32 yaw) NO_EXCEPT
+void map_object_init(
+    MapObject* const __restrict object,
+    int32 type,
+    const f32* const __restrict position,
+    f32 yaw
+) NO_EXCEPT
 {
     ZERO_PTR(object);
     object->type = (uint32) type;

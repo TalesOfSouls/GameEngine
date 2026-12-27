@@ -103,7 +103,11 @@ const ModelHitbox* model_find_hitbox(const ModelLibrary* lib, uint32 id, const M
 
 // Same as model_find_material() for particle systems
 inline
-const ModelParticleSystem* model_find_particle_system(const ModelLibrary* lib, uint32 id, const ModelFile** owner = NULL) NO_EXCEPT
+const ModelParticleSystem* model_find_particle_system(
+    const ModelLibrary* lib,
+    uint32 id,
+    const ModelFile** owner = NULL
+) NO_EXCEPT
 {
     for (uint32 f = 0; f < lib->file_count; ++f) {
         const ModelFile* const file = lib->files[f];

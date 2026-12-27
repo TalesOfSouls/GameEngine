@@ -152,7 +152,10 @@ void voxel_undo_clear(VoxelUndoHistory* const history) NO_EXCEPT
  * @return void
  */
 static inline
-void voxel_undo_push_internal(VoxelUndoHistory* const __restrict history, const VoxelUndoAction* const __restrict action) NO_EXCEPT
+void voxel_undo_push_internal(
+    VoxelUndoHistory* const __restrict history,
+    const VoxelUndoAction* const __restrict action
+) NO_EXCEPT
 {
     if (history->count == VOXEL_UNDO_MAX) {
         // Drop the oldest action
@@ -173,7 +176,10 @@ void voxel_undo_push_internal(VoxelUndoHistory* const __restrict history, const 
  * @return void
  */
 inline
-void voxel_undo_record(VoxelUndoHistory* const __restrict history, const VoxelUndoAction* const __restrict action) NO_EXCEPT
+void voxel_undo_record(
+    VoxelUndoHistory* const __restrict history,
+    const VoxelUndoAction* const __restrict action
+) NO_EXCEPT
 {
     voxel_undo_push_internal(history, action);
     history->redo_count = 0;
@@ -247,7 +253,10 @@ void voxel_undo_batch_add(VoxelUndoHistory* const history, v3_int32 voxel, int32
  * @return void
  */
 inline
-void voxel_undo_batch_object_add(VoxelUndoHistory* const __restrict history, const MapObject* const __restrict object) NO_EXCEPT
+void voxel_undo_batch_object_add(
+    VoxelUndoHistory* const __restrict history,
+    const MapObject* const __restrict object
+) NO_EXCEPT
 {
     if (!history->batch_objects) {
         return;
@@ -271,7 +280,9 @@ bool voxel_undo_batch_is_valid(const VoxelUndoHistory* const history, const Voxe
 {
     return history->batch
         && history->batch_head - action->batch_start <= VOXEL_UNDO_BATCH_CAPACITY
-        && (!action->batch_object_count || history->batch_object_head - action->batch_object_start <= VOXEL_UNDO_BATCH_OBJECTS);
+        && (!action->batch_object_count
+            || history->batch_object_head - action->batch_object_start <= VOXEL_UNDO_BATCH_OBJECTS
+        );
 }
 
 /**
@@ -322,7 +333,11 @@ bool voxel_undo_batch_end(VoxelUndoHistory* const history, uint64 start) NO_EXCE
  * @return void
  */
 inline
-void voxel_undo_record_object(VoxelUndoHistory* const __restrict history, VoxelUndoKind kind, const MapObject* const __restrict object) NO_EXCEPT
+void voxel_undo_record_object(
+    VoxelUndoHistory* const __restrict history,
+    VoxelUndoKind kind,
+    const MapObject* const __restrict object
+) NO_EXCEPT
 {
     VoxelUndoAction action = {};
     action.kind = kind;

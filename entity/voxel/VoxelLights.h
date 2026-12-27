@@ -26,9 +26,14 @@
  * @return int32 Number of lights
  */
 inline
-int32 voxel_lights_find(VoxelStore* const __restrict store, VoxelLiquidLight* const __restrict lights, int32 max) NO_EXCEPT
+int32 voxel_lights_find(
+    VoxelStore* const __restrict store,
+    VoxelLiquidLight* const __restrict lights,
+    int32 max
+) NO_EXCEPT
 {
-    CONSTEXPR int32 CELLS = VOXEL_LIQUID_LIGHT_CHUNK_CELLS * VOXEL_LIQUID_LIGHT_CHUNK_CELLS * VOXEL_LIQUID_LIGHT_CHUNK_CELLS;
+    CONSTEXPR int32 CELLS = VOXEL_LIQUID_LIGHT_CHUNK_CELLS * VOXEL_LIQUID_LIGHT_CHUNK_CELLS
+        * VOXEL_LIQUID_LIGHT_CHUNK_CELLS;
     int32 count = 0;
 
     for (int32 ring = 0; ring <= VOXEL_CACHE_RADIUS && store->material_chunks; ++ring)
@@ -77,7 +82,10 @@ int32 voxel_lights_find(VoxelStore* const __restrict store, VoxelLiquidLight* co
 
                     voxel.vec[axis] += sign;
                     const int32 neighbor = voxel_store_get(store, voxel.x, voxel.y, voxel.z);
-                    if (neighbor < 0 || (uint32) neighbor == type || (voxel_flags((uint32) neighbor) & VOXEL_FLAG_OCCLUDES)) {
+                    if (neighbor < 0
+                        || (uint32) neighbor == type
+                        || (voxel_flags((uint32) neighbor) & VOXEL_FLAG_OCCLUDES)
+                    ) {
                         continue;
                     }
 

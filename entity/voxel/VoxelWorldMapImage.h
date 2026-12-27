@@ -160,7 +160,10 @@ void voxel_world_map_dot(VoxelWorldMapImage* const image, f32 cx, f32 cz, f32 ra
  * @return bool
  */
 inline
-bool voxel_world_map_image_world(VoxelWorldMapImage* const __restrict image, WorldTileCache* const __restrict cache) NO_EXCEPT
+bool voxel_world_map_image_world(
+    VoxelWorldMapImage* const __restrict image,
+    WorldTileCache* const __restrict cache
+) NO_EXCEPT
 {
     const WorldSourceHeader* const header = &cache->header;
 
@@ -259,7 +262,13 @@ bool voxel_world_map_image_world(VoxelWorldMapImage* const __restrict image, Wor
  * @return void
  */
 inline
-void voxel_world_map_image_layout(VoxelWorldMapImage* const image, int32 min_x, int32 min_z, int32 width, int32 depth) NO_EXCEPT
+void voxel_world_map_image_layout(
+    VoxelWorldMapImage* const image,
+    int32 min_x,
+    int32 min_z,
+    int32 width,
+    int32 depth
+) NO_EXCEPT
 {
     const int32 step = oms_max((oms_max(width, depth) + VOXEL_WORLD_MAP_IMAGE_DIM - 1) / VOXEL_WORLD_MAP_IMAGE_DIM, 4);
 
@@ -358,7 +367,10 @@ void voxel_world_map_image_paint(
  * @return bool
  */
 inline
-bool voxel_world_map_image_write(const VoxelWorldMapImage* const __restrict image, const char* const __restrict path) NO_EXCEPT
+bool voxel_world_map_image_write(
+    const VoxelWorldMapImage* const __restrict image,
+    const char* const __restrict path
+) NO_EXCEPT
 {
     const int32 values[5] = { image->width, image->height, image->origin_x, image->origin_z, image->voxels_per_pixel };
     const uint32 pixel_bytes = (uint32) (sizeof(uint32) * image->width * image->height);

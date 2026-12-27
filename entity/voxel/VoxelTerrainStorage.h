@@ -425,7 +425,11 @@ bool voxel_map_name_is_valid(const char* name) NO_EXCEPT
  * @return void
  */
 inline
-void voxel_map_path(char* const __restrict out, const char* const __restrict map_name, const char* const __restrict file) NO_EXCEPT
+void voxel_map_path(
+    char* const __restrict out,
+    const char* const __restrict map_name,
+    const char* const __restrict file
+) NO_EXCEPT
 {
     if (file) {
         sprintf_fast(out, PATH_MAX_LENGTH, "%s/%s/%s", voxel_maps_directory(), map_name, file);
@@ -606,7 +610,13 @@ int32 voxel_map_list(VoxelMapInfo* const maps, int32 first, int32 count) NO_EXCE
     ASSERT_TRUE(first >= 0 && count <= VOXEL_MAP_LIST_BATCH);
 
     char names[VOXEL_MAP_LIST_BATCH][VOXEL_MAP_NAME_LENGTH];
-    const int32 total = directory_list_subdirectories(voxel_maps_directory(), &names[0][0], VOXEL_MAP_NAME_LENGTH, count, first);
+    const int32 total = directory_list_subdirectories(
+        voxel_maps_directory(),
+        &names[0][0],
+        VOXEL_MAP_NAME_LENGTH,
+        count,
+        first
+    );
     count = oms_clamp(total - first, 0, count);
 
     for (int32 i = 0; i < count; ++i) {
@@ -682,7 +692,10 @@ int32 voxel_mod(int32 a, int32 b) NO_EXCEPT
  * @return void
  */
 inline
-void voxel_terrain_storage_init(VoxelTerrainStorage* const __restrict storage, const char* const __restrict map_name) NO_EXCEPT
+void voxel_terrain_storage_init(
+    VoxelTerrainStorage* const __restrict storage,
+    const char* const __restrict map_name
+) NO_EXCEPT
 {
     voxel_map_path(storage->directory, map_name, NULL);
     storage->use_counter = 0;
@@ -708,7 +721,13 @@ void voxel_terrain_storage_init(VoxelTerrainStorage* const __restrict storage, c
  * @return void
  */
 FORCE_INLINE
-void voxel_terrain_region_absolute(const VoxelTerrainStorage* const storage, int32 rx, int32 rz, int32* const ax, int32* const az) NO_EXCEPT
+void voxel_terrain_region_absolute(
+    const VoxelTerrainStorage* const storage,
+    int32 rx,
+    int32 rz,
+    int32* const ax,
+    int32* const az
+) NO_EXCEPT
 {
     *ax = voxel_floor_div(storage->origin_x + storage->window_x, VOXEL_REGION_SIZE) + rx;
     *az = voxel_floor_div(storage->origin_z + storage->window_z, VOXEL_REGION_SIZE) + rz;
@@ -840,7 +859,14 @@ void voxel_region_close(VoxelRegion* const region) NO_EXCEPT
  * @return VoxelRegion* NULL if the region doesn't exist (read) or the file can't be created/read
  */
 static
-VoxelRegion* voxel_region_get(VoxelTerrainStorage* const storage, byte kind, int32 rx, int32 ry, int32 rz, bool write) NO_EXCEPT
+VoxelRegion* voxel_region_get(
+    VoxelTerrainStorage* const storage,
+    byte kind,
+    int32 rx,
+    int32 ry,
+    int32 rz,
+    bool write
+) NO_EXCEPT
 {
     ++storage->use_counter;
 
@@ -1088,7 +1114,12 @@ uint32 voxel_region_entry_write(
  * @return int32 Data size, -1 on failure (too large, read error, checksum mismatch)
  */
 static inline
-int32 voxel_region_entry_read(VoxelRegion* const __restrict region, int32 index, byte* const __restrict out, uint32 capacity) NO_EXCEPT
+int32 voxel_region_entry_read(
+    VoxelRegion* const __restrict region,
+    int32 index,
+    byte* const __restrict out,
+    uint32 capacity
+) NO_EXCEPT
 {
     const VoxelRegionEntry* const entry = &region->entries[index];
     if (!entry->sector || !entry->size || entry->size > capacity
@@ -1113,7 +1144,13 @@ int32 voxel_region_entry_read(VoxelRegion* const __restrict region, int32 index,
  * @return int32 Entry index, -1 outside of the vertical frame
  */
 FORCE_INLINE
-int32 voxel_region_chunk_index(const VoxelTerrainStorage* const storage, v3_int32 chunk, int32* const rx, int32* const ry, int32* const rz) NO_EXCEPT
+int32 voxel_region_chunk_index(
+    const VoxelTerrainStorage* const storage,
+    v3_int32 chunk,
+    int32* const rx,
+    int32* const ry,
+    int32* const rz
+) NO_EXCEPT
 {
     if ((uint32) chunk.y >= VOXEL_WORLD_CHUNKS_Y) {
         return -1;
@@ -1164,7 +1201,9 @@ VoxelChunkReadResult voxel_terrain_chunk_read(
     int32 rx, ry, rz;
     const int32 index = voxel_region_chunk_index(storage, chunk, &rx, &ry, &rz);
 
-    VoxelRegion* const region = index >= 0 ? voxel_region_get(storage, VOXEL_REGION_KIND_CHUNKS, rx, ry, rz, false) : NULL;
+    VoxelRegion* const region = index >= 0
+        ? voxel_region_get(storage, VOXEL_REGION_KIND_CHUNKS, rx, ry, rz, false)
+        : NULL;
     const VoxelRegionEntry* const entry = region ? &region->entries[index] : NULL;
 
     if (!entry || entry->encoding == VOXEL_REGION_ENTRY_NONE) {
@@ -1187,7 +1226,9 @@ VoxelChunkReadResult voxel_terrain_chunk_read(
         ? voxel_region_entry_read(region, index, storage->chunk_buffer, sizeof(storage->chunk_buffer))
         : -1;
 
-    if (size < 0 || !voxel_chunk_decode(storage->chunk_buffer, (uint32) size, voxels, &storage->codec, storage->simd_steps)) {
+    if (size < 0
+        || !voxel_chunk_decode(storage->chunk_buffer, (uint32) size, voxels, &storage->codec, storage->simd_steps)
+    ) {
         ++storage->error_count;
         LOG_1(
             "[ERROR] Terrain storage: corrupted chunk %d %d %d",
@@ -1250,7 +1291,9 @@ uint32 voxel_terrain_chunk_revision(VoxelTerrainStorage* const storage, v3_int32
 {
     int32 rx, ry, rz;
     const int32 index = voxel_region_chunk_index(storage, chunk, &rx, &ry, &rz);
-    VoxelRegion* const region = index >= 0 ? voxel_region_get(storage, VOXEL_REGION_KIND_CHUNKS, rx, ry, rz, false) : NULL;
+    VoxelRegion* const region = index >= 0
+        ? voxel_region_get(storage, VOXEL_REGION_KIND_CHUNKS, rx, ry, rz, false)
+        : NULL;
 
     return region ? region->entries[index].revision : 0;
 }
@@ -1677,7 +1720,19 @@ bool voxel_terrain_surface_read(
     );
 
     if (size < 0
-        || !voxel_surface_tile_decode(storage->surface_buffer, (uint32) size, heights, types, *has_liquids ? liquids : NULL, *has_gaps ? gaps : NULL, rx, rz, stride, storage->surface_raw, storage->simd_steps)
+        || !voxel_surface_tile_decode(
+            storage->surface_buffer,
+            (uint32) size,
+            heights,
+            types,
+            *has_liquids ? liquids : NULL,
+            *has_gaps ? gaps : NULL,
+            rx,
+            rz,
+            stride,
+            storage->surface_raw,
+            storage->simd_steps
+        )
     ) {
         ++storage->error_count;
         LOG_1("[ERROR] Terrain storage: corrupted surface tile %d %d", ax, az);
@@ -1731,7 +1786,15 @@ bool voxel_terrain_surface_write(
     );
 
     return size
-        && voxel_region_entry_write(storage, region, 0, storage->surface_buffer, size, VOXEL_REGION_ENTRY_SURFACE_GAPS, 0) != 0;
+        && voxel_region_entry_write(
+            storage,
+            region,
+            0,
+            storage->surface_buffer,
+            size,
+            VOXEL_REGION_ENTRY_SURFACE_GAPS,
+            0
+        ) != 0;
 }
 
 // Base tiles
@@ -1791,7 +1854,15 @@ bool voxel_terrain_base_write(
     );
 
     if (!size
-        || !voxel_region_entry_write(storage, region, VOXEL_BASE_ENTRY_TILE, storage->surface_buffer, size, VOXEL_REGION_ENTRY_BASE, 0)
+        || !voxel_region_entry_write(
+            storage,
+            region,
+            VOXEL_BASE_ENTRY_TILE,
+            storage->surface_buffer,
+            size,
+            VOXEL_REGION_ENTRY_BASE,
+            0
+        )
     ) {
         return false;
     }
@@ -1814,9 +1885,14 @@ bool voxel_terrain_base_write(
         }
 
         if (!voxel_region_entry_write(
-                storage, region, 1 + level,
-                (const byte *) samples, (uint32) (sizeof(VoxelBaseCoarseSample) * dim * dim), VOXEL_REGION_ENTRY_COARSE, 0
-            )
+            storage,
+            region,
+            1 + level,
+            (const byte *) samples,
+            (uint32) (sizeof(VoxelBaseCoarseSample) * dim * dim),
+            VOXEL_REGION_ENTRY_COARSE,
+            0
+        )
         ) {
             return false;
         }
@@ -1853,9 +1929,26 @@ bool voxel_terrain_base_read(
         return false;
     }
 
-    const int32 size = voxel_region_entry_read(region, VOXEL_BASE_ENTRY_TILE, storage->surface_buffer, sizeof(storage->surface_buffer));
+    const int32 size = voxel_region_entry_read(
+        region,
+        VOXEL_BASE_ENTRY_TILE,
+        storage->surface_buffer,
+        sizeof(storage->surface_buffer)
+    );
     if (size < 0
-        || !voxel_surface_tile_decode(storage->surface_buffer, (uint32) size, heights, types, liquids, NULL, 0, 0, stride, storage->surface_raw, storage->simd_steps)
+        || !voxel_surface_tile_decode(
+            storage->surface_buffer,
+            (uint32) size,
+            heights,
+            types,
+            liquids,
+            NULL,
+            0,
+            0,
+            stride,
+            storage->surface_raw,
+            storage->simd_steps
+        )
     ) {
         ++storage->error_count;
         LOG_1("[ERROR] Terrain storage: corrupted base tile %d %d", ax, az);

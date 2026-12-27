@@ -155,7 +155,11 @@ void voxel_map_create_region(
                 // Water level w of the world source = liquid surface VOXEL_WORLD_SEA_Y + w (the sea = 0)
                 liquids[z * stride + x] = column.water == WORLD_NO_WATER
                     ? 0
-                    : voxel_liquid_from_level(voxel_liquid_kind_of_biome(column.water_biome), h, column.water + VOXEL_WORLD_SEA_Y);
+                    : voxel_liquid_from_level(
+                        voxel_liquid_kind_of_biome(column.water_biome),
+                        h,
+                        column.water + VOXEL_WORLD_SEA_Y
+                    );
             }
         }
 
@@ -166,7 +170,10 @@ void voxel_map_create_region(
         for (int32 z = 0; z < VOXEL_REGION_COLUMNS; ++z) {
             for (int32 x = 0; x < VOXEL_REGION_COLUMNS; ++x) {
                 heights[z * stride + x] = VOXEL_WORLD_FLAT_HEIGHT;
-                types[z * stride + x] = (uint8) voxel_world_voxel_type(VOXEL_WORLD_FLAT_HEIGHT, VOXEL_WORLD_FLAT_HEIGHT);
+                types[z * stride + x] = (uint8) voxel_world_voxel_type(
+                    VOXEL_WORLD_FLAT_HEIGHT,
+                    VOXEL_WORLD_FLAT_HEIGHT
+                );
                 liquids[z * stride + x] = 0;
             }
         }
@@ -199,7 +206,11 @@ void voxel_map_create_region(
             voxel_world_heightmap_generate(&strip);
 
             for (int32 r = 0; r < VOXEL_WORLD_HEIGHT_GRID; ++r) {
-                memcpy(heights + (size_t) (z + r) * stride, rows + r * VOXEL_REGION_COLUMNS, sizeof(int16) * VOXEL_REGION_COLUMNS);
+                memcpy(
+                    heights + (size_t) (z + r) * stride,
+                    rows + r * VOXEL_REGION_COLUMNS,
+                    sizeof(int16) * VOXEL_REGION_COLUMNS
+                );
             }
         }
     } else {
@@ -372,8 +383,13 @@ bool voxel_map_create_tiles(VoxelMapCreate* const create) NO_EXCEPT
 
             if (missing) {
                 if (world && !world_tile_cache_grid(
-                        create->world, x0, z0, x0 + nx * VOXEL_REGION_COLUMNS - 1, z0 + nz * VOXEL_REGION_COLUMNS - 1, create->grid
-                    )
+                    create->world,
+                    x0,
+                    z0,
+                    x0 + nx * VOXEL_REGION_COLUMNS - 1,
+                    z0 + nz * VOXEL_REGION_COLUMNS - 1,
+                    create->grid
+                )
                 ) {
                     return false;
                 }
@@ -401,13 +417,24 @@ bool voxel_map_create_tiles(VoxelMapCreate* const create) NO_EXCEPT
 
             for (int32 rz = 0; rz < nz; ++rz) {
                 for (int32 rx = 0; rx < nx; ++rx) {
-                    const size_t offset = (size_t) rz * VOXEL_REGION_COLUMNS * stride + (size_t) rx * VOXEL_REGION_COLUMNS;
+                    const size_t offset = (size_t) rz * VOXEL_REGION_COLUMNS * stride
+                        + (size_t) rx * VOXEL_REGION_COLUMNS;
                     int16* const heights = create->heights + offset;
                     uint8* const types = create->types + offset;
                     uint16* const liquids = create->liquids + offset;
 
                     if (!missing) {
-                        if (!world && !voxel_terrain_base_read(create->storage, bx + rx, bz + rz, heights, types, liquids, stride)) {
+                        if (!world
+                            && !voxel_terrain_base_read(
+                                create->storage,
+                                bx + rx,
+                                bz + rz,
+                                heights,
+                                types,
+                                liquids,
+                                stride
+                            )
+                        ) {
                             return false;
                         }
                     } else if (!voxel_terrain_base_exists(create->storage, bx + rx, bz + rz)

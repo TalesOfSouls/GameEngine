@@ -432,16 +432,28 @@ uint32 chunk_octree_children_test(
         #if defined(__AVX2__)
             // All 8 children in one register
             if (steps >= 8) {
-                const __m256i px = _mm256_add_epi32(_mm256_set1_epi32(pos.x), _mm256_setr_epi32(0, half, 0, half, 0, half, 0, half));
-                const __m256i py = _mm256_add_epi32(_mm256_set1_epi32(pos.y), _mm256_setr_epi32(0, 0, half, half, 0, 0, half, half));
-                const __m256i pz = _mm256_add_epi32(_mm256_set1_epi32(pos.z), _mm256_setr_epi32(0, 0, 0, 0, half, half, half, half));
+                const __m256i px = _mm256_add_epi32(
+                    _mm256_set1_epi32(pos.x),
+                    _mm256_setr_epi32(0, half, 0, half, 0, half, 0, half)
+                );
+                const __m256i py = _mm256_add_epi32(
+                    _mm256_set1_epi32(pos.y),
+                    _mm256_setr_epi32(0, 0, half, half, 0, 0, half, half)
+                );
+                const __m256i pz = _mm256_add_epi32(
+                    _mm256_set1_epi32(pos.z),
+                    _mm256_setr_epi32(0, 0, 0, 0, half, half, half, half)
+                );
 
                 _mm256_storeu_si256((__m256i *) x, px);
                 _mm256_storeu_si256((__m256i *) y, py);
                 _mm256_storeu_si256((__m256i *) z, pz);
 
                 // Rejected if: no child || p > max || p + half - 1 < min
-                __m256i fail = _mm256_cmpeq_epi32(_mm256_loadu_si256((const __m256i *) node->child), _mm256_set1_epi32(CHUNK_OCTREE_NONE));
+                __m256i fail = _mm256_cmpeq_epi32(
+                    _mm256_loadu_si256((const __m256i *) node->child),
+                    _mm256_set1_epi32(CHUNK_OCTREE_NONE)
+                );
                 fail = _mm256_or_si256(fail, _mm256_cmpgt_epi32(px, _mm256_set1_epi32(max.x)));
                 fail = _mm256_or_si256(fail, _mm256_cmpgt_epi32(py, _mm256_set1_epi32(max.y)));
                 fail = _mm256_or_si256(fail, _mm256_cmpgt_epi32(pz, _mm256_set1_epi32(max.z)));

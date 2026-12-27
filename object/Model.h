@@ -569,19 +569,28 @@ uint32 model_hash(const char* str) NO_EXCEPT
 /////////////////////////////////////////////////////////////
 
 CONSTEXPR FORCE_INLINE
-const ModelBone* model_skeleton_bones(const ModelFile* __restrict file, const ModelSkeleton* __restrict skeleton) NO_EXCEPT
+const ModelBone* model_skeleton_bones(
+    const ModelFile* __restrict file,
+    const ModelSkeleton* __restrict skeleton
+) NO_EXCEPT
 {
     return file->bones + skeleton->bone_offset;
 }
 
 CONSTEXPR FORCE_INLINE
-const ModelChannel* model_animation_channels(const ModelFile* __restrict file, const ModelAnimation* __restrict anim) NO_EXCEPT
+const ModelChannel* model_animation_channels(
+    const ModelFile* __restrict file,
+    const ModelAnimation* __restrict anim
+) NO_EXCEPT
 {
     return file->channels + anim->channel_offset;
 }
 
 CONSTEXPR FORCE_INLINE
-const ModelEvent* model_animation_events(const ModelFile* __restrict file, const ModelAnimation* __restrict anim) NO_EXCEPT
+const ModelEvent* model_animation_events(
+    const ModelFile* __restrict file,
+    const ModelAnimation* __restrict anim
+) NO_EXCEPT
 {
     return file->events + anim->event_offset;
 }
@@ -600,7 +609,11 @@ const char* model_asset_path(const ModelFile* __restrict file, const ModelAsset*
 
 // Bone index inside of the skeleton, MODEL_INVALID_BONE if not found
 CONSTEXPR inline
-uint16 model_skeleton_find_bone(const ModelFile* __restrict file, const ModelSkeleton* __restrict skeleton, uint32 name) NO_EXCEPT
+uint16 model_skeleton_find_bone(
+    const ModelFile* __restrict file,
+    const ModelSkeleton* __restrict skeleton,
+    uint32 name
+) NO_EXCEPT
 {
     const ModelBone* bones = model_skeleton_bones(file, skeleton);
     for (uint32 i = 0; i < skeleton->bone_count; ++i) {
@@ -689,7 +702,11 @@ uint64 model_data_size(const ModelFile* file) NO_EXCEPT
 inline
 uint64 model_to_data(const ModelFile* file, byte* out) NO_EXCEPT
 {
-    const ModelBinaryHeader header = { MODEL_BINARY_MAGIC, (uint32) (sizeof(ModelBinaryHeader) + sizeof(ModelFile)), file->data_size };
+    const ModelBinaryHeader header = {
+        MODEL_BINARY_MAGIC,
+        (uint32) (sizeof(ModelBinaryHeader) + sizeof(ModelFile)),
+        file->data_size
+    };
     memcpy(out, &header, sizeof(header));
 
     // Pointers -> offsets (+1 so that NULL stays NULL)

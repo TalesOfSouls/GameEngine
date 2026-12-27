@@ -1,0 +1,135 @@
+/**
+ * Skills of figures: types of PARTICLE_SKILL, the effects that are too different for the other kinds of spells
+ *
+ * The values are stored in files -> only append
+ *
+ * @copyright Jingga
+ * @license   OMS License 2.0
+ * @link      https://jingga.app
+ */
+#pragma once
+#ifndef COMS_PARTICLE_SKILL_PARTICLE_SKILL_H
+#define COMS_PARTICLE_SKILL_PARTICLE_SKILL_H
+
+#include "../../stdlib/Stdlib.h"
+
+// Skills that are too different for the other kinds (skill/ParticleSkillCreate.h)
+// The values are stored in files -> only append
+enum ParticleSkill : byte {
+    // Roots creep to a figure + wind around it
+    PARTICLE_SKILL_ENTANGLE,
+    // A net falls on a figure, ropes pull it tight
+    PARTICLE_SKILL_ENSNARE,
+    PARTICLE_SKILL_WEB,
+    PARTICLE_SKILL_TENTACLES,
+    PARTICLE_SKILL_THORN_LASH,
+    PARTICLE_SKILL_CHAINS,
+    PARTICLE_SKILL_GRAPPLE,
+    // Hands of the dead reach out of the ground
+    PARTICLE_SKILL_HANDS,
+    PARTICLE_SKILL_TRAP,
+    PARTICLE_SKILL_BONE_PRISON,
+    // Cracks, slabs, stones that jump with every shock
+    PARTICLE_SKILL_EARTHQUAKE,
+    // A crack full of lava runs away from the caster
+    PARTICLE_SKILL_FISSURE,
+    PARTICLE_SKILL_GROUND_SLAM,
+    PARTICLE_SKILL_BOULDER,
+    PARTICLE_SKILL_STONE_WALL,
+    PARTICLE_SKILL_VOLCANO,
+    PARTICLE_SKILL_QUAGMIRE,
+    PARTICLE_SKILL_FROST_NOVA,
+    PARTICLE_SKILL_ICE_WALL,
+    PARTICLE_SKILL_BLIZZARD,
+    PARTICLE_SKILL_FROZEN_ORB,
+    PARTICLE_SKILL_FROST_BREATH,
+    PARTICLE_SKILL_TIDAL_WAVE,
+    PARTICLE_SKILL_GEYSER,
+    PARTICLE_SKILL_WHIRLPOOL,
+    // A bubble of water encloses a figure
+    PARTICLE_SKILL_WATER_PRISON,
+    PARTICLE_SKILL_FLAME_BREATH,
+    PARTICLE_SKILL_FIRE_WALL,
+    PARTICLE_SKILL_FIRE_NOVA,
+    PARTICLE_SKILL_FLAME_PILLAR,
+    PARTICLE_SKILL_PHOENIX,
+    PARTICLE_SKILL_FIRE_TRAP,
+    // Jumps from target to target
+    PARTICLE_SKILL_CHAIN_LIGHTNING,
+    PARTICLE_SKILL_THUNDERSTORM,
+    PARTICLE_SKILL_STATIC_FIELD,
+    PARTICLE_SKILL_BALL_LIGHTNING,
+    PARTICLE_SKILL_LIGHTNING_STRIKE,
+    PARTICLE_SKILL_CONSECRATION,
+    PARTICLE_SKILL_HEALING_CIRCLE,
+    PARTICLE_SKILL_HAMMER,
+    PARTICLE_SKILL_SWORDS,
+    PARTICLE_SKILL_ANGEL_WINGS,
+    PARTICLE_SKILL_RESURRECTION,
+    PARTICLE_SKILL_SANCTUARY,
+    // Souls fly out of the ground into the caster
+    PARTICLE_SKILL_SOUL_REAP,
+    PARTICLE_SKILL_CORPSE_EXPLOSION,
+    PARTICLE_SKILL_PLAGUE,
+    PARTICLE_SKILL_EVIL_EYE,
+    // A skull counts down until two blades hit
+    PARTICLE_SKILL_DEATH_MARK,
+    PARTICLE_SKILL_VOID_RIFT,
+    PARTICLE_SKILL_SMOKE_BOMB,
+    PARTICLE_SKILL_TIME_STOP,
+    PARTICLE_SKILL_MISSILES,
+    PARTICLE_SKILL_LEVITATE,
+    PARTICLE_SKILL_POLYMORPH,
+    PARTICLE_SKILL_BLADE_STORM,
+    PARTICLE_SKILL_CLAWS,
+    // Many fast cuts
+    PARTICLE_SKILL_FLURRY,
+    PARTICLE_SKILL_DASH,
+    PARTICLE_SKILL_WAR_CRY,
+    PARTICLE_SKILL_KNIVES,
+    PARTICLE_SKILL_BOOMERANG,
+    PARTICLE_SKILL_GUST,
+    PARTICLE_SKILL_TOTEM,
+    PARTICLE_SKILL_INSECTS,
+    // Healing flowers
+    PARTICLE_SKILL_BLOOM,
+    // A rune floats above the target + strikes again + again
+    PARTICLE_SKILL_BRAND,
+    PARTICLE_SKILL_STORM_ORB,
+    PARTICLE_SKILL_BALLISTA,
+    // Charges in stages, then the whole area explodes
+    PARTICLE_SKILL_FLAMEBLAST,
+    PARTICLE_SKILL_MINES,
+    PARTICLE_SKILL_RAISE_DEAD,
+    PARTICLE_SKILL_GOLEM,
+    PARTICLE_SKILL_ANIMATE_WEAPON,
+    PARTICLE_SKILL_BANNER,
+    // Plates of rock around the body, they explode at the end
+    PARTICLE_SKILL_MOLTEN_SHELL,
+    PARTICLE_SKILL_SIGIL,
+    PARTICLE_SKILL_FROST_BOMB,
+    PARTICLE_SKILL_EXPLOSIVE_ARROW,
+    PARTICLE_SKILL_ROLLING_MAGMA,
+    PARTICLE_SKILL_PORTAL,
+    PARTICLE_SKILL_MIRROR_IMAGE,
+    // Pods swell on the ground until they burst
+    PARTICLE_SKILL_TOXIC_PODS,
+    PARTICLE_SKILL_MOONFIRE,
+    PARTICLE_SKILL_DEATH_GRIP,
+    PARTICLE_SKILL_EYE_BEAM,
+    PARTICLE_SKILL_METAMORPHOSIS,
+    // A dragon flies over the ground + burns it
+    PARTICLE_SKILL_DEEP_BREATH,
+    PARTICLE_SKILL_ICE_BLOCK,
+    PARTICLE_SKILL_KEG_SMASH,
+    PARTICLE_SKILL_HOLY_NOVA,
+    PARTICLE_SKILL_CHAOS_BOLT,
+    // Grows in a figure, smaller seeds fly to the neighbors
+    PARTICLE_SKILL_SEED,
+    PARTICLE_SKILL_RING_OF_FROST,
+    PARTICLE_SKILL_RAVAGER,
+    PARTICLE_SKILL_SOLAR_BEAM,
+    PARTICLE_SKILL_COUNT,
+};
+
+#endif

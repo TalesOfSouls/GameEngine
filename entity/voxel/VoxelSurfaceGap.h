@@ -158,7 +158,10 @@ uint32 voxel_surface_gap_trunk_decode(uint32 code, uint32* const high) NO_EXCEPT
 FORCE_INLINE
 uint32 voxel_surface_gap_pack(int32 crown, int32 gap, int32 ground, int32 trunk, int32 top) NO_EXCEPT
 {
-    const uint32 code = voxel_surface_gap_trunk_encode((uint32) trunk, ((uint32) ground >> 5) | (((uint32) top >> 5) << 1));
+    const uint32 code = voxel_surface_gap_trunk_encode(
+        (uint32) trunk,
+        ((uint32) ground >> 5) | (((uint32) top >> 5) << 1)
+    );
 
     return (uint32) crown | ((uint32) gap << 8) | (((uint32) ground & 0x1F) << 17) | (code << 22) | (((uint32) top & 0x1F) << 27);
 }
@@ -269,7 +272,10 @@ void voxel_surface_gaps_init(
     VoxelSurfaceGaps* const __restrict gaps, byte* __restrict memory, const VoxelWindowSize* const __restrict size
 ) NO_EXCEPT
 {
-    static_assert(VOXEL_WORLD_CHUNKS_MAX * VOXEL_WORLD_CHUNKS_MAX / VOXEL_SURFACE_GAP_SHARE <= INT16_MAX, "The pages are int16");
+    static_assert(
+        VOXEL_WORLD_CHUNKS_MAX * VOXEL_WORLD_CHUNKS_MAX / VOXEL_SURFACE_GAP_SHARE <= INT16_MAX,
+        "The pages are int16"
+    );
 
     const size_t chunks = (size_t) size->chunks_x * size->chunks_z;
     gaps->chunks_x = size->chunks_x;
@@ -319,7 +325,12 @@ uint32* voxel_surface_gap_page(const VoxelSurfaceGaps* const gaps, int32 cx, int
  * @return bool The gaps changed
  */
 inline
-bool voxel_surface_gap_page_set(VoxelSurfaceGaps* const __restrict gaps, int32 cx, int32 cz, const uint32* const __restrict columns) NO_EXCEPT
+bool voxel_surface_gap_page_set(
+    VoxelSurfaceGaps* const __restrict gaps,
+    int32 cx,
+    int32 cz,
+    const uint32* const __restrict columns
+) NO_EXCEPT
 {
     bool has_gaps = false;
     for (int32 i = 0; columns && i < VOXEL_SURFACE_GAP_COLUMNS && !has_gaps; ++i) {
@@ -348,11 +359,19 @@ bool voxel_surface_gap_page_set(VoxelSurfaceGaps* const __restrict gaps, int32 c
         if (!gaps->free_count) {
             LOG_1("[WARN] Surface: no pages left for the empty space below trees, bridges, ...");
         }
-    } else if (memcmp(gaps->columns + (size_t) index * VOXEL_SURFACE_GAP_COLUMNS, columns, sizeof(uint32) * VOXEL_SURFACE_GAP_COLUMNS) == 0) {
+    } else if (memcmp(
+        gaps->columns + (size_t) index * VOXEL_SURFACE_GAP_COLUMNS,
+        columns,
+        sizeof(uint32) * VOXEL_SURFACE_GAP_COLUMNS
+    ) == 0) {
         return false;
     }
 
-    memcpy(gaps->columns + (size_t) index * VOXEL_SURFACE_GAP_COLUMNS, columns, sizeof(uint32) * VOXEL_SURFACE_GAP_COLUMNS);
+    memcpy(
+        gaps->columns + (size_t) index * VOXEL_SURFACE_GAP_COLUMNS,
+        columns,
+        sizeof(uint32) * VOXEL_SURFACE_GAP_COLUMNS
+    );
     *page = index;
 
     return true;
@@ -369,7 +388,10 @@ bool voxel_surface_gap_page_set(VoxelSurfaceGaps* const __restrict gaps, int32 c
  * @return void
  */
 inline
-void voxel_surface_gaps_copy(VoxelSurfaceGaps* const __restrict dst, const VoxelSurfaceGaps* const __restrict src) NO_EXCEPT
+void voxel_surface_gaps_copy(
+    VoxelSurfaceGaps* const __restrict dst,
+    const VoxelSurfaceGaps* const __restrict src
+) NO_EXCEPT
 {
     ASSERT_TRUE(dst->chunks_x == src->chunks_x && dst->chunks_z == src->chunks_z);
 
@@ -411,9 +433,12 @@ void voxel_surface_gaps_shift(VoxelSurfaceGaps* const gaps, int32 dx, int32 dz) 
         const int32 z = dz >= 0 ? i : gaps->chunks_z - 1 - i;
         for (int32 j = 0; j < gaps->chunks_x; ++j) {
             const int32 x = dx >= 0 ? j : gaps->chunks_x - 1 - j;
-            const bool is_inside = (uint32) (x + dx) < (uint32) gaps->chunks_x && (uint32) (z + dz) < (uint32) gaps->chunks_z;
+            const bool is_inside = (uint32) (x + dx) < (uint32) gaps->chunks_x
+                && (uint32) (z + dz) < (uint32) gaps->chunks_z;
 
-            gaps->pages[z * gaps->chunks_x + x] = is_inside ? gaps->pages[(z + dz) * gaps->chunks_x + x + dx] : (int16) -1;
+            gaps->pages[z * gaps->chunks_x + x] = is_inside
+                ? gaps->pages[(z + dz) * gaps->chunks_x + x + dx]
+                : (int16) -1;
         }
     }
 }
@@ -429,7 +454,12 @@ void voxel_surface_gaps_shift(VoxelSurfaceGaps* const gaps, int32 dx, int32 dz) 
  * @return void
  */
 inline
-void voxel_surface_gap_ground(const uint32* const __restrict columns, int16* const __restrict heights, uint8* const __restrict types, int32 stride) NO_EXCEPT
+void voxel_surface_gap_ground(
+    const uint32* const __restrict columns,
+    int16* const __restrict heights,
+    uint8* const __restrict types,
+    int32 stride
+) NO_EXCEPT
 {
     for (int32 z = 0; z < CHUNK_SIZE; ++z)
     for (int32 x = 0; x < CHUNK_SIZE; ++x) {
@@ -456,7 +486,13 @@ void voxel_surface_gap_ground(const uint32* const __restrict columns, int16* con
  * @return int32 VoxelType or VOXEL_SURFACE_GAP_VOXEL_UNKNOWN (only above the base terrain)
  */
 FORCE_INLINE
-int32 voxel_surface_gap_voxel(const VoxelSurfaceGapVoxels* const voxels, int32 column, int32 y, int32 base, int32 base_type) NO_EXCEPT
+int32 voxel_surface_gap_voxel(
+    const VoxelSurfaceGapVoxels* const voxels,
+    int32 column,
+    int32 y,
+    int32 base,
+    int32 base_type
+) NO_EXCEPT
 {
     const int32 i = voxels->first - y / CHUNK_SIZE;
     if (i < VOXEL_SURFACE_GAP_CHUNKS) {
@@ -522,7 +558,14 @@ bool voxel_surface_has_gap(int32 top, uint8 top_type, int32 base) NO_EXCEPT
  * @return uint32 voxel_surface_gap_pack(), 0 = solid down to the ground
  */
 inline
-uint32 voxel_surface_gap_find(const VoxelSurfaceGapVoxels* const voxels, int32 column, int32 top, uint8 top_type, int32 base, uint8 base_type) NO_EXCEPT
+uint32 voxel_surface_gap_find(
+    const VoxelSurfaceGapVoxels* const voxels,
+    int32 column,
+    int32 top,
+    uint8 top_type,
+    int32 base,
+    uint8 base_type
+) NO_EXCEPT
 {
     if (!voxel_surface_has_gap(top, top_type, base)) {
         return 0;
@@ -652,7 +695,10 @@ bool voxel_surface_gaps_chunk_update(
  */
 inline
 int32 voxel_surface_gaps_chunk_top(
-    const int16* const __restrict heights, const uint8* const __restrict types, const int16* const __restrict base_heights, int32 stride
+    const int16* const __restrict heights,
+    const uint8* const __restrict types,
+    const int16* const __restrict base_heights,
+    int32 stride
 ) NO_EXCEPT
 {
     int32 top = -1;

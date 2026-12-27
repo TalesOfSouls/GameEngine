@@ -303,7 +303,11 @@ struct VoxelWorld {
 };
 
 static inline
-void voxel_octnode_collect_visible(const OctNode* node, const Frustum* frustum, VoxelChunkDrawArray* draw_array) NO_EXCEPT
+void voxel_octnode_collect_visible(
+    const OctNode* node,
+    const Frustum* frustum,
+    VoxelChunkDrawArray* draw_array
+) NO_EXCEPT
 {
     if (!aabb_intersects_frustum(&node->bounds, frustum)) {
         return;
@@ -342,7 +346,12 @@ void voxel_draw_array_build(VoxelWorld* const vw, const Camera* const camera) NO
 
     // Sort the draw array
     // @performance Compare to sort_quicksort
-    sort_introsort_small(vw->draw_array.elements, vw->draw_array.count, sizeof(VoxelDrawChunk), voxel_sort_draw_array_compare);
+    sort_introsort_small(
+        vw->draw_array.elements,
+        vw->draw_array.count,
+        sizeof(VoxelDrawChunk),
+        voxel_sort_draw_array_compare
+    );
 }
 
 // Updates the voxel world after a position update
@@ -501,7 +510,11 @@ void voxel_world_alloc(VoxelWorld* const vw, const v3_int32& pos, int chunk_coun
 
     // We expect at most chunk_count elements in our draw_array.
     // @performance Maybe chunk_count is too large, this is the max number which probably never is reached?
-    vw->draw_array.elements = (VoxelDrawChunk  *) memory_get(&vw->mem, chunk_count * sizeof(VoxelDrawChunk), sizeof(size_t));
+    vw->draw_array.elements = (VoxelDrawChunk  *) memory_get(
+        &vw->mem,
+        chunk_count * sizeof(VoxelDrawChunk),
+        sizeof(size_t)
+    );
     vw->draw_array.size = chunk_count;
 
     // Reserve max amount of node memory space

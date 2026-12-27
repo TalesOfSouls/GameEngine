@@ -41,7 +41,13 @@ typedef void (*VoxelWorldParallelFunc)(void* user, VoxelWorldWorkFunc work, void
  * @return void
  */
 inline
-void voxel_world_parallel(VoxelWorldParallelFunc parallel, void* user, VoxelWorldWorkFunc work, void* arg, int32 count) NO_EXCEPT
+void voxel_world_parallel(
+    VoxelWorldParallelFunc parallel,
+    void* user,
+    VoxelWorldWorkFunc work,
+    void* arg,
+    int32 count
+) NO_EXCEPT
 {
     if (parallel) {
         parallel(user, work, arg, count);
@@ -452,8 +458,9 @@ struct VoxelWorldMesh {
     // The highest liquid of a cell
     uint16* liquid;
 
-    // At least one cell of liquid is a fluid (voxel_liquid_is_fluid)
+    // At least one cell of liquid is a fluid (voxel_liquid_is_fluid) or ice
     bool has_fluid;
+    bool has_ice;
 
     // Map window the world was built for (absolute chunk = local chunk + window), the renderer doesn't draw
     // a world of another window
@@ -754,6 +761,7 @@ VoxelWorldMesh* voxel_world_init(
     world->liquid = (uint16 *) memory;
     memset(world->liquid, 0, 2 * sizeof(uint16) * cells);
     world->has_fluid = false;
+    world->has_ice = false;
     memory += ALIGN_UP(2 * sizeof(uint16) * cells, 64);
 
     world->instance_count = instance_count;
@@ -1408,7 +1416,10 @@ int32 voxel_world_downsample_row(
                         const __m512i order = _mm512_broadcast_i32x4(
                             _mm_loadu_si128((const __m128i *) VOXEL_WORLD_DOWNSAMPLE_ORDER[s >> 2][z])
                         );
-                        best = _mm512_max_epi32(best, _mm512_or_si512(_mm512_or_si512(_mm512_slli_epi32(h, 16), t), order));
+                        best = _mm512_max_epi32(
+                            best,
+                            _mm512_or_si512(_mm512_or_si512(_mm512_slli_epi32(h, 16), t), order)
+                        );
                     }
                     keys[k] = best;
                 }
@@ -1423,7 +1434,10 @@ int32 voxel_world_downsample_row(
                     }
                 }
 
-                _mm256_storeu_si256((__m256i *) (dst_heights + bx), _mm512_cvtepi32_epi16(_mm512_srai_epi32(keys[0], 16)));
+                _mm256_storeu_si256(
+                    (__m256i *) (dst_heights + bx),
+                    _mm512_cvtepi32_epi16(_mm512_srai_epi32(keys[0], 16))
+                );
                 _mm_storeu_si128((__m128i *) (dst_types + bx), _mm512_cvtepi32_epi8(keys[0]));
             }
         }
@@ -1444,7 +1458,10 @@ int32 voxel_world_downsample_row(
                         const __m256i order = _mm256_broadcastsi128_si256(
                             _mm_loadu_si128((const __m128i *) VOXEL_WORLD_DOWNSAMPLE_ORDER[s >> 2][z])
                         );
-                        best = _mm256_max_epi32(best, _mm256_or_si256(_mm256_or_si256(_mm256_slli_epi32(h, 16), t), order));
+                        best = _mm256_max_epi32(
+                            best,
+                            _mm256_or_si256(_mm256_or_si256(_mm256_slli_epi32(h, 16), t), order)
+                        );
                     }
                     keys[k] = best;
                 }
@@ -1773,7 +1790,10 @@ int32 voxel_world_neighbor_visible_min(
 
     if (s == 1 || !chunk_border) {
         // Same LOD -> the same quantization as the column
-        const int32 top = voxel_world_height_quantize(voxel_world_column_top(map, bx + dx, bz + dz), voxel_world_height_step(s));
+        const int32 top = voxel_world_height_quantize(
+            voxel_world_column_top(map, bx + dx, bz + dz),
+            voxel_world_height_step(s)
+        );
 
         return top < 0 ? 0 : top + 1;
     }
@@ -1945,7 +1965,12 @@ uint16 voxel_world_face_type(const VoxelWorldColumn* const col, int32 by, int32 
  * @return void
  */
 static inline
-void voxel_world_column_normals(const VoxelWorldHeightmap* const __restrict map, int32 bx, int32 bz, uint16* const __restrict normals) NO_EXCEPT
+void voxel_world_column_normals(
+    const VoxelWorldHeightmap* const __restrict map,
+    int32 bx,
+    int32 bz,
+    uint16* const __restrict normals
+) NO_EXCEPT
 {
     static const int32 SIDE_FACES[4] = { VOXEL_FACE_POS_X, VOXEL_FACE_NEG_X, VOXEL_FACE_POS_Z, VOXEL_FACE_NEG_Z };
     static const int32 SIDE_DIR[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
@@ -2062,7 +2087,8 @@ bool voxel_world_canopy_find(
             continue;
         }
 
-        const int32 top = ground[(size_t) (c / CHUNK_SIZE) * fine->width + c % CHUNK_SIZE] + voxel_surface_gap_height(gaps[c]);
+        const int32 top = ground[(size_t) (c / CHUNK_SIZE) * fine->width + c % CHUNK_SIZE]
+            + voxel_surface_gap_height(gaps[c]);
         const int32 b = ((c / CHUNK_SIZE) >> shift) * dim + ((c % CHUNK_SIZE) >> shift);
         ++counts[b];
         bottoms[b] += top - crown + 1;
@@ -2131,13 +2157,21 @@ bool voxel_world_canopy_find(
  * @return int32 -1 = none
  */
 inline
-int32 voxel_world_canopy_top(const VoxelWorldHeightmap* const __restrict fine, const uint32* const __restrict gaps, int32 cx, int32 cz) NO_EXCEPT
+int32 voxel_world_canopy_top(
+    const VoxelWorldHeightmap* const __restrict fine,
+    const uint32* const __restrict gaps,
+    int32 cx,
+    int32 cz
+) NO_EXCEPT
 {
     int32 top = -1;
     const int16* const ground = fine->heights + (size_t) cz * CHUNK_SIZE * fine->width + (size_t) cx * CHUNK_SIZE;
     for (int32 c = 0; gaps && c < CHUNK_SIZE * CHUNK_SIZE; ++c) {
         if (gaps[c]) {
-            top = oms_max(top, ground[(size_t) (c / CHUNK_SIZE) * fine->width + c % CHUNK_SIZE] + voxel_surface_gap_height(gaps[c]));
+            top = oms_max(
+                top,
+                ground[(size_t) (c / CHUNK_SIZE) * fine->width + c % CHUNK_SIZE] + voxel_surface_gap_height(gaps[c])
+            );
         }
     }
 
@@ -2179,7 +2213,12 @@ struct VoxelWorldGreedyEmit {
  * @return void
  */
 static inline
-void voxel_world_greedy(uint32* const __restrict mask, int32 dim_a, int32 dim_b, const VoxelWorldGreedyEmit* const __restrict emit) NO_EXCEPT
+void voxel_world_greedy(
+    uint32* const __restrict mask,
+    int32 dim_a,
+    int32 dim_b,
+    const VoxelWorldGreedyEmit* const __restrict emit
+) NO_EXCEPT
 {
     const int32 axis_a = VOXEL_FACE_AXIS_A[emit->face];
     const int32 axis_b = VOXEL_FACE_AXIS_B[emit->face];
@@ -2338,7 +2377,11 @@ void voxel_world_boxes_build(
  * @return void
  */
 inline
-void voxel_world_canopy_build(const VoxelWorldCanopy* const canopy, int32 y0, const VoxelWorldGreedyEmit* const emit) NO_EXCEPT
+void voxel_world_canopy_build(
+    const VoxelWorldCanopy* const canopy,
+    int32 y0,
+    const VoxelWorldGreedyEmit* const emit
+) NO_EXCEPT
 {
     if (!canopy || canopy->max_y < y0 || canopy->min_y >= y0 + CHUNK_SIZE) {
         return;
@@ -2535,7 +2578,9 @@ uint32 voxel_world_chunk_build_columns(
 
                 for (int32 by = lo; by <= hi; ++by) {
                     const uint16 type = voxel_world_face_type(col, by, emit.face, s);
-                    mask[(by - by_min) * per_chunk + a] = type ? VOXEL_WORLD_FACE_CELL(type, normals[c][SIDE_INDEX[f]]) : 0;
+                    mask[(by - by_min) * per_chunk + a] = type
+                        ? VOXEL_WORLD_FACE_CELL(type, normals[c][SIDE_INDEX[f]])
+                        : 0;
                     any = true;
                 }
             }
@@ -3170,8 +3215,14 @@ void voxel_world_column_range(
                             }
                         }
 
-                        const __m256i min8 = _mm256_min_epi16(_mm512_castsi512_si256(wmin), _mm512_extracti64x4_epi64(wmin, 1));
-                        const __m256i max8 = _mm256_max_epi16(_mm512_castsi512_si256(wmax), _mm512_extracti64x4_epi64(wmax, 1));
+                        const __m256i min8 = _mm256_min_epi16(
+                            _mm512_castsi512_si256(wmin),
+                            _mm512_extracti64x4_epi64(wmin, 1)
+                        );
+                        const __m256i max8 = _mm256_max_epi16(
+                            _mm512_castsi512_si256(wmax),
+                            _mm512_extracti64x4_epi64(wmax, 1)
+                        );
                         vmin = _mm_min_epi16(_mm256_castsi256_si128(min8), _mm256_extracti128_si256(min8, 1));
                         vmax = _mm_max_epi16(_mm256_castsi256_si128(max8), _mm256_extracti128_si256(max8, 1));
                     }
@@ -3320,7 +3371,12 @@ struct VoxelWorldNearMeshBuild {
  * @return void
  */
 FORCE_INLINE
-void voxel_world_near_cache_set(VoxelWorldNearChunk* const near_chunk, uint64 key, uint32 offset, uint32 count) NO_EXCEPT
+void voxel_world_near_cache_set(
+    VoxelWorldNearChunk* const near_chunk,
+    uint64 key,
+    uint32 offset,
+    uint32 count
+) NO_EXCEPT
 {
     near_chunk->cache_key = key;
     near_chunk->cache_offset = offset;
@@ -3449,7 +3505,13 @@ bool voxel_world_near_reuse(
  * @return bool false if the chunk has more faces than the scratch block
  */
 static inline
-bool voxel_world_near_mesh_chunk(VoxelWorldNearMeshBuild* const build, int32 index, int32 column_index, uint32* out, uint32 capacity) NO_EXCEPT
+bool voxel_world_near_mesh_chunk(
+    VoxelWorldNearMeshBuild* const build,
+    int32 index,
+    int32 column_index,
+    uint32* out,
+    uint32 capacity
+) NO_EXCEPT
 {
     VoxelWorldNearBuffer* const buf = build->buf;
     VoxelWorldNearChunk* const near_chunk = &buf->chunks[index];
@@ -3521,7 +3583,17 @@ bool voxel_world_near_mesh_chunk(VoxelWorldNearMeshBuild* const build, int32 ind
         );
 
         // Single pass: written up to the capacity, larger chunks are only counted
-        count = voxel_world_chunk_build_columns(map, columns, has_canopy ? &canopy : NULL, lx, chunk.y, lz, out, near_chunk->face_count, capacity);
+        count = voxel_world_chunk_build_columns(
+            map,
+            columns,
+            has_canopy ? &canopy : NULL,
+            lx,
+            chunk.y,
+            lz,
+            out,
+            near_chunk->face_count,
+            capacity
+        );
         if (count > capacity) {
             // No faces for this chunk (yet)
             memset(near_chunk->face_count, 0, sizeof(near_chunk->face_count));
@@ -3678,7 +3750,14 @@ void voxel_world_near_build(
     fine->border_x = NULL;
     fine->border_z = NULL;
 
-    voxel_world_heightmap_from_surface(fine, surface_heights, surface_types, surface_min_x, surface_min_z, surface_width);
+    voxel_world_heightmap_from_surface(
+        fine,
+        surface_heights,
+        surface_types,
+        surface_min_x,
+        surface_min_z,
+        surface_width
+    );
 
     // Surface heightmap for the terrain shadows
     ASSERT_TRUE(fine->width <= VOXEL_WORLD_NEAR_SURFACE_DIM && fine->depth <= VOXEL_WORLD_NEAR_SURFACE_DIM);
@@ -3756,7 +3835,11 @@ void voxel_world_near_build(
             column->y0 = 0;
             column->count = 0;
 
-            const v3_int32 chunk = { center.x - VOXEL_WORLD_NEAR_RADIUS + x, 0, center.z - VOXEL_WORLD_NEAR_RADIUS + z };
+            const v3_int32 chunk = {
+                center.x - VOXEL_WORLD_NEAR_RADIUS + x,
+                0,
+                center.z - VOXEL_WORLD_NEAR_RADIUS + z
+            };
 
             // Outside of the map
             if (chunk.x < world_origin.x || chunk.x >= world_origin.x + chunks_x
@@ -3817,7 +3900,10 @@ void voxel_world_near_build(
     build.mesh_key = mesh_key;
     build.mesh_user = mesh_user;
     // The faces are in window coordinates -> only reused within the same map window
-    build.previous = previous && previous != buf && previous->window_x == buf->window_x && previous->window_z == buf->window_z
+    build.previous = previous
+        && previous != buf
+        && previous->window_x == buf->window_x
+        && previous->window_z == buf->window_z
         ? previous
         : NULL;
     build.meshed.store(0);
@@ -3841,7 +3927,11 @@ void voxel_world_near_build(
                 hash = hash_murmur3_64(fine->types + row, sizeof(uint8) * CHUNK_SIZE, hash);
             }
 
-            const uint32* const page = voxel_surface_gap_page(gaps, cx0 + tx - world_origin.x, cz0 + tz - world_origin.z);
+            const uint32* const page = voxel_surface_gap_page(
+                gaps,
+                cx0 + tx - world_origin.x,
+                cz0 + tz - world_origin.z
+            );
             if (page) {
                 hash = hash_murmur3_64(page, sizeof(uint32) * VOXEL_SURFACE_GAP_COLUMNS, hash);
             }
@@ -3863,7 +3953,11 @@ void voxel_world_near_build(
         for (int32 z = 0; z < VOXEL_WORLD_NEAR_DIM; ++z) {
             for (int32 x = 0; x < VOXEL_WORLD_NEAR_DIM; ++x) {
                 if (!buf->columns[z * VOXEL_WORLD_NEAR_DIM + x].count
-                    || voxel_world_lod_get({center.x - VOXEL_WORLD_NEAR_RADIUS + x, 0, center.z - VOXEL_WORLD_NEAR_RADIUS + z}, center, buf->lod_distance) != lod
+                    || voxel_world_lod_get(
+                        {center.x - VOXEL_WORLD_NEAR_RADIUS + x, 0, center.z - VOXEL_WORLD_NEAR_RADIUS + z},
+                        center,
+                        buf->lod_distance
+                    ) != lod
                 ) {
                     continue;
                 }
@@ -3917,7 +4011,11 @@ bool voxel_world_near_patch_apply(
     }
 
     *first = buf->instance_count;
-    memcpy(buf->instances + buf->instance_count * VOXEL_INSTANCE_UINT32, patch->instances, patch->instance_count * VOXEL_INSTANCE_SIZE);
+    memcpy(
+        buf->instances + buf->instance_count * VOXEL_INSTANCE_UINT32,
+        patch->instances,
+        patch->instance_count * VOXEL_INSTANCE_SIZE
+    );
 
     VoxelWorldNearChunk* const chunk = &buf->chunks[index];
     chunk->instance_offset = buf->instance_count;
@@ -4172,7 +4270,10 @@ void voxel_world_static_count_work(void* arg, int32 cz) NO_EXCEPT
                     &build->maps[LOD_MIN + i],
                     build->lod_columns[LOD_MIN + i] + (size_t) column * per_chunk * per_chunk,
                     has_canopy ? &canopy : NULL,
-                    cx, cy, cz, NULL
+                    cx,
+                    cy,
+                    cz,
+                    NULL
                 );
             }
         }
@@ -4199,7 +4300,8 @@ void voxel_world_static_faces_work(void* arg, int32 index) NO_EXCEPT
         // Copied chunk: same faces, positions moved to the new window
         if (build->sources && build->sources[chunk_index] >= 0) {
             const VoxelWorldChunk* const source = &build->previous->chunks[build->sources[chunk_index]];
-            const uint32* const in = build->previous->instances + (size_t) source->instance_offset[lod] * VOXEL_INSTANCE_UINT32;
+            const uint32* const in = build->previous->instances
+                + (size_t) source->instance_offset[lod] * VOXEL_INSTANCE_UINT32;
             uint32* const out = world->instances + (size_t) chunk->instance_offset[lod] * VOXEL_INSTANCE_UINT32;
             const uint32 count = chunk->instance_count[lod];
 
@@ -4302,9 +4404,17 @@ inline
 size_t voxel_world_static_memory_size(int32 chunk_count, uint32 instance_count) NO_EXCEPT
 {
     const VoxelWindowSize window_max = voxel_window_size(VOXEL_WORLD_CHUNKS_MAX);
-    const int32 depth = chunk_octree_depth(oms_max(window_max.chunks_x, oms_max(VOXEL_WORLD_CHUNKS_Y, window_max.chunks_z)));
+    const int32 depth = chunk_octree_depth(oms_max(
+        window_max.chunks_x,
+        oms_max(VOXEL_WORLD_CHUNKS_Y, window_max.chunks_z)
+    ));
 
-    return voxel_world_memory_size(&window_max, chunk_count, instance_count, voxel_world_node_capacity(chunk_count, depth));
+    return voxel_world_memory_size(
+        &window_max,
+        chunk_count,
+        instance_count,
+        voxel_world_node_capacity(chunk_count, depth)
+    );
 }
 
 /**
@@ -4475,7 +4585,13 @@ VoxelWorldMesh* voxel_world_static_build(
     }
 
     build.lod_columns = lod_columns;
-    voxel_world_parallel(parallel, parallel_user, voxel_world_static_columns_work, &build, STATIC_LOD_COUNT * size->chunks_z);
+    voxel_world_parallel(
+        parallel,
+        parallel_user,
+        voxel_world_static_columns_work,
+        &build,
+        STATIC_LOD_COUNT * size->chunks_z
+    );
 
     // Get the y range per chunk column to find the chunks that can contain faces
     uint32* const chunk_counts = (uint32 *) scratch;
@@ -4536,7 +4652,10 @@ VoxelWorldMesh* voxel_world_static_build(
         for (int32 i = 0; i < previous->chunk_count && i < chunk_max; ++i) {
             const int32 cx = previous->chunks[i].coord.x - origin.x + shift_cx;
             const int32 cz = previous->chunks[i].coord.z - origin.z + shift_cz;
-            if ((uint32) cx >= (uint32) size->chunks_x || (uint32) cz >= (uint32) size->chunks_z || rebuild[cz * size->chunks_x + cx]) {
+            if ((uint32) cx >= (uint32) size->chunks_x
+                || (uint32) cz >= (uint32) size->chunks_z
+                || rebuild[cz * size->chunks_x + cx]
+            ) {
                 continue;
             }
 
@@ -4551,7 +4670,10 @@ VoxelWorldMesh* voxel_world_static_build(
         for (int32 i = 0; i < previous->chunk_count && i < chunk_max; ++i) {
             const int32 cx = previous->chunks[i].coord.x - origin.x + shift_cx;
             const int32 cz = previous->chunks[i].coord.z - origin.z + shift_cz;
-            if ((uint32) cx >= (uint32) size->chunks_x || (uint32) cz >= (uint32) size->chunks_z || rebuild[cz * size->chunks_x + cx]) {
+            if ((uint32) cx >= (uint32) size->chunks_x
+                || (uint32) cz >= (uint32) size->chunks_z
+                || rebuild[cz * size->chunks_x + cx]
+            ) {
                 continue;
             }
 
@@ -4615,7 +4737,11 @@ VoxelWorldMesh* voxel_world_static_build(
                     break;
                 }
 
-                memcpy(&chunk_counts[(size_t) chunk_count * STATIC_LOD_COUNT], counts, sizeof(uint32) * STATIC_LOD_COUNT);
+                memcpy(
+                    &chunk_counts[(size_t) chunk_count * STATIC_LOD_COUNT],
+                    counts,
+                    sizeof(uint32) * STATIC_LOD_COUNT
+                );
 
                 sources[chunk_count] = -1;
                 coords[chunk_count++] = { origin.x + cx, cy, origin.z + cz };
@@ -4647,12 +4773,24 @@ VoxelWorldMesh* voxel_world_static_build(
         return NULL;
     }
 
-    VoxelWorldMesh* const world = voxel_world_init(memory, size, chunk_count, instance_count, origin, depth, temp_octree.node_count);
+    VoxelWorldMesh* const world = voxel_world_init(
+        memory,
+        size,
+        chunk_count,
+        instance_count,
+        origin,
+        depth,
+        temp_octree.node_count
+    );
     memcpy(world->octree.nodes, temp_octree.nodes, sizeof(ChunkOctreeNode) * temp_octree.node_count);
     world->octree.node_count = temp_octree.node_count;
 
     // The octree doesn't change anymore -> queries can output whole nodes (e.g. completely visible ones)
-    MAYBE_UNUSED const int32 leaf_count = chunk_octree_ranges_build(&world->octree, world->octree_ranges, world->octree_leaves);
+    MAYBE_UNUSED const int32 leaf_count = chunk_octree_ranges_build(
+        &world->octree,
+        world->octree_ranges,
+        world->octree_leaves
+    );
     ASSERT_TRUE(leaf_count == chunk_count);
 
     // Surface heightmap of the whole map for the terrain shadows
@@ -4683,9 +4821,11 @@ VoxelWorldMesh* voxel_world_static_build(
 
                 const int32 x = x0 + i % CHUNK_SIZE;
                 const int32 z = z0 + i / CHUNK_SIZE;
-                const int32 top = surface_heights[(size_t) z * size->voxels_x + x] + voxel_surface_gap_height(page[i]) + 1;
+                const int32 top = surface_heights[(size_t) z * size->voxels_x + x]
+                    + voxel_surface_gap_height(page[i]) + 1;
                 uint16* const cell = &world->surface[
-                    (size_t) (z >> VOXEL_WORLD_SHADOW_LOD) * voxel_world_shadow_width(size) + (x >> VOXEL_WORLD_SHADOW_LOD)
+                    (size_t) (z >> VOXEL_WORLD_SHADOW_LOD) * voxel_world_shadow_width(size)
+                        + (x >> VOXEL_WORLD_SHADOW_LOD)
                 ];
 
                 *cell = (uint16) oms_max((int32) *cell, top);
@@ -4697,8 +4837,10 @@ VoxelWorldMesh* voxel_world_static_build(
             const int32 cells = voxel_world_shadow_width(size) * voxel_world_shadow_depth(size);
             memcpy(world->liquid, liquid, 2 * sizeof(uint16) * cells);
 
-            for (int32 i = 0; i < cells && !world->has_fluid; ++i) {
-                world->has_fluid = voxel_liquid_is_fluid(world->liquid[i * 2 + 1]);
+            for (int32 i = 0; i < cells && !(world->has_fluid && world->has_ice); ++i) {
+                const int32 kind = world->liquid[i * 2 + 1];
+                world->has_fluid |= voxel_liquid_is_fluid(kind);
+                world->has_ice |= kind == VOXEL_LIQUID_ICE;
             }
         }
 
