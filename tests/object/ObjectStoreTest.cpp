@@ -94,6 +94,12 @@ static void test_object_store_regions() {
     TEST_EQUALS(object_store_regions_near(store, 5.0f, 5.0f, 1.0f, regions), 1);
     TEST_EQUALS(object_store_regions_near(store, 5.0f, 5.0f, 8.0f, regions), 2);
 
+    // The nearest region is first
+    TEST_EQUALS(regions[0], 2 * 4 + 2);
+    TEST_EQUALS(regions[1], 2 * 4 + 1);
+    TEST_EQUALS(object_store_regions_near(store, -5.0f, 5.0f, 8.0f, regions), 2);
+    TEST_EQUALS(regions[0], 2 * 4 + 1);
+
     TEST_TRUE(object_store_remove(store, id, &object));
     TEST_EQUALS(object_store_find(store, id), -1);
     TEST_EQUALS(store->count, 1);

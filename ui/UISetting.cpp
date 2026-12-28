@@ -1,5 +1,5 @@
 /**
- * Ui elements of the settings (UISetting): control element, value label of a slider
+ * Ui elements of the settings (UISetting): control element, value label of a slider, color of a color picker
  *
  * @copyright Jingga
  * @license   OMS License 2.0
@@ -13,6 +13,7 @@
 #include "../utils/StringUtils.h"
 #include "UICore.cpp"
 #include "UILabel.cpp"
+#include "UIColorPicker.cpp"
 #include "UISetting.h"
 
 /**
@@ -33,6 +34,9 @@ UICore* ui_setting_element(UILayout* const layout, const UISetting* const settin
         }
         case UI_SETTING_CONTROL_SELECT: {
             return element->type == UI_ELEMENT_TYPE_SELECT ? element : NULL;
+        }
+        case UI_SETTING_CONTROL_COLOR: {
+            return element->type == UI_ELEMENT_TYPE_COLOR_PICKER ? element : NULL;
         }
     }
 
@@ -56,6 +60,27 @@ const UISetting* ui_setting_of_element(
     }
 
     return NULL;
+}
+
+/**
+ * Opaque rgba color of a color member (UI_SETTING_CONTROL_COLOR)
+ */
+static inline
+uint32 ui_setting_color_get(const void* const settings, const UISetting* const setting) NO_EXCEPT
+{
+    return ui_color_from_rgb((const byte *) settings + setting->field);
+}
+
+/**
+ * Writes a rgba color into a color member (UI_SETTING_CONTROL_COLOR), alpha is ignored
+ */
+static inline
+void ui_setting_color_set(void* const settings, const UISetting* const setting, uint32 color) NO_EXCEPT
+{
+    byte* const member = (byte *) settings + setting->field;
+    for (int32 i = 0; i < 3; ++i) {
+        member[i] = (byte) ui_color_channel(color, i);
+    }
 }
 
 /**

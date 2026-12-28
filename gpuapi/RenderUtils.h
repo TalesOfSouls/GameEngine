@@ -140,6 +140,9 @@ void vertex_rect_create(
         sampler = 0;
         tex1 = {};
         tex2 = {};
+    } else if (sampler > 0) {
+        // The shader multiplies the texture with the vertex color, white = the texture stays as it is
+        rgba = 0xFFFFFFFF;
     }
 
     const f32 y_height = dimension.y + dimension.height;
@@ -267,6 +270,9 @@ void vertex_circle_create(
         sampler = 0;
         tex_center = {};
         tex_edge = {};
+    } else if (sampler > 0) {
+        // Same as vertex_rect_create()
+        rgba = 0xFFFFFFFF;
     }
 
     // Circle center + radii
@@ -326,6 +332,9 @@ void vertex_arc_create(
         sampler = 0;
         tex_center = {};
         tex_edge = {};
+    } else if (sampler > 0) {
+        // Same as vertex_rect_create()
+        rgba = 0xFFFFFFFF;
     }
 
     // Circle center + radii

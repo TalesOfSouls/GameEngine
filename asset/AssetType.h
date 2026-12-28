@@ -25,6 +25,10 @@ enum AssetType : byte {
     // Group of sounds that are played randomly (audio/SoundSet.h)
     ASSET_TYPE_SOUND_SET,
 
+    // Video file (*.ivf), read directly from the archive while it plays (video/VideoPlayer.h), never loaded as an asset
+    // The first dependency is its sound (optional)
+    ASSET_TYPE_VIDEO,
+
     ASSET_TYPE_SIZE
 };
 

@@ -6,10 +6,13 @@
 #include "attribute/UIAttributeImage.h"
 #include "UICore.h"
 
-// 76 bytes
+// 80 bytes
 struct UICursor {
     UICore core;
     UIAttributeImage image;
+
+    // RGBA, multiplied with the image: white areas of the image get this color, black areas stay black (e.g. outline)
+    uint32 color;
 };
 
 #endif

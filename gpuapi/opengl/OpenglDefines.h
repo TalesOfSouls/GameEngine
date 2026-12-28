@@ -987,6 +987,7 @@
 #define GL_RGBA16F 0x881A
 #define GL_R16 0x822A
 #define GL_RG 0x8227
+#define GL_R8 0x8229
 #define GL_RG8 0x822B
 #define GL_R32UI 0x8236
 #define GL_COMPUTE_SHADER 0x91B9

@@ -75,6 +75,10 @@ struct ParticleSpellPart {
     // Part of the life 0.0 - 1.0
     f32 t;
     uint32 hash;
+
+    // Only set by particle_spell_stream(): number since the start of the stream, stays the same for the whole life
+    // The index of the stream loop changes whenever a new particle starts, it can't decide about the look
+    uint32 number;
 };
 
 #endif

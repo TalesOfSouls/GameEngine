@@ -51,14 +51,14 @@ static void test_crc32_software() {
     TEST_NOT_EQUALS(crc32_software_u8(data, sizeof(data) - 1), crc32_software_u8(modified, sizeof(data) - 1));
 
     // The lookup table is the well known CRC-32 table
-    TEST_EQUALS(crc_table[0], 0x00000000);
-    TEST_EQUALS(crc_table[1], 0x77073096);
-    TEST_EQUALS(crc_table[255], 0x2D02EF8D);
+    TEST_EQUALS(_crc_table[0], 0x00000000);
+    TEST_EQUALS(_crc_table[1], 0x77073096);
+    TEST_EQUALS(_crc_table[255], 0x2D02EF8D);
 
     // A generated table has to be identical to the static table
     uint32 generated[256];
     crc32_table_fill(generated);
-    TEST_MEMORY_EQUALS(generated, crc_table, sizeof(crc_table));
+    TEST_MEMORY_EQUALS(generated, _crc_table, sizeof(_crc_table));
 }
 
 // crc32_hash() uses PCLMULQDQ if the build supports it (/arch:AVX2, -mpclmul): same result for all lengths + alignments

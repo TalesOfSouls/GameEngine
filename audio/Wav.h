@@ -9,6 +9,7 @@
 
 #include "../stdlib/Stdlib.h"
 #include "../utils/Utils.h"
+#include "../log/Log.h"
 #include "Audio.h"
 
 // See: https://en.wikipedia.org/wiki/WAV
@@ -18,6 +19,13 @@
 
 // Packed header size
 #define WAV_HEADER_SIZE 44
+
+// Position of the data format (WavHeader::audio_format), its size is WavHeader::bloc_size
+#define WAV_FORMAT_START 20
+
+// Id + size in front of every block
+#define WAV_BLOC_HEADER_SIZE 8
+
 struct WavHeader {
     // RIFF header
     byte file_type_bloc_id[4];
@@ -72,51 +80,75 @@ void generate_default_wav_references(const byte* data, uint32 size, Wav* const _
         #endif
     } else {
         // RIFF header
-        memcpy(wav->header.file_type_bloc_id, wav->data, 4);
+        memcpy(wav->header.file_type_bloc_id, data, 4);
         // should be (0x52, 0x49, 0x46, 0x46)
 
-        memcpy(&wav->header.size, wav->data + 4, sizeof(wav->header.size));
+        memcpy(&wav->header.size, data + 4, sizeof(wav->header.size));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.size);
         // should be file size - 8 bytes
 
-        memcpy(wav->header.file_format_id, wav->data + 8, 4);
+        memcpy(wav->header.file_format_id, data + 8, 4);
         // should be (0x57, 0x41, 0x56, 0x45)
 
         // Data format header
-        memcpy(wav->header.format_bloc_id, wav->data + 12, 4);
+        memcpy(wav->header.format_bloc_id, data + 12, 4);
         // should be (0x66, 0x6D, 0x74, 0x20)
 
-        memcpy(&wav->header.bloc_size, wav->data + 16, sizeof(wav->header.bloc_size));
+        memcpy(&wav->header.bloc_size, data + 16, sizeof(wav->header.bloc_size));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.bloc_size);
         // should be 16
 
-        memcpy(&wav->header.audio_format, wav->data + 20, sizeof(wav->header.audio_format));
-        memcpy(&wav->header.nbr_channels, wav->data + 22, sizeof(wav->header.nbr_channels));
-        memcpy(&wav->header.frequency, wav->data + 24, sizeof(wav->header.frequency));
+        memcpy(&wav->header.audio_format, data + 20, sizeof(wav->header.audio_format));
+        memcpy(&wav->header.nbr_channels, data + 22, sizeof(wav->header.nbr_channels));
+        memcpy(&wav->header.frequency, data + 24, sizeof(wav->header.frequency));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.audio_format);
         SWAP_ENDIAN_LITTLE_SELF(wav->header.nbr_channels);
         SWAP_ENDIAN_LITTLE_SELF(wav->header.frequency);
 
-        memcpy(&wav->header.byte_per_sec, wav->data + 28, sizeof(wav->header.byte_per_sec));
+        memcpy(&wav->header.byte_per_sec, data + 28, sizeof(wav->header.byte_per_sec));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.byte_per_sec);
         // should be frequency * byte_per_bloc
 
-        memcpy(&wav->header.byte_per_bloc, wav->data + 32, sizeof(wav->header.byte_per_bloc));
+        memcpy(&wav->header.byte_per_bloc, data + 32, sizeof(wav->header.byte_per_bloc));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.byte_per_bloc);
         // should be nbr channels * bits_per_sample / 8
 
-        memcpy(&wav->header.bits_per_sample, wav->data + 34, sizeof(wav->header.bits_per_sample));
+        memcpy(&wav->header.bits_per_sample, data + 34, sizeof(wav->header.bits_per_sample));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.bits_per_sample);
 
         // Sample data header
-        memcpy(wav->header.data_bloc_id, wav->data + 36, 4);
+        memcpy(wav->header.data_bloc_id, data + 36, 4);
 
-        memcpy(&wav->header.data_size, wav->data + WAV_HEADER_SIZE - sizeof(wav->header.data_bloc_id), sizeof(wav->header.data_size));
+        memcpy(&wav->header.data_size, data + WAV_HEADER_SIZE - sizeof(wav->header.data_bloc_id), sizeof(wav->header.data_size));
         SWAP_ENDIAN_LITTLE_SELF(wav->header.data_size);
     }
 
-    wav->sample_data = wav->data + WAV_HEADER_SIZE;
-    memcpy(wav->sample_data, data + WAV_HEADER_SIZE, wav->header.data_size);
+    // The samples are usually behind the format, but some programs (e.g. ffmpeg) write other blocks in front of them
+    uint32 pos = WAV_FORMAT_START + wav->header.bloc_size;
+    while (true) {
+        if (size < WAV_BLOC_HEADER_SIZE || pos > size - WAV_BLOC_HEADER_SIZE) {
+            LOG_1("[ERROR] The wav file has no samples");
+            wav->size = 0;
+
+            return;
+        }
+
+        memcpy(wav->header.data_bloc_id, data + pos, sizeof(wav->header.data_bloc_id));
+        read_le(data + pos + sizeof(wav->header.data_bloc_id), &wav->header.data_size);
+        pos += WAV_BLOC_HEADER_SIZE;
+
+        // The size is wrong if the program didn't know it (e.g. ffmpeg writing to a pipe)
+        wav->header.data_size = oms_min(wav->header.data_size, size - pos);
+        if (memcmp(wav->header.data_bloc_id, "data", sizeof(wav->header.data_bloc_id)) == 0) {
+            break;
+        }
+
+        // Blocks start at even positions
+        pos += wav->header.data_size + (wav->header.data_size & 1);
+    }
+
+    wav->sample_data = wav->data;
+    memcpy(wav->sample_data, data + pos, wav->header.data_size);
 }
 
 void wav_from_data(const byte* data, uint32 size, Audio* audio, RingMemory* const ring)
@@ -131,6 +163,8 @@ void wav_from_data(const byte* data, uint32 size, Audio* audio, RingMemory* cons
     generate_default_wav_references(data, size, &src);
 
     if (!src.size) {
+        audio->size = 0;
+
         return;
     }
 

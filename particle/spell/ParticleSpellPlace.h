@@ -229,7 +229,7 @@ void particle_spell_corruption(ParticleSpell* const spell) NO_EXCEPT
         v3_f32 position = particle_spell_in_area(spell, part.hash, 0.1f + state->height * part.t);
         const f32 size = 0.3f + (state->size_end - 0.3f) * part.t;
         const f32 alpha = particle_spell_bell(part.t, 0.25f, 0.6f);
-        if (i % 3 == 0) {
+        if (part.number % 3 == 0) {
             particle_spell_pen(spell, 0.0f, 1.4f);
             particle_spell_glow(spell, { position.x, position.y + 0.8f * part.t, position.z }, 0.03f, alpha);
         } else {
@@ -431,7 +431,7 @@ void particle_spell_whirlwind(ParticleSpell* const spell) NO_EXCEPT
             position.x + sway * particle_wave(spell->time, 0.31f, 0.6f * level), position.y,
             position.z + sway * particle_wave(spell->time, 0.23f, 0.6f * level + 0.3f)
         };
-        if (i % 9 == 0) {
+        if (part.number % 9 == 0) {
             particle_spell_pen_lit(spell, 0x7C6A50);
             particle_spell_cube(
                 spell,

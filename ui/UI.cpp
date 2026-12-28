@@ -32,6 +32,7 @@
 #include "UIWindow.cpp"
 #include "UICursor.cpp"
 #include "UIImage.cpp"
+#include "UIVideo.cpp"
 #include "UICheckbox.cpp"
 #include "UISlider.cpp"
 #include "UINavigation.h"
@@ -170,6 +171,7 @@ bool ui_element_scroll_info(
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -216,6 +218,7 @@ bool ui_element_scroll_set(UILayout* const layout, UICore* const element, UIScro
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -334,6 +337,7 @@ bool ui_element_is_volatile(const UICore* const element) NO_EXCEPT
         case UI_ELEMENT_TYPE_SLIDER:
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -570,6 +574,9 @@ void ui_element_cache_element(
         } break;
         case UI_ELEMENT_TYPE_IMAGE: {
             ui_image_cache((UIImage *) element, layout, *zindex);
+        } break;
+        case UI_ELEMENT_TYPE_VIDEO: {
+            ui_video_cache((UIVideo *) element, layout, *zindex);
         } break;
         case UI_ELEMENT_TYPE_VIEW_WINDOW: {
             ui_window_cache((UIWindow *) element, gpu_api_type, layout, zindex);
@@ -2037,6 +2044,7 @@ void ui_element_click(void* app, UILayout* const layout, UICore* const element, 
         case UI_ELEMENT_TYPE_MANUAL:
         case UI_ELEMENT_TYPE_SLIDER:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             break;
 
         case UI_ELEMENT_TYPE_SIZE: {
@@ -2084,6 +2092,7 @@ f32 ui_element_value_get(const UICore* const element) NO_EXCEPT
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return 0.0f;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -2144,6 +2153,7 @@ bool ui_element_value_set(UILayout* const layout, UICore* const element, f32 val
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE: {
@@ -2209,6 +2219,7 @@ bool ui_element_drag_value(void* app, UILayout* const layout, UICore* const elem
         case UI_ELEMENT_TYPE_OPTION_LIST:
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             break;
 
         case UI_ELEMENT_TYPE_SIZE: {
@@ -2267,6 +2278,7 @@ bool ui_element_hover_item(UILayout* const layout, UICore* const element, f32 x,
         case UI_ELEMENT_TYPE_SLIDER:
         case UI_ELEMENT_TYPE_COLOR_PICKER:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -2712,6 +2724,7 @@ bool ui_element_is_focusable(const UICore* const element) NO_EXCEPT
         case UI_ELEMENT_TYPE_OPTION_LIST:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -3196,6 +3209,7 @@ bool ui_element_key(void* app, UILayout* const layout, UICore* const element, UI
         case UI_ELEMENT_TYPE_OPTION_LIST:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             return false;
 
         case UI_ELEMENT_TYPE_SIZE:
@@ -3251,6 +3265,7 @@ void ui_input_owner_changed(void* app, UILayout* const layout, UIInput* const in
         case UI_ELEMENT_TYPE_OPTION_LIST:
         case UI_ELEMENT_TYPE_COLOR_PANEL:
         case UI_ELEMENT_TYPE_DATA:
+        case UI_ELEMENT_TYPE_VIDEO:
             break;
 
         case UI_ELEMENT_TYPE_SIZE: {

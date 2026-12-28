@@ -158,7 +158,7 @@ void particle_skill_plague(ParticleSpell* const spell, const ParticleSpellPart* 
     for (int32 i = 0; particle_spell_stream(spell, 1, state->rate, 2.0f, i, &part); ++i) {
         const v3_f32 position = particle_spell_in_area(spell, part.hash, 0.2f + state->height * part.t);
         const f32 own = alpha * particle_spell_bell(part.t, 0.2f, 0.4f);
-        if (i % 6 == 0) {
+        if (part.number % 6 == 0) {
             particle_spell_pen(spell, 0.2f, 0.8f);
             particle_spell_sprite(
                 spell,

@@ -81,6 +81,13 @@ enum WeatherType : byte {
 // Max. wind speed at strength 1 [world units/s]
 #define WEATHER_WIND_SPEED_MAX 14.0f
 
+// Speed of the clouds relative to the wind at the ground
+// The wind is stronger at this height, the same speed as at the ground would hardly be visible from below
+#define WEATHER_CLOUD_DRIFT 4.0
+
+// Part of the direct light of the stars that is lost with a cloud coverage of 1
+#define WEATHER_CLOUD_LIGHT_LOSS 0.75f
+
 // Fade speed of the current values towards the settings [1/s]
 #define WEATHER_FADE_SPEED 0.35f
 
@@ -103,6 +110,9 @@ struct WeatherSettings {
 
     // Radians, 0 = +x
     f32 wind_direction;
+
+    // 0 = white clouds, 0.5 = gray, 1 = as dark as in a storm
+    f32 cloud_darkness;
 };
 
 // Moving phenomenon on the ground (tornado, waterspout)
@@ -126,6 +136,7 @@ struct Weather {
 
     // Current values (fading towards the settings)
     f32 current[WEATHER_TYPE_SIZE];
+    f32 cloud_darkness;
 
     // Real time [s]
     f64 time;
@@ -502,6 +513,10 @@ void weather_update(
         weather->current[i] = weather_approach(weather->current[i], target, WEATHER_FADE_SPEED * step);
     }
 
+    weather->cloud_darkness = weather_approach(
+        weather->cloud_darkness, weather->settings.cloud_darkness, WEATHER_FADE_SPEED * step
+    );
+
     const f32* const c = weather->current;
     const f32 t = (f32) fmod(weather->time, 10000.0);
 
@@ -541,8 +556,8 @@ void weather_update(
     }
 
     // The clouds drift with the wind
-    weather->cloud_offset_x += (f64) weather->wind_x * dt * 0.8;
-    weather->cloud_offset_z += (f64) weather->wind_z * dt * 0.8;
+    weather->cloud_offset_x += (f64) weather->wind_x * dt * WEATHER_CLOUD_DRIFT;
+    weather->cloud_offset_z += (f64) weather->wind_z * dt * WEATHER_CLOUD_DRIFT;
 
     // Lightning (storm): random strikes around the camera, a strike flashes twice
     weather->flash = oms_max(0.0f, weather->flash - step * 2.5f);
@@ -632,7 +647,7 @@ f32 weather_cloud_coverage(const Weather* const weather) NO_EXCEPT
 /**
  * Returns the cloud darkness (0..1)
  *
- * The storm darkens existing clouds (only visible with clouds).
+ * 0 = white, 0.5 = gray, 1 = storm. The storm darkens existing clouds (only visible with clouds).
  *
  * @param const Weather* weather Weather state
  *
@@ -641,7 +656,7 @@ f32 weather_cloud_coverage(const Weather* const weather) NO_EXCEPT
 FORCE_INLINE
 f32 weather_cloud_darkness(const Weather* const weather) NO_EXCEPT
 {
-    return oms_clamp<f32>(weather->current[WEATHER_STORM] * 0.85f, 0.0f, 1.0f);
+    return oms_clamp<f32>(oms_max(weather->cloud_darkness, weather->current[WEATHER_STORM] * 0.85f), 0.0f, 1.0f);
 }
 
 /**
@@ -700,7 +715,7 @@ void weather_apply_to_sky(Weather* const weather, SolarSkyData* const sky) NO_EX
     //      3: star B radiance
     //      4: ambient
     //      5: fog color
-    const f32 direct = (1.0f - 0.75f * coverage) * (1.0f - 0.5f * c[WEATHER_FOG]) * (1.0f - 0.6f * c[WEATHER_DUST_STORM]);
+    const f32 direct = (1.0f - WEATHER_CLOUD_LIGHT_LOSS * coverage) * (1.0f - 0.5f * c[WEATHER_FOG]) * (1.0f - 0.6f * c[WEATHER_DUST_STORM]);
 
     // Display colors of the cloud light + lightning (srgb_to_linear_constant(): converted at compile time)
     CONSTEXPR f32 cloud_light = srgb_to_linear_constant(0.3f);

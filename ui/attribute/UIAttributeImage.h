@@ -10,6 +10,9 @@
 #define UI_SAMPLER_FONT 1
 #define UI_SAMPLER_ATLAS 2
 
+// Current frame of the video player (UIVideo.h)
+#define UI_SAMPLER_VIDEO 3
+
 // Image data is resolved ONCE (e.g. from the texture atlas) and stored inline
 // This way rendering never has to look up the atlas
 //

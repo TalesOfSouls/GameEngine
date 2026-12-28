@@ -47,6 +47,13 @@ uint32 ui_color_rgba(uint32 r, uint32 g, uint32 b, uint32 a) NO_EXCEPT
     return (r << 24) | (g << 16) | (b << 8) | a;
 }
 
+// Opaque color
+CONSTEXPR static FORCE_INLINE
+uint32 ui_color_from_rgb(const byte rgb[3]) NO_EXCEPT
+{
+    return ui_color_rgba(rgb[0], rgb[1], rgb[2], 0xFF);
+}
+
 CONSTEXPR static FORCE_INLINE
 uint32 ui_color_channel(uint32 color, int32 channel) NO_EXCEPT
 {

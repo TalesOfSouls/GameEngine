@@ -11,6 +11,7 @@
 #include "UILabel.h"
 #include "UITextarea.h"
 #include "UIImage.h"
+#include "UIVideo.h"
 #include "UILink.h"
 #include "UIWindow.h"
 #include "UITable.h"
@@ -68,6 +69,8 @@ int32 ui_element_type_size(UIElementType e) NO_EXCEPT
             return sizeof(UIColorPanel);
         case UI_ELEMENT_TYPE_DATA:
             return sizeof(UIData);
+        case UI_ELEMENT_TYPE_VIDEO:
+            return sizeof(UIVideo);
         default: {
             UNREACHABLE();
         }
@@ -121,6 +124,8 @@ int32 ui_element_type_to_id(const char* str) NO_EXCEPT
         return UI_ELEMENT_TYPE_RADIO;
     } else if (str_compare("slider", str, sizeof("slider") - 1) == 0) {
         return UI_ELEMENT_TYPE_SLIDER;
+    } else if (str_compare("video", str, sizeof("video") - 1) == 0) {
+        return UI_ELEMENT_TYPE_VIDEO;
     }
 
     ASSERT_THROW();

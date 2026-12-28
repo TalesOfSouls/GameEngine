@@ -459,6 +459,25 @@ static void test_layout_bin() {
     platform_aligned_free((void **) &theme.data);
 }
 
+static void test_layout_video_rect() {
+    // Same aspect ratio: fills the element
+    v4_f32 rect = ui_video_rect({10.0f, 500.0f, 1280.0f, 720.0f}, 3840, 2160);
+    TEST_EQUALS_WITH_DELTA(rect.x, 10.0f, 0.01);
+    TEST_EQUALS_WITH_DELTA(rect.y, 500.0f, 0.01);
+    TEST_EQUALS_WITH_DELTA(rect.width, 1280.0f, 0.01);
+    TEST_EQUALS_WITH_DELTA(rect.height, 720.0f, 0.01);
+
+    // Wider element: bars left and right
+    rect = ui_video_rect({0.0f, 1080.0f, 2560.0f, 1080.0f}, 1920, 1080);
+    TEST_EQUALS_WITH_DELTA(rect.x, 320.0f, 0.01);
+    TEST_EQUALS_WITH_DELTA(rect.width, 1920.0f, 0.01);
+
+    // Higher element: bars above and below, y is the top edge
+    rect = ui_video_rect({0.0f, 1200.0f, 1920.0f, 1200.0f}, 1920, 1080);
+    TEST_EQUALS_WITH_DELTA(rect.y, 1140.0f, 0.01);
+    TEST_EQUALS_WITH_DELTA(rect.height, 1080.0f, 0.01);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -473,6 +492,7 @@ int main() {
     TEST_RUN(test_layout_language);
     TEST_RUN(test_layout_to_from_data);
     TEST_RUN(test_layout_bin);
+    TEST_RUN(test_layout_video_rect);
 
     TEST_FINALIZE();
 

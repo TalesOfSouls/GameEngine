@@ -42,6 +42,7 @@
  *
  *      @cursor                         <- mouse cursor style
  *          image: mouse_cursor         <- atlas element name
+ *          color: #FFFFFFFF            <- multiplied with the image
  *
  *      indentation: spaces, a tab counts as 4
  *      style name:  max. HASH_MAP_MAX_KEY_LENGTH - 1 = 21 characters

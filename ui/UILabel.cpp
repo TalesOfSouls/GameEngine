@@ -16,6 +16,9 @@
 
 #define UI_LABEL_DEFAULT_FONT_SIZE 11.0f
 
+// Width of the text outline [px]
+#define UI_LABEL_OUTLINE_WIDTH 1.0f
+
 /**
  * Reserves zeroed memory in the ui_element_buffer for element data that isn't a text
  * (e.g. bit sets, arrays of colors/offsets/widths, fixed size table cells)
@@ -378,6 +381,34 @@ void ui_label_cache(
 
     if (label->font.alignment & UI_ALIGN_V_CENTER) {
         origin.y -= (dim->dim.y - text_dim.y) * 0.5f;
+    }
+
+    // The outline is the same text moved into all eight directions, fewer directions leave gaps around thin strokes
+    // The text itself is drawn on top of it
+    for (int32 i = 0; label->font.outline_color && i < 9; ++i) {
+        // The center is the text itself
+        if (i == 4) {
+            continue;
+        }
+
+        const v4_f32 outline = {
+            origin.x + (f32) (i % 3 - 1) * UI_LABEL_OUTLINE_WIDTH,
+            origin.y + (f32) (i / 3 - 1) * UI_LABEL_OUTLINE_WIDTH,
+            0.0f,
+            0.0f
+        };
+        vertex_text_create(
+            &layout->ui_vertex_cache,
+            &layout->ui_index_cache,
+            zindex,
+            outline,
+            UI_ALIGN_V_TOP,
+            font,
+            glyphs,
+            glyph_count,
+            label->font.size,
+            label->font.outline_color
+        );
     }
 
     vertex_text_create(

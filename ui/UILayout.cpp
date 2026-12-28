@@ -23,6 +23,7 @@
 #include "UILabel.cpp"
 #include "UIButton.cpp"
 #include "UIImage.cpp"
+#include "UIVideo.cpp"
 #include "UICursor.cpp"
 #include "UIWindow.cpp"
 #include "UICheckbox.cpp"
@@ -273,10 +274,11 @@ int32 layout_from_data(
  *
  * Element types and their properties
  *      all:        style pos size anchor flags hidden disabled update render
- *      label:      text pattern capacity font_size font_color
+ *      label:      text pattern capacity font_size font_color font_outline_color
  *      button:     text image on_click background_color background_color_hover border_color border_color_hover border_width border_image, $label
  *      image:      image
- *      cursor:     image
+ *      video:      background_color (shows the video of the video player)
+ *      cursor:     image, color (multiplied with the image)
  *      window:     title resizable background_color border_color border_width border_image, $title $title_label $close $resize_grip
  *      panel:      scroll(x|y|xy) popup(true) close_on_click background_color gradient gradient_direction border_color border_width border_image, $content
  *                  gradient = end color of a linear gradient from background_color, gradient_direction in degrees
@@ -860,6 +862,7 @@ struct UITxtField {
 
 static const UITxtField UI_TXT_FIELDS_LABEL[] = {
     UI_TXT_FONT_FIELDS(UILabel, font),
+    UI_TXT_FIELD2("font_outline_color", UI_TXT_FIELD_COLOR, UILabel, font, UIAttributeFont, outline_color),
 };
 
 static const UITxtField UI_TXT_FIELDS_BUTTON[] = {
@@ -875,8 +878,13 @@ static const UITxtField UI_TXT_FIELDS_IMAGE[] = {
     UI_TXT_FIELD("image", UI_TXT_FIELD_IMAGE, UIImage, image),
 };
 
+static const UITxtField UI_TXT_FIELDS_VIDEO[] = {
+    UI_TXT_FIELD("background_color", UI_TXT_FIELD_COLOR, UIVideo, background_color),
+};
+
 static const UITxtField UI_TXT_FIELDS_CURSOR[] = {
     UI_TXT_FIELD("image", UI_TXT_FIELD_IMAGE, UICursor, image),
+    UI_TXT_FIELD("color", UI_TXT_FIELD_COLOR, UICursor, color),
 };
 
 static const UITxtField UI_TXT_FIELDS_WINDOW[] = {
@@ -973,6 +981,7 @@ const UITxtField* ui_txt_fields(UIElementType type, int32* const count) NO_EXCEP
         case UI_ELEMENT_TYPE_LABEL: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_LABEL); }
         case UI_ELEMENT_TYPE_BUTTON: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_BUTTON); }
         case UI_ELEMENT_TYPE_IMAGE: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_IMAGE); }
+        case UI_ELEMENT_TYPE_VIDEO: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_VIDEO); }
         case UI_ELEMENT_TYPE_CURSOR: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_CURSOR); }
         case UI_ELEMENT_TYPE_VIEW_WINDOW: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_WINDOW); }
         case UI_ELEMENT_TYPE_VIEW_PANEL: { UI_TXT_FIELDS_RETURN(UI_TXT_FIELDS_PANEL); }
@@ -1637,6 +1646,7 @@ int32 ui_txt_element_type(const char* const type) NO_EXCEPT
         {"label", UI_ELEMENT_TYPE_LABEL},
         {"button", UI_ELEMENT_TYPE_BUTTON},
         {"image", UI_ELEMENT_TYPE_IMAGE},
+        {"video", UI_ELEMENT_TYPE_VIDEO},
         {"cursor", UI_ELEMENT_TYPE_CURSOR},
         {"window", UI_ELEMENT_TYPE_VIEW_WINDOW},
         {"panel", UI_ELEMENT_TYPE_VIEW_PANEL},
@@ -1719,6 +1729,9 @@ UICore* ui_txt_element_create(
         } break;
         case UI_ELEMENT_TYPE_IMAGE: {
             element = &ui_image_create(layout, parent)->core;
+        } break;
+        case UI_ELEMENT_TYPE_VIDEO: {
+            element = &ui_video_create(layout, parent)->core;
         } break;
         case UI_ELEMENT_TYPE_CURSOR: {
             element = &ui_cursor_create(layout, parent)->core;

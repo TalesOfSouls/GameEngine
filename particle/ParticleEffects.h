@@ -91,7 +91,6 @@ bool particle_effect_emitter(
     *emitter = {};
     ParticleEmitterState* const state = &emitter->state;
     *state = PARTICLE_DEFAULTS[effect->kind];
-    state->range = PARTICLE_EFFECT_RANGE;
     emitter->rotation[3] = 1.0f;
 
     if ((PARTICLE_SPELL_BITS >> effect->kind) & 1U) {

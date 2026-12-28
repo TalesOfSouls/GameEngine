@@ -72,7 +72,7 @@ int32 asset_archive_header_size(
 
     int32 asset_count;
     data = read_le(data, &asset_count);
-    ASSERT_TRUE(asset_count > 0);
+    ASSERT_TRUE(asset_count >= 0);
 
     int32 asset_dependency_count;
     read_le(data, &asset_dependency_count);
@@ -302,9 +302,8 @@ void asset_archive_load(
 
     FileBody file = {};
 
-    // We only want to read the header at first
-    file.size = sizeof(AssetArchiveHeader)
-        + MEMBER_SIZEOF(AssetArchiveHeader, version)
+    // We only want to read the sizes of the header at first, an archive without assets contains nothing else
+    file.size = MEMBER_SIZEOF(AssetArchiveHeader, version)
         + MEMBER_SIZEOF(AssetArchiveHeader, asset_count)
         + MEMBER_SIZEOF(AssetArchiveHeader, asset_dependency_count);
 

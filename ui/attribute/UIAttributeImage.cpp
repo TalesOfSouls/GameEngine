@@ -39,6 +39,7 @@ void ui_image_attribute_from_atlas(
  * Renders the image so that it fills the rect
  *
  * @param v4_f32 rect x, y = top left corner, width, height
+ * @param uint32 tint RGBA color that is multiplied with the image, white = the image stays as it is
  */
 FORCE_INLINE
 void ui_image_vertices(
@@ -46,7 +47,8 @@ void ui_image_vertices(
     v4_f32 rect,
     ArrayVector<Vertex3DSamplerTextureColor>* const __restrict vertex_cache,
     ArrayVector<int32>* const __restrict index_cache,
-    f32 zindex
+    f32 zindex,
+    uint32 tint = 0xFFFFFFFF
 ) NO_EXCEPT
 {
     vertex_rect_create(
@@ -57,6 +59,14 @@ void ui_image_vertices(
         {ui_uv_decode(image->uv[0]), ui_uv_decode(image->uv[1])},
         {ui_uv_decode(image->uv[2]), ui_uv_decode(image->uv[3])}
     );
+
+    if (tint != 0xFFFFFFFF) {
+        // vertex_rect_create() treats a color as solid rect -> the tint is set afterwards
+        Vertex3DSamplerTextureColor* const vertices = &vertex_cache->elements[vertex_cache->count - 4];
+        for (int32 i = 0; i < 4; ++i) {
+            vertices[i].color = tint;
+        }
+    }
 }
 
 #endif

@@ -1,5 +1,5 @@
 /**
- * Binding of ui controls (slider, checkbox, select) to the members of a settings struct
+ * Binding of ui controls (slider, checkbox, select, color picker) to the members of a settings struct
  *
  * A table of UISetting entries (UI_SETTING_* macros) describes which control writes which member of the
  * settings struct of the application (e.g. EditorSettings). ui_setting_number_get/set read/write a member by its type,
@@ -30,6 +30,9 @@ enum UISettingControl : byte {
 
     // Selected option, the option index or values[option] is written into the member
     UI_SETTING_CONTROL_SELECT,
+
+    // Color picker, the member is a byte[3] (red, green, blue), handled by ui_setting_color_get/set
+    UI_SETTING_CONTROL_COLOR,
 };
 
 // Binding of a ui control to a member of a settings struct
@@ -83,6 +86,10 @@ struct UISetting {
 #define UI_SETTING_SELECT_INDEX(T, element, type, member, flags) \
     { simple_string_literal<const char>(element), UI_SETTING_CONTROL_SELECT, type, (int32) offsetof(T, member), 0, 0.0f, 1.0f, 1.0f, 0, 0, flags, NULL, 0 }
 
+// The member is a byte[3] (red, green, blue)
+#define UI_SETTING_COLOR(T, element, member, flags) \
+    { simple_string_literal<const char>(element), UI_SETTING_CONTROL_COLOR, DATA_TYPE_UINT8_ARRAY, (int32) offsetof(T, member), 0, 0.0f, 1.0f, 1.0f, 0, 0, flags, NULL, 0 }
+
 // Members with an application specific conversion (convert != 0)
 #define UI_SETTING_SLIDER_CONVERT(T, element, type, member, min, max, scale, format, convert, flags) \
     { simple_string_literal<const char>(element), UI_SETTING_CONTROL_SLIDER, type, (int32) offsetof(T, member), 0, min, max, scale, format, convert, flags, NULL, 0 }
@@ -91,7 +98,7 @@ struct UISetting {
     { simple_string_literal<const char>(element), UI_SETTING_CONTROL_SELECT, type, (int32) offsetof(T, member), 0, 0.0f, 1.0f, 1.0f, 0, convert, flags, NULL, 0 }
 
 /**
- * Numeric value of a member (bool, int8, uint8, uint32, uint64, f32)
+ * Numeric value of a member (bool, int8, uint8, uint16, uint32, uint64, f32)
  */
 static inline
 f64 ui_setting_number_get(const void* const settings, const UISetting* const setting) NO_EXCEPT
@@ -102,6 +109,7 @@ f64 ui_setting_number_get(const void* const settings, const UISetting* const set
         case DATA_TYPE_BOOL: return *((const bool *) member) ? 1.0 : 0.0;
         case DATA_TYPE_INT8: return (f64) *((const int8 *) member);
         case DATA_TYPE_UINT8: return (f64) *((const uint8 *) member);
+        case DATA_TYPE_UINT16: return (f64) *((const uint16 *) member);
         case DATA_TYPE_UINT32: return (f64) *((const uint32 *) member);
         case DATA_TYPE_UINT64: return (f64) *((const uint64 *) member);
         case DATA_TYPE_F32: return (f64) *((const f32 *) member);
@@ -110,7 +118,7 @@ f64 ui_setting_number_get(const void* const settings, const UISetting* const set
 }
 
 /**
- * Writes a numeric value into a member (bool, int8, uint8, uint32, uint64, f32)
+ * Writes a numeric value into a member (bool, int8, uint8, uint16, uint32, uint64, f32)
  */
 static inline
 void ui_setting_number_set(void* const settings, const UISetting* const setting, f64 value) NO_EXCEPT
@@ -124,6 +132,7 @@ void ui_setting_number_set(void* const settings, const UISetting* const setting,
         case DATA_TYPE_BOOL: *((bool *) member) = value != 0.0; break;
         case DATA_TYPE_INT8: *((int8 *) member) = (int8) oms_clamp((int32) rounded, -128, 127); break;
         case DATA_TYPE_UINT8: *((uint8 *) member) = (uint8) oms_clamp((int32) rounded, 0, 255); break;
+        case DATA_TYPE_UINT16: *((uint16 *) member) = (uint16) oms_clamp((int32) rounded, 0, 65535); break;
         case DATA_TYPE_UINT32: *((uint32 *) member) = rounded > 0.0 ? (uint32) rounded : 0; break;
         case DATA_TYPE_UINT64: *((uint64 *) member) = rounded > 0.0 ? (uint64) rounded : 0; break;
         case DATA_TYPE_F32: *((f32 *) member) = (f32) value; break;
@@ -205,6 +214,10 @@ f32 ui_setting_state_from_field(const void* const settings, const UISetting* con
         case UI_SETTING_CONTROL_SELECT: {
             return (f32) ui_setting_option_of_value(setting, value);
         }
+        case UI_SETTING_CONTROL_COLOR: {
+            // A color doesn't fit into the f32 state
+            ASSERT_TRUE(false);
+        } break;
     }
 
     return 0.0f;
@@ -256,6 +269,10 @@ void ui_setting_state_to_field(void* const settings, const UISetting* const sett
                 : (f64) option;
 
             ui_setting_number_set(settings, setting, value);
+        } break;
+        case UI_SETTING_CONTROL_COLOR: {
+            // A color doesn't fit into the f32 state
+            ASSERT_TRUE(false);
         } break;
     }
 }

@@ -69,6 +69,7 @@
  *      IMAGE           Image header + QOI
  *      MODEL           Model binary written by model_to_data() from *.modeltxt
  *      SOUND_SET       Sound set binary written by sound_set_to_data() from *.soundtxt, contains the ids of its sounds
+ *      VIDEO           IVF file, not compressed again. The *.wav file with the same name is its sound (dependency)
  *
  * Text side: the archive itself has no text representation. The builder input is a
  * .cfg table of contents (first line = archive id, one asset path per line,

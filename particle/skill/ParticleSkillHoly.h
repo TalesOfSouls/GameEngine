@@ -57,7 +57,7 @@ void particle_skill_consecration(ParticleSpell* const spell, const ParticleSpell
         const v3_f32 base = particle_spell_in_area(spell, part.hash);
         const f32 own = alpha * particle_spell_bell(part.t, 0.25f, 0.5f);
         particle_spell_pen(spell, 0.7f);
-        if (i & 1) {
+        if (part.number & 1) {
             particle_spell_segment(
                 spell,
                 base,
@@ -126,10 +126,10 @@ void particle_skill_healing_circle(ParticleSpell* const spell, const ParticleSpe
         particle_spell_sprite(
             spell,
             position,
-            i % 3 ? 0.08f : 0.17f,
+            part.number % 3 ? 0.08f : 0.17f,
             0.0f,
             alpha * particle_spell_bell(part.t, 0.15f, 0.4f),
-            i % 3 ? PARTICLE_SPRITE_STAR : PARTICLE_SPRITE_PLUS
+            part.number % 3 ? PARTICLE_SPRITE_STAR : PARTICLE_SPRITE_PLUS
         );
     }
     particle_spell_leave(spell, 0.0f);
@@ -226,7 +226,7 @@ void particle_skill_angel_wings(ParticleSpell* const spell, const ParticleSpellP
             particle_spell_random(part.hash, 3, -0.4f, 0.1f)
         };
         particle_spell_pen(spell, part.t);
-        if (i & 1) {
+        if (part.number & 1) {
             particle_spell_sprite(
                 spell,
                 position,

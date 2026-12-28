@@ -22,6 +22,10 @@ struct RenderSettings {
     AntiAliasingType anti_aliasing;
     int8 anti_aliasing_detail;
     byte color_deficiency;
+
+    // Percent, 0/100 = unchanged
+    // render_settings_has_color_pass()
+    byte brightness;
     byte atlas_caching;
 
     // 3D scene resolution in percent of the window resolution (0/100 = native)
@@ -42,6 +46,20 @@ struct RenderSettings {
     // @type ShadowType
     byte shadow_type;
 
+    // The clouds throw shadows, only if shadow_type isn't SHADOW_TYPE_NONE
+    bool cloud_shadows;
+
+    // Depth maps of the objects that throw shadows: texels per side + half size of the area around the camera [world units]
+    uint16 object_shadow_size;
+    f32 object_shadow_distance;
+
+    // Only the nearest lights within the distance are used [world units]
+    uint16 lights_max;
+    f32 light_distance;
+
+    // Factor of the number of particles (1.0 = amount of the effect), skills are always complete
+    f32 particle_density;
+
     // Emitters (particles, light emitters) light up their surroundings
     bool emitter_lights;
 
@@ -52,9 +70,6 @@ struct RenderSettings {
     // Reflections of the scene in the materials, 0 = only the sky + terrain (otherwise the renderer needs a copy of the scene)
     byte reflection_quality;
 
-    // The materials also reflect the player
-    bool player_reflection;
-
     // The scene is drawn again from the view of the reflecting materials
     bool real_reflections;
 
@@ -63,6 +78,12 @@ struct RenderSettings {
 
     // Visible rays of the sun (god rays)
     bool light_shafts;
+
+    // 0 = no clouds, the higher levels draw more + farther clouds
+    byte cloud_quality;
+
+    // Volumetric clouds instead of the voxel clouds
+    bool realistic_clouds;
 
     // SIMD step size of the cpu (runtime check)
     uint8 simd_step_size;
@@ -169,6 +190,19 @@ struct RenderFrame {
     // @todo consider to change to a queue or similar
     byte data[3904];
 };
+
+/**
+ * Do the settings change the colors of the final image?
+ *
+ * @param const RenderSettings* settings Render settings
+ *
+ * @return bool
+ */
+FORCE_INLINE
+bool render_settings_has_color_pass(const RenderSettings* const settings) NO_EXCEPT
+{
+    return settings->color_deficiency || (settings->brightness && settings->brightness != 100);
+}
 
 CONSTEXPR FORCE_INLINE
 v2_f32 render_scale_viewport(v2_f32 viewport, byte render_scale) NO_EXCEPT

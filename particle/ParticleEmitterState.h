@@ -33,7 +33,8 @@ struct ParticleEmitterState {
     // Radius of a circle area [world units]
     f32 spread;
 
-    // The particles are visible up to this distance from the area, 0 = has to be resolved by the owner [world units]
+    // The particles are visible up to this distance from the area [world units]
+    // 0 = no limit, the owner replaces it by the distance of the graphics settings
     f32 range;
 
     // Radius at the start + end of the life, sandstorm: of the dust clouds, the sand grains are much smaller [world units]

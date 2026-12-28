@@ -68,6 +68,9 @@ enum UIElementType : byte {
     // Named buffer of values (user data), never drawn
     UI_ELEMENT_TYPE_DATA,
 
+    // Shows the video of the video player
+    UI_ELEMENT_TYPE_VIDEO,
+
     UI_ELEMENT_TYPE_SIZE,
 };
 

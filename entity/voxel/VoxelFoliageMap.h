@@ -36,8 +36,8 @@
 #include "VoxelTerrainSurface.h"
 
 // Columns per side of the window
-// Covers the max. grass distance (512 voxels = SCENE2_GRASS_DISTANCE_MAX) + the movement hysteresis
-#define VOXEL_FOLIAGE_MAP_DIM 1152
+// Covers the max. grass distance (960 voxels = SCENE2_GRASS_DISTANCE_MAX) + the movement hysteresis
+#define VOXEL_FOLIAGE_MAP_DIM 2048
 
 // Columns per side of a dirty block (upload unit), the window origin snaps to it
 #define VOXEL_FOLIAGE_MAP_BLOCK 32
@@ -49,7 +49,7 @@
 
 // Min. distance of the camera to the window border [columns], the window moves once the camera is closer
 // Must be > the max. grass distance
-#define VOXEL_FOLIAGE_MAP_MARGIN 528
+#define VOXEL_FOLIAGE_MAP_MARGIN 976
 
 // Block rows that are compared with the surface per update, the whole window at once would be a noticeable part of a tick
 #define VOXEL_FOLIAGE_MAP_UPDATE_ROWS 4

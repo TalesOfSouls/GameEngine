@@ -180,6 +180,13 @@ void gpuapi_uniform_buffer_update_v4(uint32 location, f32 x, f32 y, f32 z, f32 w
 }
 
 FORCE_INLINE
+void gpuapi_uniform_buffer_update_iv3(uint32 location, int32 x, int32 y, int32 z) NO_EXCEPT
+{
+    glUniform3i(location, x, y, z);
+    STATS_INCREMENT_BY(DEBUG_COUNTER_GPU_UPLOAD, sizeof(int32) * 3);
+}
+
+FORCE_INLINE
 void gpuapi_uniform_buffer_update_iv4(uint32 location, int32 x, int32 y, int32 z, int32 w) NO_EXCEPT
 {
     glUniform4i(location, x, y, z, w);

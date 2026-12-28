@@ -40,6 +40,7 @@
 #include "tests/math/EvaluatorTest.cpp"
 #include "tests/math/MatrixTest.cpp"
 #include "tests/hash/HashTest.cpp"
+#include "tests/video/VideoTest.cpp"
 #include "tests/compression/HuffmanTest.cpp"
 #include "tests/encoding/HexTest.cpp"
 #include "tests/encryption/EncryptionTest.cpp"
@@ -160,6 +161,7 @@ int main() {
 
     // Encoding
     EncodingHexTest();
+    VideoVideoTest();
 
     // Encryption
     EncryptionEncryptionTest();

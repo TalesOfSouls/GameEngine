@@ -281,50 +281,77 @@ void particle_skill_tentacles(ParticleSpell* const spell, const ParticleSpellPar
     particle_spell_light(spell, { 0.0f, 0.5f, 0.0f }, open);
 }
 
+/**
+ * Whip that is cracked once: a loop runs from the hand to the tip, the part behind the loop is already stretched
+ *
+ * @param ParticleSpell*            spell   Spell
+ * @param const ParticleSpellPart*  cast    Cast
+ *
+ * @return void
+ */
 inline
 void particle_skill_lash(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 fade = particle_skill_fade(cast, 0.7f);
-    const f32 swing = -1.3f + 2.6f * particle_spell_ease(particle_spell_ramp(cast->t, 0.05f, 0.55f));
-    const f32 length = state->height * particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.2f))
-        * (0.3f + 0.7f * fade);
+    const f32 alpha = particle_spell_ramp(cast->t, 0.0f, 0.06f) * (1.0f - particle_spell_ramp(cast->t, 0.62f, 0.85f));
 
-    // The end of the vine follows its start
-    CONSTEXPR int32 POINTS = 18;
+    // The loop gets faster + smaller on its way, the whip cracks when it reaches the tip
+    CONSTEXPR f32 CRACK = 0.5f;
+    const f32 stroke = particle_spell_ramp(cast->t, 0.0f, CRACK);
+    const f32 loop = 0.12f + 0.88f * stroke * stroke;
+    const f32 width = 0.42f - 0.32f * stroke;
+    const f32 slack = particle_spell_ramp(cast->t, CRACK, 1.0f);
+    const f32 curl = 1.0f - particle_spell_ramp(cast->t, CRACK, CRACK + 0.04f);
+
+    // The arm swings from one side to the other, it points at the target when the whip cracks
+    // The loop runs above the head, its plane is only a bit tilted to the side of the hand
+    const f32 swing = 0.1f - 0.9f * (1.0f - stroke) + 0.8f * particle_spell_ease(slack);
+    const v3_f32 forward = vec3_cylindrical(swing, 0.98f, -0.17f);
+    const v3_f32 back = vec3_cylindrical(swing - 0.5f * OMS_PI_F32, 0.35f, 0.94f);
+
+    CONSTEXPR int32 POINTS = 40;
+    CONSTEXPR f32 GRIP = 0.4f;
+
+    // Raised right hand next to the head, the grip tilts forward during the stroke
+    const v3_f32 hand = { -0.45f, particle_skill_chest(spell) + 0.4f, 0.1f };
+    const f32 step = (state->height - GRIP) / (f32) (POINTS - 1);
     v3_f32 points[POINTS];
-    for (int32 k = 0; k < POINTS; ++k) {
+    points[0] = {
+        hand.x + 0.8f * GRIP * stroke * forward.x,
+        hand.y + GRIP * (1.0f - 0.4f * stroke),
+        hand.z + 0.8f * GRIP * stroke * forward.z
+    };
+    v3_f32 stretched = points[0];
+    for (int32 k = 1; k < POINTS; ++k) {
         const f32 t = (f32) k / (f32) (POINTS - 1);
-        const f32 late = 1.6f * t * t * (1.0f - particle_spell_ramp(cast->t, 0.3f, 0.7f));
-        points[k] = vec3_cylindrical(
-            swing - late,
-            length * t,
-            particle_skill_chest(spell) - 0.6f * t + 0.12f * sinf(9.0f * t + 12.0f * cast->t)
-        );
+
+        // 0 = to the target, a half round = back to the caster
+        const f32 turn = 0.9f * OMS_PI_F32 * curl * particle_spell_ramp(t, loop, loop + width);
+        stretched = vec3_fma(vec3_fma(stretched, forward, step * cosf(turn)), back, step * sinf(turn));
+
+        // After the crack a wave runs back through the lash
+        const f32 wave = 0.9f * t * sinf(11.0f * t + 16.0f * slack) * slack * (1.0f - slack);
+        points[k] = vec3_fma(stretched, back, wave);
+        points[k].y = oms_max(points[k].y, 0.04f);
     }
-    particle_spell_pen(spell, 0.3f);
-    particle_spell_rope(spell, points, POINTS, state->size_start, 0.25f * state->size_start, fade);
-    for (int32 k = 2; k < POINTS; ++k) {
-        const uint32 h = particle_spell_hash(spell->emitter->seed, k);
-        const v3_f32 side = particle_random_direction(h, -1.0f);
-        particle_spell_pen_lit(spell, 0xA8B070);
-        particle_spell_segment(spell, points[k], vec3_fma(points[k], side, 0.16f), 0.035f, fade, PARTICLE_SPRITE_SPIKE);
-        if (k % 3 == 0) {
-            particle_spell_pen_lit(spell, 0x5C9A30);
-            particle_skill_leaf(spell, points[k], 0.11f, particle_random(h, 2) * OMS_TWO_PI_F32, 0.5f, 0.3f, fade, 0);
-        }
-    }
-    particle_spell_pieces(
-        spell,
-        0x5C8C34,
-        points[POINTS - 1],
-        cast->hash,
-        10,
-        2.0f,
-        0.03f,
-        cast->age - 0.5f * state->life,
-        0.7f
-    );
+
+    // Stiff grip with a knob, the lash gets thinner to its tip
+    const f32 size = 0.5f * state->size_start;
+    particle_spell_pen_lit(spell, 0x4A3220);
+    particle_spell_segment(spell, hand, points[0], 1.3f * size, alpha, PARTICLE_SPRITE_ROPE);
+    particle_spell_put(spell, hand, 1.8f * size, alpha, PARTICLE_FLAG_SOLID);
+
+    // The parts overlap, a lash that only adds light would have a bright ring at every overlap
+    particle_spell_pen(spell, 0.0f);
+    spell->pen_flags &= ~(uint32) PARTICLE_FLAG_ADDITIVE;
+    particle_spell_rope(spell, points, POINTS, size, 0.3f * size, alpha);
+
+    // Air that is cut by the tip
+    const f32 age = cast->age - CRACK * state->life;
+    const v3_f32 tip = points[POINTS - 1];
+    particle_skill_flash(spell, tip, 0.7f, age, 0.2f);
+    particle_skill_ring(spell, { tip.x, 0.0f, tip.z }, 0.8f, age, 0.35f);
+    particle_spell_pieces(spell, state->color_start, tip, cast->hash, 10, 2.0f, 0.03f, age, 0.6f);
 }
 
 inline

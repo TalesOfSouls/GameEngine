@@ -40,6 +40,7 @@
  * @param const ViewCone*           cone    Optional, fire + smoke with an amount per area skip the particles outside of the view
  * @param const WindHistory*        weather Wind of the weather at the same time, NULL = calm
  * @param int32                     stride  Only every n-th particle, always the same ones
+ * @param f32                       density Factor of the number of particles (1.0 = amount of the emitter), skills are always complete
  *
  * @return int32 Number of particles
  */
@@ -50,7 +51,8 @@ int32 particle_emitter_particles(
     Particle* const __restrict out, int32 max,
     const ViewCone* const __restrict cone = NULL,
     const WindHistory* const __restrict weather = NULL,
-    int32 stride = 1
+    int32 stride = 1,
+    f32 density = 1.0f
 ) NO_EXCEPT
 {
     const ParticleEmitterState* const state = &emitter->state;
@@ -142,7 +144,11 @@ int32 particle_emitter_particles(
     const f32 rate_max = is_cover
         ? particle_cover_rate_max(state, scale, life_max)
         : (f32) PARTICLE_EMITTER_PARTICLES_MAX / life_max;
-    const f32 rate_missing = is_cover ? oms_max(rate_wanted / rate_max, 1.0f) : 1.0f;
+    const f32 rate_drawn = oms_min(rate_wanted, rate_max) * density;
+
+    // The particles of a cover are larger if some of them are missing, otherwise it would have holes
+    // Additional particles keep their size
+    const f32 rate_missing = is_cover ? oms_max(oms_max(rate_wanted / rate_max, 1.0f) / density, 1.0f) : 1.0f;
 
     // Camera relative to the emitter without its rotation + scale
     const v3_f32 camera_local = quat_rotate_vec3(
@@ -182,7 +188,7 @@ int32 particle_emitter_particles(
     const f32 rise_max = state->speed * (1.0f + 0.5f * state->variation)
         * (1.0f + PARTICLE_EMITTER_FLAME_WAVE) * life_max;
 
-    const f64 rate = (f64) oms_min(rate_wanted, rate_max)
+    const f64 rate = (f64) rate_drawn
         * (is_cover && !is_box ? 4.0 / (f64) OMS_PI_F32 : 1.0)
         / (f64) (cells_x * cells_z * groups);
 
@@ -199,7 +205,7 @@ int32 particle_emitter_particles(
     int64 number_first = (int64) floor(last * rate);
     int64 number_last = (int64) ceil(first * rate) - 1;
     if (is_endless) {
-        number_first = (int64) ceilf(oms_min(rate_wanted, (f32) PARTICLE_EMITTER_PARTICLES_MAX)) - 1;
+        number_first = (int64) ceilf(oms_min(rate_wanted, (f32) PARTICLE_EMITTER_PARTICLES_MAX) * density) - 1;
         number_last = 0;
     } else if (parts > 1) {
         // Always whole groups

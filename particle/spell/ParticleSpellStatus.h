@@ -93,7 +93,7 @@ void particle_spell_status(ParticleSpell* const spell) NO_EXCEPT
                         1.3f * radius,
                         height * particle_random(part.hash, 5) * (1.0f - 0.4f * part.t)
                     );
-                    if (i & 1) {
+                    if (part.number & 1) {
                         particle_spell_pen(spell, 0.0f, 1.3f);
                         particle_spell_sprite(
                             spell,
@@ -125,7 +125,7 @@ void particle_spell_status(ParticleSpell* const spell) NO_EXCEPT
                         radius * particle_spell_random(part.hash, 7, 0.6f, 1.2f),
                         height * (0.35f + 0.5f * particle_random(part.hash, 5)) + 0.5f * part.age
                     );
-                    if (i % 3 == 0) {
+                    if (part.number % 3 == 0) {
                         particle_spell_pen_lit(spell, 0x5CA030);
                         particle_spell_put(
                             spell,
@@ -217,7 +217,7 @@ void particle_spell_status(ParticleSpell* const spell) NO_EXCEPT
                 for (int32 i = 0; particle_spell_stream(spell, 1, 0.8f * state->rate, 1.5f, i, &part); ++i) {
                     v3_f32 position = particle_spell_body(part.hash, height);
                     position = { 1.4f * position.x, 0.5f * position.y + 0.8f * part.age, 1.8f * position.z };
-                    if (i % 4 == 0) {
+                    if (part.number % 4 == 0) {
                         particle_spell_pen(spell, part.t, 1.2f);
                         particle_spell_glow(spell, position, 0.06f, particle_spell_bell(part.t, 0.2f, 0.5f));
                     } else {
@@ -497,10 +497,10 @@ void particle_spell_status(ParticleSpell* const spell) NO_EXCEPT
                     particle_spell_sprite(
                         spell,
                         position,
-                        i % 3 ? 0.07f : 0.14f,
+                        part.number % 3 ? 0.07f : 0.14f,
                         0.0f,
                         particle_spell_bell(part.t, 0.2f, 0.4f),
-                        i % 3 ? PARTICLE_SPRITE_STAR : PARTICLE_SPRITE_PLUS
+                        part.number % 3 ? PARTICLE_SPRITE_STAR : PARTICLE_SPRITE_PLUS
                     );
                 }
                 particle_spell_leave(spell, 0.0f);

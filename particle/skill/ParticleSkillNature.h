@@ -80,7 +80,7 @@ void particle_skill_bloom(ParticleSpell* const spell, const ParticleSpellPart* c
         v3_f32 position = particle_spell_in_area(spell, part.hash, 0.3f + state->height * part.t);
         position.x += 0.2f * sinf(3.0f * part.age + 6.0f * particle_random(part.hash, 7));
         const f32 own = alpha * particle_spell_bell(part.t, 0.15f, 0.4f);
-        if (i % 3 == 0) {
+        if (part.number % 3 == 0) {
             particle_spell_pen(spell, part.t, 1.1f);
             particle_spell_sprite(spell, position, 0.13f, 0.0f, own, PARTICLE_SPRITE_PLUS);
         } else {

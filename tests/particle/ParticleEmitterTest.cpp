@@ -62,6 +62,7 @@ static ParticleEmitter particle_test_emitter(int32 kind) {
     emitter.scale = 1.0f;
     emitter.seed = 77;
     emitter.state = PARTICLE_DEFAULTS[kind];
+    emitter.state.range = 60.0f;
 
     return emitter;
 }
@@ -392,6 +393,49 @@ static void test_particle_emitter_box() {
 }
 
 // A larger area has the same density + no holes, but never more particles than allowed
+static void test_particle_emitter_density() {
+    const int32 kinds[] = { PARTICLE_FIRE, PARTICLE_GROUND_FIRE, PARTICLE_SANDSTORM, PARTICLE_FOG };
+    for (int32 i = 0; i < ARRAY_COUNT(kinds); ++i) {
+        const ParticleEmitter emitter = particle_test_emitter(kinds[i]);
+        const int32 all = particle_emitter_particles(
+            &emitter, emitter.position, 1000.0, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX
+        );
+        const int32 same = particle_emitter_particles(
+            &emitter, emitter.position, 1000.0, particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX,
+            NULL, NULL, 1, 1.0f
+        );
+        TEST_EQUALS(same, all);
+        TEST_TRUE(memcmp(particle_test_particles[0], particle_test_particles[1], sizeof(Particle) * all) == 0);
+
+        // A few particles more or less are alive because of their random life time
+        const int32 half = particle_emitter_particles(
+            &emitter, emitter.position, 1000.0, particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX,
+            NULL, NULL, 1, 0.5f
+        );
+        TEST_TRUE(half > 0);
+        TEST_TRUE(half >= all * 3 / 10 - 2 && half <= all * 7 / 10 + 2);
+
+        const int32 more = particle_emitter_particles(
+            &emitter, emitter.position, 1000.0, particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX,
+            NULL, NULL, 1, 2.0f
+        );
+        TEST_TRUE(more >= oms_min(all * 17 / 10 - 2, PARTICLE_EMITTER_PARTICLES_MAX) && more <= all * 23 / 10 + 2);
+    }
+
+    // Also if the amount is limited (a large fire has more particles than an emitter can have)
+    ParticleEmitter fire = particle_test_emitter(PARTICLE_GROUND_FIRE);
+    fire.state.width = 40.0f;
+    fire.state.depth = 40.0f;
+    const int32 all = particle_emitter_particles(
+        &fire, fire.position, 1000.0, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX
+    );
+    const int32 half = particle_emitter_particles(
+        &fire, fire.position, 1000.0, particle_test_particles[1], PARTICLE_EMITTER_PARTICLES_MAX,
+        NULL, NULL, 1, 0.5f
+    );
+    TEST_TRUE(half > 0 && half < all * 7 / 10);
+}
+
 static void test_particle_emitter_per_area() {
     ParticleEmitter emitter = particle_test_emitter(PARTICLE_GROUND_FIRE);
     emitter.state.width = 5.0f;
@@ -567,6 +611,12 @@ static void test_particle_emitter_lights() {
 }
 
 static void test_particle_emitter_fade() {
+    // Without a range the distance doesn't matter
+    ParticleEmitter unlimited = particle_test_emitter(PARTICLE_FIRE);
+    unlimited.state.range = 0.0f;
+    const f32 distant_camera[3] = { 5000.0f, 0.0f, 0.0f };
+    TEST_EQUALS(particle_emitter_fade(&unlimited, distant_camera), 1.0f);
+
     const f32 ranges[] = { 5.0f, 12.0f, 60.0f, 120.0f };
     for (int32 i = 0; i < ARRAY_COUNT(ranges); ++i) {
         ParticleEmitter emitter = particle_test_emitter(PARTICLE_GROUND_FIRE);
@@ -595,6 +645,12 @@ static void test_particle_emitter_fade() {
         // Dense emitters also start slowly
         const f32 far_camera[3] = { emitter.position[0] + border + ranges[i] * 0.97f, emitter.position[1], emitter.position[2] };
         TEST_TRUE(particle_emitter_fade(&emitter, far_camera) < 0.01f);
+
+        // With a focus position the camera doesn't matter
+        emitter.focus = near_camera;
+        TEST_EQUALS_WITH_DELTA(particle_emitter_fade(&emitter, far_camera), 1.0f, 0.0001f);
+        emitter.focus = far_camera;
+        TEST_TRUE(particle_emitter_fade(&emitter, near_camera) < 0.01f);
     }
 }
 
@@ -2027,6 +2083,63 @@ static void test_particle_skill_ring() {
     }
 }
 
+// The beams of the consecration + the skulls of the plague stay the same until they are faded out,
+// a new particle doesn't change the look of the others
+static void test_particle_skill_stream_look() {
+    static CONSTEXPR byte SKILLS[] = { PARTICLE_SKILL_CONSECRATION, PARTICLE_SKILL_PLAGUE };
+    static const uint32 FLAGS[] = {
+        particle_sprite_flags(PARTICLE_FLAG_SPRITE, PARTICLE_SPRITE_PILLAR),
+        particle_sprite_flags(PARTICLE_FLAG_SPRITE, PARTICLE_SPRITE_SKULL),
+    };
+
+    // All bits of the shape
+    CONSTEXPR uint32 MASK = PARTICLE_FLAG_SPRITE | (PARTICLE_FLAG_ROUND - PARTICLE_FLAG_SPRITE_SHAPE);
+
+    for (int32 test = 0; test < (int32) ARRAY_COUNT(SKILLS); ++test) {
+        ParticleEffect effect = {};
+        effect.start = 1234.5;
+        effect.strength = 1.0f;
+        effect.kind = PARTICLE_SKILL;
+        effect.variant = SKILLS[test];
+
+        CONSTEXPR int32 STEPS = 60;
+        int32 count_last = 0;
+        int32 compared = 0;
+        int32 lost = 0;
+        for (int32 step = 0; step < STEPS; ++step) {
+            const f64 now = effect.start + 1.0 + 0.01 * (f64) step;
+            const Particle* const last = particle_test_particles[(step + 1) & 1];
+            Particle* const current = particle_test_particles[step & 1];
+
+            ParticleEmitter emitter;
+            TEST_TRUE(particle_effect_emitter(&effect, now, &emitter));
+            const int32 count = particle_emitter_particles(
+                &emitter, emitter.position, now, current, PARTICLE_EMITTER_PARTICLES_MAX
+            );
+
+            for (int32 i = 0; i < count_last; ++i) {
+                // Almost faded out particles can end in this step
+                if (((uint32) last[i].params[1] & MASK) != FLAGS[test] || last[i].color[3] < 0.1f) {
+                    continue;
+                }
+
+                // They only move upwards
+                bool is_found = false;
+                for (int32 k = 0; k < count && !is_found; ++k) {
+                    is_found = ((uint32) current[k].params[1] & MASK) == FLAGS[test]
+                        && fabsf(current[k].position[0] - last[i].position[0]) < 0.001f
+                        && fabsf(current[k].position[2] - last[i].position[2]) < 0.001f;
+                }
+                ++compared;
+                lost += !is_found;
+            }
+            count_last = count;
+        }
+        TEST_TRUE(compared > STEPS);
+        TEST_EQUALS(lost, 0);
+    }
+}
+
 // A ground warning has the pattern + the hit of its element, it keeps the element if its area changes
 static void test_particle_warning_affinities() {
     int32 count_max = 0;
@@ -2498,6 +2611,7 @@ int main() {
     TEST_RUN(test_particle_emitter_weather);
     TEST_RUN(test_particle_emitter_box);
     TEST_RUN(test_particle_emitter_per_area);
+    TEST_RUN(test_particle_emitter_density);
     TEST_RUN(test_particle_emitter_limit);
     TEST_RUN(test_particle_emitter_lights);
     TEST_RUN(test_particle_emitter_lights_move);
@@ -2525,6 +2639,7 @@ int main() {
     TEST_RUN(test_particle_warning_affinities);
     TEST_RUN(test_particle_skill_aura);
     TEST_RUN(test_particle_skill_ring);
+    TEST_RUN(test_particle_skill_stream_look);
     TEST_RUN(test_particle_skill_trail);
     TEST_RUN(test_particle_plane_pack);
     TEST_RUN(test_particle_track);

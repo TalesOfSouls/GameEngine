@@ -233,15 +233,22 @@ f32 particle_cover_rate_max(const ParticleEmitterState* const state, f32 scale, 
  * Visibility of an emitter at the end of its range
  *
  * @param const ParticleEmitter*    emitter Emitter
- * @param const f32*                camera  Camera position
+ * @param const f32*                camera  Camera position, only used without a focus position
  *
  * @return f32 0.0 (out of range) - 1.0
  */
 inline
 f32 particle_emitter_fade(const ParticleEmitter* const __restrict emitter, const f32 camera[3]) NO_EXCEPT
 {
+    if (emitter->state.range <= 0.0f) {
+        return 1.0f;
+    }
+
     return emitter_fade(
-        emitter->position, camera, particle_area_radius(&emitter->state) * emitter->scale, emitter->state.range
+        emitter->position,
+        emitter->focus ? emitter->focus : camera,
+        particle_area_radius(&emitter->state) * emitter->scale,
+        emitter->state.range
     );
 }
 

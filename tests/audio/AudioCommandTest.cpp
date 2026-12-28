@@ -10,6 +10,7 @@
 #include "../../audio/AudioCommandProducer.h"
 #include "../../audio/AudioCommandConsumer.h"
 #include "../../audio/SoundSetParser.h"
+#include "../../audio/Audio.cpp"
 
 /**
  * Tests for audio/AudioCommandProducer.h and audio/AudioCommandConsumer.h
@@ -1082,6 +1083,34 @@ static void test_audio_focus() {
     audio_command_test_free(test);
 }
 
+// Some programs write other blocks between the format and the samples (e.g. LIST of ffmpeg)
+static void test_wav_blocks() {
+    const byte wav[] = {
+        'R', 'I', 'F', 'F', 52, 0, 0, 0, 'W', 'A', 'V', 'E',
+        'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xEE, 2, 0, 4, 0, 16, 0,
+        'L', 'I', 'S', 'T', 3, 0, 0, 0, 9, 9, 9, 0,
+        'd', 'a', 't', 'a', 4, 0, 0, 0, 1, 2, 3, 4,
+    };
+
+    RingMemory ring = {};
+    ring_alloc(&ring, 4096, 4096);
+
+    byte samples[64] = {};
+    Audio audio = {};
+    audio.data = samples;
+    wav_from_data(wav, sizeof(wav), &audio, &ring);
+    TEST_EQUALS(audio.size, 4);
+    TEST_EQUALS(audio.channels, 2);
+    TEST_EQUALS(audio.sample_rate, 48000);
+    TEST_EQUALS(memcmp(samples, "\x01\x02\x03\x04", 4), 0);
+
+    // Without samples
+    wav_from_data(wav, sizeof(wav) - 12, &audio, &ring);
+    TEST_EQUALS(audio.size, 0);
+
+    ring_free(&ring);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -1112,6 +1141,7 @@ int main() {
     TEST_RUN(test_audio_stop_queued);
     TEST_RUN(test_audio_emitter_stop);
     TEST_RUN(test_audio_focus);
+    TEST_RUN(test_wav_blocks);
 
     TEST_FINALIZE();
 

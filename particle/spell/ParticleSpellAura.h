@@ -99,15 +99,15 @@ void particle_spell_aura(ParticleSpell* const spell) NO_EXCEPT
         } else if (variant == PARTICLE_AURA_SHADOW) {
             particle_spell_pen_lit(spell, 0x181020, 0.8f);
             particle_spell_put(spell, position, 3.0f * size + 0.1f * part.t, 0.6f * alpha);
-            if (i % 3 == 0) {
+            if (part.number % 3 == 0) {
                 particle_spell_pen(spell, part.t, 1.3f);
                 particle_spell_glow(spell, position, 0.35f * size, alpha);
             }
         } else if (variant == PARTICLE_AURA_NATURE) {
-            particle_spell_pen_lit(spell, i % 5 ? 0x7CB838 : 0xFFB0D0);
+            particle_spell_pen_lit(spell, part.number % 5 ? 0x7CB838 : 0xFFB0D0);
             Particle* const leaf = particle_spell_put(
                 spell, position, 0.09f * particle_spell_random(part.hash, 2, 0.7f, 1.3f), alpha,
-                PARTICLE_FLAG_LEAF | (i % 5 ? 0U : (uint32) PARTICLE_FLAG_LEAF_SHAPE * PARTICLE_LEAF_SHAPE_BLOSSOM)
+                PARTICLE_FLAG_LEAF | (part.number % 5 ? 0U : (uint32) PARTICLE_FLAG_LEAF_SHAPE * PARTICLE_LEAF_SHAPE_BLOSSOM)
             );
             if (leaf) {
                 leaf->params[0] = angle + 1.5f;
@@ -125,7 +125,7 @@ void particle_spell_aura(ParticleSpell* const spell) NO_EXCEPT
             );
         } else {
             particle_spell_pen(spell, part.t);
-            if (i % 3 == 0) {
+            if (part.number % 3 == 0) {
                 particle_spell_segment(
                     spell,
                     { position.x, 0.6f * position.y, position.z },
@@ -301,7 +301,7 @@ void particle_spell_orbit(ParticleSpell* const spell) NO_EXCEPT
         &part
     ); ++i) {
         const f64 past = rounds - (f64) (state->turns * part.age);
-        const f32 place = (f32) (past - floor(past)) + (f32) (i % count) / (f32) count;
+        const f32 place = (f32) (past - floor(past)) + (f32) (part.number % (uint32) count) / (f32) count;
         v3_f32 position = vec3_cylindrical(
             place * OMS_TWO_PI_F32,
             spell->radius,

@@ -10,13 +10,16 @@ enum UIFontDecoration : byte {
 };
 
 // Only contains what the text rendering actually uses
-// Outline/weight/shadow can be added again once the text rendering supports them
-// 12 bytes (2 bytes padding)
+// Weight/shadow can be added again once the text rendering supports them
+// 16 bytes (2 bytes padding)
 struct UIAttributeFont {
     f32 size;
 
     // RGBA
     uint32 color;
+
+    // RGBA, 0 = no outline, only used by labels
+    uint32 outline_color;
 
     // @type UIFontDecoration
     byte decoration;

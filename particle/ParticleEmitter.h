@@ -56,7 +56,10 @@ struct ParticleEmitter {
     // Figures + walls the projectiles of a skill hit (particle_skill_has_targets), NULL = they hit places around their target
     const ParticleTargets* targets;
 
-    // The values have to be valid (e.g. rate, life + speed > 0), range = resolved distance > 0
+    // Position the range is measured from (x, y, z), e.g. the player of a third person camera, NULL = the camera
+    const f32* focus;
+
+    // The values have to be valid (e.g. rate, life + speed > 0), range = resolved distance
     ParticleEmitterState state;
 };
 

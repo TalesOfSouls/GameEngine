@@ -56,6 +56,7 @@ bool particle_spell_stream(
     }
 
     part->t = part->age / life;
+    part->number = (uint32) number;
     part->hash = rand_hash(spell->emitter->seed ^ rand_hash((uint32) number + stream * 0x68E31DA4U));
     particle_spell_leave(spell, part->age);
 

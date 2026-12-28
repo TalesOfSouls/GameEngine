@@ -169,9 +169,10 @@ struct ObjectStore {
     // Incremented by every change, load and unload (render snapshot, entities)
     uint32 version;
 
-    // Last streaming pass: camera position, version after the pass, allow_unload
+    // Last streaming pass: camera position, distance, version after the pass, allow_unload
     f32 stream_x;
     f32 stream_z;
+    f32 stream_distance;
     uint32 stream_version;
     bool stream_unload;
     bool stream_valid;
@@ -683,6 +684,7 @@ int32 object_store_stream(
     if (store->stream_valid
         && store->stream_version == store->version
         && store->stream_unload == allow_unload
+        && store->stream_distance == distance
         && move_x * move_x + move_z * move_z < move_distance * move_distance
     ) {
         return 0;
@@ -704,6 +706,7 @@ int32 object_store_stream(
 
     store->stream_x = x;
     store->stream_z = z;
+    store->stream_distance = distance;
     store->stream_version = store->version;
     store->stream_unload = allow_unload;
     store->stream_valid = true;
@@ -713,6 +716,8 @@ int32 object_store_stream(
 
 /**
  * Resident regions within a distance (spatial queries: picking, rendering)
+ *
+ * The nearest regions are first -> a caller with a limited number of objects loses the farthest ones
  *
  * @param const ObjectStore*    store       Store
  * @param f32                   x           World x
@@ -733,11 +738,20 @@ int32 object_store_regions_near(
 {
     int32 count = 0;
     for (int32 i = 0; i < store->window.region_count; ++i) {
-        if (store->regions[i].resident && store->regions[i].count
-            && object_region_distance2(&store->window, i, x, z) <= distance * distance
-        ) {
-            out[count++] = i;
+        if (!store->regions[i].resident || !store->regions[i].count) {
+            continue;
         }
+
+        const f32 distance2 = object_region_distance2(&store->window, i, x, z);
+        if (distance2 > distance * distance) {
+            continue;
+        }
+
+        int32 j = count++;
+        for (; j > 0 && object_region_distance2(&store->window, out[j - 1], x, z) > distance2; --j) {
+            out[j] = out[j - 1];
+        }
+        out[j] = i;
     }
 
     return count;

@@ -203,9 +203,6 @@ static_assert(PARTICLE_EMITTER_FLAME_LIGHTS_MAX <= PARTICLE_EMITTER_LIGHTS_MAX, 
 #define PARTICLE_EFFECT_SPLASH_AMOUNT 70.0f
 #define PARTICLE_EFFECT_DEBRIS_AMOUNT 24.0f
 
-// Distance up to which the effects are visible [world units]
-#define PARTICLE_EFFECT_RANGE 60.0f
-
 // The effect is over before the next burst would start [s]
 #define PARTICLE_EFFECT_BURST 1000.0f
 ///////////////////////////////////////////////////////////

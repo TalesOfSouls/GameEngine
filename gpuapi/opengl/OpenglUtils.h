@@ -521,7 +521,7 @@ uint32 gpuapi_texture_create_2d(GLenum format, int32 width, int32 height, GLint 
 }
 
 /**
- * Creates a 3D texture with immutable storage and one mip level (volumes, written by glTextureSubImage3D or a compute shader)
+ * Creates a 3D texture with immutable storage (volumes, written by glTextureSubImage3D or a compute shader)
  *
  * @param GLenum    format  Sized internal format (e.g. GL_RGBA16F)
  * @param int32     width   Width
@@ -529,17 +529,25 @@ uint32 gpuapi_texture_create_2d(GLenum format, int32 width, int32 height, GLint 
  * @param int32     depth   Depth
  * @param GLint     filter  Min + mag filter (GL_NEAREST, GL_LINEAR)
  * @param GLint     wrap    Wrap mode of all axes (e.g. GL_REPEAT)
+ * @param int32     levels  Mip levels, the caller fills the smaller ones (e.g. glGenerateTextureMipmap)
  *
  * @return uint32 Texture
  */
 inline
-uint32 gpuapi_texture_create_3d(GLenum format, int32 width, int32 height, int32 depth, GLint filter, GLint wrap) NO_EXCEPT
+uint32 gpuapi_texture_create_3d(GLenum format, int32 width, int32 height, int32 depth, GLint filter, GLint wrap, int32 levels = 1) NO_EXCEPT
 {
     uint32 texture;
     glCreateTextures(GL_TEXTURE_3D, 1, &texture);
-    glTextureStorage3D(texture, 1, format, width, height, depth);
+    glTextureStorage3D(texture, levels, format, width, height, depth);
     gpuapi_texture_sampling_set(texture, filter, wrap);
     glTextureParameteri(texture, GL_TEXTURE_WRAP_R, wrap);
+
+    if (levels > 1) {
+        glTextureParameteri(
+            texture, GL_TEXTURE_MIN_FILTER,
+            filter == GL_LINEAR ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST
+        );
+    }
 
     return texture;
 }
