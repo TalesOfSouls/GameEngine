@@ -88,6 +88,10 @@ typedef int X11Status;
 #define X11_ANY_PROPERTY_TYPE 0L
 
 #define X11_Z_PIXMAP 2
+#define X11_ALL_PLANES (~0UL)
+
+// XImage::byte_order
+#define X11_LSB_FIRST 0
 
 // XCreateIC: no preedit/status window, only dead keys + compose sequences
 #define X11_IM_PREEDIT_NOTHING 0x0008L
@@ -460,6 +464,7 @@ typedef void* (*XCreateGC_t)(void*, X11Xid, unsigned long, void*);
 typedef int (*XFreeGC_t)(void*, void*);
 typedef X11Image* (*XCreateImage_t)(void*, void*, unsigned int, int, int, char*, unsigned int, unsigned int, int, int);
 typedef int (*XPutImage_t)(void*, X11Xid, void*, X11Image*, int, int, int, int, unsigned int, unsigned int);
+typedef X11Image* (*XGetImage_t)(void*, X11Xid, int, int, unsigned int, unsigned int, unsigned long, int);
 
 static XInitThreads_t pXInitThreads = NULL;
 static XOpenDisplay_t pXOpenDisplay = NULL;
@@ -523,6 +528,7 @@ static XCreateGC_t pXCreateGC = NULL;
 static XFreeGC_t pXFreeGC = NULL;
 static XCreateImage_t pXCreateImage = NULL;
 static XPutImage_t pXPutImage = NULL;
+static XGetImage_t pXGetImage = NULL;
 
 static LibraryHandle _x11_lib;
 // END: Dynamically load X11
@@ -651,6 +657,7 @@ void x11_lib_unload() NO_EXCEPT
     pXFreeGC = NULL;
     pXCreateImage = NULL;
     pXPutImage = NULL;
+    pXGetImage = NULL;
 }
 
 /**
@@ -726,6 +733,7 @@ bool x11_functions_bind() NO_EXCEPT
     pXFreeGC = (XFreeGC_t) library_dyn_proc(_x11_lib, "XFreeGC");
     pXCreateImage = (XCreateImage_t) library_dyn_proc(_x11_lib, "XCreateImage");
     pXPutImage = (XPutImage_t) library_dyn_proc(_x11_lib, "XPutImage");
+    pXGetImage = (XGetImage_t) library_dyn_proc(_x11_lib, "XGetImage");
 
     if (!pXInitThreads || !pXOpenDisplay || !pXCloseDisplay || !pXDefaultScreen || !pXRootWindow
         || !pXDisplayWidth || !pXDisplayHeight || !pXCreateSimpleWindow || !pXDestroyWindow || !pXSelectInput
@@ -739,7 +747,7 @@ bool x11_functions_bind() NO_EXCEPT
         || !pXRefreshKeyboardMapping || !pXSetLocaleModifiers || !pXOpenIM || !pXCreateIC || !pXDestroyIC
         || !pXSetICFocus || !pXFilterEvent || !pXutf8LookupString || !pXSetSelectionOwner || !pXGetSelectionOwner
         || !pXConvertSelection || !pXCheckTypedWindowEvent || !pXDeleteProperty || !pXDefaultVisual || !pXDefaultDepth
-        || !pXVisualIDFromVisual || !pXCreateGC || !pXFreeGC || !pXCreateImage || !pXPutImage
+        || !pXVisualIDFromVisual || !pXCreateGC || !pXFreeGC || !pXCreateImage || !pXPutImage || !pXGetImage
     ) {
         LOG_1("[ERROR] X11: Missing functions in libX11");
 

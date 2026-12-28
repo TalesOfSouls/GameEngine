@@ -16,6 +16,7 @@
     #include "../platform/linux/Window.h"
 #endif
 #include "Display.h"
+#include "FrameCapture.h"
 
 struct WindowState {
     // The client usable content may have different dimensions than the window (size without borders etc.)
@@ -75,6 +76,10 @@ struct Window {
 
     WindowPlatform* platform_window;
     void* gpu_api_context;
+
+    // Request for a copy of the next frame, handled by the renderer
+    // Synchronizes the threads itself -> also usable with a const window
+    mutable FrameCapture frame_capture;
 };
 
 #endif

@@ -18,6 +18,7 @@
 #include "../../utils/StringUtils.h"
 #include "Pipeline.h"
 #include "Opengl.h"
+#include "PipelineCache.h"
 #include "../ShaderType.h"
 #include "../GpuAttributeType.h"
 #include "../ShaderOptimize.h"
@@ -387,15 +388,6 @@ GLuint gpuapi_shader_make(GLenum type, const char* __restrict source, bool fatal
     return shader;
 }
 
-FORCE_INLINE
-int32 opengl_program_get_size(uint32 program) NO_EXCEPT
-{
-    int32 size;
-    glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &size);
-
-    return size;
-}
-
 // @todo Instead of passing the shaders one by one, pass one array called ShaderStage* shader_stages
 // This way we can handle this more dynamic
 //
@@ -507,6 +499,7 @@ GLuint gpuapi_pipeline_compute_make(GLuint shader, MAYBE_UNUSED bool fatal = tru
 
     const GLuint program = glCreateProgram();
     glAttachShader(program, shader);
+    glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
     glLinkProgram(program);
 
     GLint status;
@@ -1015,8 +1008,88 @@ auto gpuapi_attribute_info_create() NO_EXCEPT
 }
 
 /**
+ * Creates a pipeline from its cache file or compiles + caches it. All pipelines are created here.
+ *
+ * @param Pipeline*                                 pipeline        Pipeline to create
+ * @param const OpenglPipelineSource*               source          Shaders
+ * @param const OpenglDescriptorSetLayoutBinding*   bindings        Uniforms (explicit locations)
+ * @param int32                                     binding_count   Amount of uniforms
+ * @param BufferMemory*                             mem             Memory for the driver binary
+ * @param bool                                      fatal           false = errors are not asserted (e.g. hot reload)
+ * @param bool                                      is_cache_only   Don't compile the shaders if the pipeline isn't cached
+ * @param bool*                                     is_cached       Result: created from the cache file
+ *
+ * @return bool false = the pipeline couldn't be created, pipeline->id is 0 then
+ */
+inline
+bool gpuapi_pipeline_create(
+    Pipeline* const __restrict pipeline,
+    const OpenglPipelineSource* const __restrict source,
+    const OpenglDescriptorSetLayoutBinding* const __restrict bindings, int32 binding_count,
+    BufferMemory* const __restrict mem,
+    bool fatal,
+    bool is_cache_only,
+    bool* const __restrict is_cached
+) NO_EXCEPT
+{
+    const uint64 key = opengl_pipeline_cache_key(source);
+
+    pipeline->id = key ? opengl_pipeline_cache_load(source->label, key, mem) : 0;
+    *is_cached = pipeline->id != 0;
+
+    if (!pipeline->id && is_cache_only) {
+        return false;
+    }
+
+    if (!pipeline->id) {
+        // -1 = the pipeline doesn't have this stage
+        int32 shaders[SHADER_TYPE_SIZE];
+        for (int32 i = 0; i < SHADER_TYPE_SIZE; ++i) {
+            shaders[i] = source->shaders[i]
+                ? (int32) gpuapi_shader_make(
+                    source->is_compute ? GL_COMPUTE_SHADER : gpuapi_shader_type_index((ShaderType) (i + 1)),
+                    source->shaders[i], fatal, source->defines
+                )
+                : -1;
+        }
+
+        // Deletes the shaders
+        pipeline->id = source->is_compute
+            ? gpuapi_pipeline_compute_make(shaders[0], fatal)
+            : gpuapi_pipeline_make(shaders[0], shaders[1], shaders[2], fatal);
+    }
+
+    if (!pipeline->id) {
+        return false;
+    }
+
+    if (binding_count) {
+        const char* sources[SHADER_TYPE_SIZE];
+        int32 source_count = 0;
+        for (int32 i = 0; i < SHADER_TYPE_SIZE; ++i) {
+            if (source->shaders[i]) {
+                sources[source_count++] = source->shaders[i];
+            }
+        }
+
+        if (!gpuapi_descriptor_set_layout_create(pipeline, bindings, binding_count, sources, source_count, fatal)) {
+            glDeleteProgram(pipeline->id);
+            pipeline->id = 0;
+
+            return false;
+        }
+    }
+
+    if (key && !*is_cached) {
+        opengl_pipeline_cache_store(source->label, key, pipeline->id, mem);
+    }
+
+    return true;
+}
+
+/**
  * Loads the shaders of a pipeline from the asset archives (temporary, not part of the asset management system)
- * and creates the pipeline
+ * and creates the pipeline (cached, see gpuapi_pipeline_create())
  *
  * @param const AssetArchive*               asset_archives  Archives
  * @param T*                                mem             Temporary memory
@@ -1024,9 +1097,11 @@ auto gpuapi_attribute_info_create() NO_EXCEPT
  * @param const int32*                      shader_ids      Shader asset per ShaderType, -1 terminated
  * @param OpenglDescriptorSetLayoutBinding* bindings        Uniforms (explicit locations)
  * @param int32                             binding_count   Amount of uniforms
+ * @param const char*                       label           Name of the pipeline, unique (name of the cache file)
  * @param bool                              fatal           false = errors are not asserted (e.g. hot reload)
  * @param const char*                       defines         Optional source inserted after the #version line of every stage
  *                                                          (variants of one shader), NULL = none
+ * @param bool                              is_compute      Compute pipeline (only one shader)
  *
  * @return bool false if a shader couldn't be loaded/compiled/linked (only if !fatal), pipeline->id is 0 then
  */
@@ -1036,91 +1111,66 @@ bool cmd_pipeline_load_sync(
     T* const __restrict mem,
     Pipeline* const __restrict pipeline,
     const int32* __restrict shader_ids,
-    OpenglDescriptorSetLayoutBinding* __restrict bindings, int32 binding_count,
+    const OpenglDescriptorSetLayoutBinding* __restrict bindings, int32 binding_count,
+    const char* const __restrict label,
     bool fatal = true,
-    const char* const __restrict defines = NULL
+    const char* const __restrict defines = NULL,
+    bool is_compute = false
 ) NO_EXCEPT
 {
     PROFILE_DEBUG(PROFILE_CMD_SHADER_LOAD_SYNC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
-    char asset_id[9];
 
-    int32 shader_assets_id[SHADER_TYPE_SIZE];
-    for (int32 i = 0; i < SHADER_TYPE_SIZE; ++i) {
-        shader_assets_id[i] = -1;
-    }
+    OpenglPipelineSource source = {};
+    source.label = label;
+    source.defines = defines;
+    source.is_compute = is_compute;
 
-    int shader_count = 0;
-    const char* shader_str[SHADER_TYPE_SIZE];
-    Asset* shader_assets[SHADER_TYPE_SIZE];
+    Asset* shader_assets[SHADER_TYPE_SIZE] = {};
     bool success = true;
 
-    for (int32 i = 0; i < SHADER_TYPE_SIZE; ++i) {
+    for (int32 i = 0; i < SHADER_TYPE_SIZE && shader_ids[i] >= 0; ++i) {
         if (!shader_ids[i]) {
             continue;
-        } else if (shader_ids[i] < 0) {
-            break;
         }
 
-        // Load sub asset
-        int_to_hex(shader_ids[i], asset_id);
-        shader_assets[shader_count] = asset_archive_asset_load(
+        shader_assets[i] = asset_archive_asset_load(
             &asset_archives[ARCHIVE_ID_FROM_ASSET_ID(shader_ids[i])],
             shader_ids[i],
             NULL,
             mem
         );
 
-        if (!shader_assets[shader_count]) {
+        if (!shader_assets[i]) {
             ASSERT_TRUE(!fatal);
             success = false;
-            shader_assets_id[i] = 0;
 
             continue;
         }
 
-        // Make sub shader
-        shader_assets_id[i] = gpuapi_shader_make(
-            gpuapi_shader_type_index((ShaderType) (i + 1)),
-            (char *) shader_assets[shader_count]->self,
-            fatal,
-            defines
-        );
-
-        success &= shader_assets_id[i] != 0;
-
-        shader_str[shader_count] = (const char *) shader_assets[shader_count]->self;
-
-        shader_assets[shader_count]->state |= ASSET_MEMORY_STATE_RAM_GC;
-        shader_assets[shader_count]->state |= ASSET_MEMORY_STATE_VRAM_GC;
-
-        ++shader_count;
+        source.shaders[i] = (const char *) shader_assets[i]->self;
+        shader_assets[i]->state |= ASSET_MEMORY_STATE_RAM_GC | ASSET_MEMORY_STATE_VRAM_GC;
     }
 
-    // Make shader/program (deletes the shaders)
-    pipeline->id = gpuapi_pipeline_make(
-        shader_assets_id[0], shader_assets_id[1], shader_assets_id[2],
-        fatal
-    );
+    if (success) {
+        // Not the memory of the background compilation, it can run at the same time
+        BufferMemory binary = {};
+        buffer_alloc(&binary, OPENGL_PIPELINE_BINARY_SIZE, OPENGL_PIPELINE_BINARY_SIZE);
 
-    if (pipeline->id) {
-        success &= gpuapi_descriptor_set_layout_create(
-            pipeline,
-            bindings, binding_count,
-            shader_str, shader_count,
-            fatal
-        );
+        MAYBE_UNUSED const uint64 start = time_mu();
+        bool is_cached = false;
+        success = gpuapi_pipeline_create(pipeline, &source, bindings, binding_count, &binary, fatal, false, &is_cached);
+        LOG_1("[PERF] Pipeline %s: %n us %s", label, (int64) (time_mu() - start), is_cached ? "cached" : "compiled");
+
+        buffer_free(&binary);
     } else {
-        success = false;
+        pipeline->id = 0;
     }
 
     // We don't need the shader any longer in memory
-    for (int i = 0; i < shader_count; ++i) {
-        chunk_free_elements(mem, (byte *) shader_assets[i], shader_assets[i]->chunk_count);
-    }
-
-    if (!success && pipeline->id) {
-        glDeleteProgram(pipeline->id);
-        pipeline->id = 0;
+    for (int32 i = 0; i < SHADER_TYPE_SIZE; ++i) {
+        if (shader_assets[i]) {
+            chunk_free_elements(mem, (byte *) shader_assets[i], shader_assets[i]->chunk_count);
+        }
     }
 
     return success;
@@ -1133,7 +1183,9 @@ bool cmd_pipeline_load_sync(
  * all uniforms exist, otherwise the current pipeline stays as it is.
  * The uniform values are not taken over (the caller has to set the uniforms that are only set once)
  *
+ * @param const char*                       label           Name of the pipeline, unique (name of the cache file)
  * @param const char*                       defines         Optional source after the #version line
+ * @param bool                              is_compute      Compute pipeline (only one shader)
  *
  * @return bool true if the pipeline was replaced
  */
@@ -1143,12 +1195,14 @@ bool cmd_pipeline_reload_sync(
     T* const __restrict mem,
     Pipeline* const __restrict pipeline,
     const int32* __restrict shader_ids,
-    OpenglDescriptorSetLayoutBinding* __restrict bindings, int32 binding_count,
-    const char* const __restrict defines = NULL
+    const OpenglDescriptorSetLayoutBinding* __restrict bindings, int32 binding_count,
+    const char* const __restrict label,
+    const char* const __restrict defines = NULL,
+    bool is_compute = false
 ) NO_EXCEPT
 {
     Pipeline next = {};
-    if (!cmd_pipeline_load_sync(asset_archives, mem, &next, shader_ids, bindings, binding_count, false, defines)) {
+    if (!cmd_pipeline_load_sync(asset_archives, mem, &next, shader_ids, bindings, binding_count, label, false, defines, is_compute)) {
         return false;
     }
 
@@ -1163,6 +1217,7 @@ bool cmd_pipeline_reload_sync(
 
 /**
  * Creates a pipeline if it doesn't exist yet or replaces it (hot reload)
+ * Stalls the calling thread, see cmd_pipeline_setup() (PipelineCompiler.h) for the pipelines of a scene
  *
  * @param const AssetArchive*               asset_archives  Archives
  * @param T*                                mem             Temporary memory
@@ -1173,8 +1228,6 @@ bool cmd_pipeline_reload_sync(
  * @param const char*                       label           Debug label
  * @param bool                              reload          false = only creates the pipeline if it doesn't exist yet,
  *                                                          true = the new pipeline replaces the current pipeline if it compiles
- * @param int32*                            budget          Amount of pipelines that may still be created (decremented), NULL = unlimited
- *                                                          A pipeline that doesn't fit into the budget is created by a later call
  * @param const char*                       defines         Optional source after the #version line (shader variants), NULL = none
  *
  * @return bool false if the reload failed (the current pipeline is still used)
@@ -1187,26 +1240,17 @@ bool cmd_pipeline_setup_sync(
     Pipeline* const __restrict pipeline,
     const int32* const __restrict shader_ids,
     OpenglDescriptorSetLayoutBinding* const __restrict bindings, int32 binding_count,
-    MAYBE_UNUSED const char* const __restrict label,
+    const char* const __restrict label,
     bool reload,
-    int32* const __restrict budget = NULL,
     const char* const __restrict defines = NULL
 ) NO_EXCEPT
 {
     if (reload) {
-        if (!cmd_pipeline_reload_sync(asset_archives, mem, pipeline, shader_ids, bindings, binding_count, defines)) {
+        if (!cmd_pipeline_reload_sync(asset_archives, mem, pipeline, shader_ids, bindings, binding_count, label, defines)) {
             return false;
         }
     } else if (!pipeline->id) {
-        if (budget) {
-            if (*budget <= 0) {
-                return true;
-            }
-
-            --(*budget);
-        }
-
-        cmd_pipeline_load_sync(asset_archives, mem, pipeline, shader_ids, bindings, binding_count, true, defines);
+        cmd_pipeline_load_sync(asset_archives, mem, pipeline, shader_ids, bindings, binding_count, label, true, defines);
     } else {
         return true;
     }
@@ -1226,7 +1270,6 @@ bool cmd_pipeline_setup_sync(
  * @param const char*           label           Debug label
  * @param bool                  reload          false = only creates the pipeline if it doesn't exist yet,
  *                                              true = the new pipeline replaces the current pipeline if it compiles
- * @param int32*                budget          Amount of pipelines that may still be created (decremented), NULL = unlimited
  * @param const char*           defines         Optional source after the #version line, NULL = none
  *
  * @return bool false if the pipeline couldn't be created (a current pipeline is still used)
@@ -1238,45 +1281,24 @@ bool cmd_pipeline_compute_setup_sync(
     T* const __restrict mem,
     Pipeline* const __restrict pipeline,
     int32 shader_id,
-    MAYBE_UNUSED const char* const __restrict label,
+    const char* const __restrict label,
     bool reload,
-    int32* const __restrict budget = NULL,
     const char* const __restrict defines = NULL
 ) NO_EXCEPT
 {
-    if (!reload) {
-        if (pipeline->id || (budget && *budget <= 0)) {
-            return true;
+    const int32 shader_ids[] = { shader_id, -1 };
+    if (reload) {
+        if (!cmd_pipeline_reload_sync(asset_archives, mem, pipeline, shader_ids, NULL, 0, label, defines, true)) {
+            return false;
         }
-
-        if (budget) {
-            --(*budget);
+    } else if (!pipeline->id) {
+        if (!cmd_pipeline_load_sync(asset_archives, mem, pipeline, shader_ids, NULL, 0, label, true, defines, true)) {
+            return false;
         }
+    } else {
+        return true;
     }
 
-    Asset* const asset = asset_archive_asset_load(&asset_archives[ARCHIVE_ID_FROM_ASSET_ID(shader_id)], shader_id, NULL, mem);
-    if (!asset) {
-        ASSERT_TRUE(reload);
-
-        return false;
-    }
-
-    const uint32 id = gpuapi_pipeline_compute_make(
-        gpuapi_shader_make(GL_COMPUTE_SHADER, (const char *) asset->self, !reload, defines), !reload
-    );
-
-    asset->state |= ASSET_MEMORY_STATE_RAM_GC | ASSET_MEMORY_STATE_VRAM_GC;
-    chunk_free_elements(mem, (byte *) asset, asset->chunk_count);
-
-    if (!id) {
-        return false;
-    }
-
-    if (pipeline->id) {
-        glDeleteProgram(pipeline->id);
-    }
-
-    pipeline->id = id;
     LABEL_GPU_API(pipeline->id, GL_PROGRAM, label);
 
     return true;

@@ -38,6 +38,7 @@ typedef ptrdiff_t GLintptr;
 #define EGL_SAMPLE_BUFFERS 0x3032
 #define EGL_SURFACE_TYPE 0x3033
 #define EGL_NONE 0x3038
+#define EGL_EXTENSIONS 0x3055
 #define EGL_RENDERABLE_TYPE 0x3040
 #define EGL_GL_COLORSPACE_SRGB 0x3089
 #define EGL_CONTEXT_MAJOR_VERSION 0x3098
@@ -58,6 +59,7 @@ typedef ptrdiff_t GLintptr;
 typedef void* (*eglGetProcAddress_t)(const char*);
 typedef void* (*eglGetDisplay_t)(void*);
 typedef uint32 (*eglInitialize_t)(void*, int32*, int32*);
+typedef const char* (*eglQueryString_t)(void*, int32);
 typedef uint32 (*eglBindAPI_t)(uint32);
 typedef uint32 (*eglChooseConfig_t)(void*, const int32*, void**, int32, int32*);
 typedef uint32 (*eglGetConfigAttrib_t)(void*, void*, int32, int32*);
@@ -79,6 +81,7 @@ static eglGetProcAddress_t pEglGetProcAddress = NULL;
 static eglGetDisplay_t pEglGetDisplay = NULL;
 static eglInitialize_t pEglInitialize = NULL;
 static eglBindAPI_t pEglBindApi = NULL;
+static eglQueryString_t pEglQueryString = NULL;
 static eglChooseConfig_t pEglChooseConfig = NULL;
 static eglGetConfigAttrib_t pEglGetConfigAttrib = NULL;
 static eglCreateContext_t pEglCreateContext = NULL;
@@ -297,6 +300,8 @@ GL_FUNC_DEFINE(void, glMultiDrawElementsIndirect, (GLenum mode, GLenum type, con
 GL_FUNC_DEFINE(void, glDrawElementsInstancedBaseInstance, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLuint baseinstance));
 GL_FUNC_DEFINE(void, glDrawElementsInstanced, (GLenum mode, GLint count, GLenum type, const void* indices, GLsizei instancecount));
 GL_FUNC_DEFINE(void, glProgramParameteri, (GLuint program, GLenum pname, GLint value));
+GL_FUNC_DEFINE(void, glGetProgramBinary, (GLuint program, GLsizei bufSize, GLsizei *length, GLenum *binaryFormat, void *binary));
+GL_FUNC_DEFINE(void, glProgramBinary, (GLuint program, GLenum binaryFormat, const void *binary, GLsizei length));
 GL_FUNC_DEFINE(void, glTextureParameteri, (GLuint texture, GLenum pname, GLint param));
 typedef void gl_debug_callback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar* message, const void* userParam);
 GL_FUNC_DEFINE(void, glDebugMessageCallback, (gl_debug_callback* callback, const void* userParam));
@@ -322,6 +327,9 @@ struct OpenglRenderer {
     void* egl_context;
     void* egl_surface;
 
+    // EGLConfig of the context, shared contexts must use the same
+    void* egl_config;
+
     // Wayland: wl_egl_window + its size (the buffers don't follow the size of the window automatically)
     void* wl_window;
     int32 wl_width;
@@ -346,6 +354,14 @@ bool gl_has_extension(const char* name) NO_EXCEPT
     }
 
     return false;
+}
+
+static inline
+bool opengl_has_egl_extension(void* const egl_display, const char* const name) NO_EXCEPT
+{
+    const char* const extensions = pEglQueryString ? pEglQueryString(egl_display, EGL_EXTENSIONS) : NULL;
+
+    return extensions && str_find(extensions, name);
 }
 
 /**
@@ -379,6 +395,8 @@ bool opengl_init_egl() NO_EXCEPT
 
         return false;
     }
+
+    pEglQueryString = (eglQueryString_t) library_dyn_proc(_egl_lib, "eglQueryString");
 
     // Optional (EGL 1.5 or EXT_platform_base)
     pEglGetPlatformDisplay = (eglGetPlatformDisplay_t) library_dyn_proc(_egl_lib, "eglGetPlatformDisplay");
@@ -627,6 +645,8 @@ void opengl_init_gl() NO_EXCEPT
     glDrawElementsInstancedBaseInstance = (type_glDrawElementsInstancedBaseInstance *) pEglGetProcAddress("glDrawElementsInstancedBaseInstance");
     glDrawElementsInstanced = (type_glDrawElementsInstanced *) pEglGetProcAddress("glDrawElementsInstanced");
     glProgramParameteri = (type_glProgramParameteri *) pEglGetProcAddress("glProgramParameteri");
+    glGetProgramBinary = (type_glGetProgramBinary *) pEglGetProcAddress("glGetProgramBinary");
+    glProgramBinary = (type_glProgramBinary *) pEglGetProcAddress("glProgramBinary");
     glTextureParameteri = (type_glTextureParameteri *) pEglGetProcAddress("glTextureParameteri");
     glDebugMessageCallback = (type_glDebugMessageCallback *) pEglGetProcAddress("glDebugMessageCallback");
     glVertexAttribFormat = (type_glVertexAttribFormat *) pEglGetProcAddress("glVertexAttribFormat");
@@ -804,6 +824,7 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
         return;
     }
 
+    context->egl_config = config;
     context->egl_context = pEglCreateContext(context->egl_display, config, NULL, _linux_opengl_attribs);
     if (!context->egl_context) {
         LOG_1("[WARNING] 4.6 core context creation failed (error %d), using 4.5", pEglGetError());
@@ -865,6 +886,69 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
 
     pEglSwapInterval(context->egl_display, 0);
     LOG_1("[INFO] Loaded opengl");
+}
+
+/**
+ * Creates a context for another thread, it shares the textures, buffers + programs with the context of the window
+ * (not the vertex arrays + framebuffers)
+ *
+ * Must be called by the thread of the window context.
+ *
+ * @param const Window* window Window
+ *
+ * @return void* Context (NULL = not possible)
+ */
+inline
+void* opengl_shared_context_create(const Window* const window) NO_EXCEPT
+{
+    const OpenglRenderer* const context = (const OpenglRenderer *) window->gpu_api_context;
+    if (!context->egl_context) {
+        return NULL;
+    }
+
+    // The threads have no surface
+    if (!opengl_has_egl_extension(context->egl_display, "EGL_KHR_surfaceless_context")) {
+        LOG_1("[WARNING] EGL_KHR_surfaceless_context is not supported");
+
+        return NULL;
+    }
+
+    void* shared = pEglCreateContext(context->egl_display, context->egl_config, context->egl_context, _linux_opengl_attribs);
+    if (!shared) {
+        // Same fallback as opengl_instance_create()
+        int32 attributes[ARRAY_COUNT(_linux_opengl_attribs)];
+        memcpy(attributes, _linux_opengl_attribs, sizeof(attributes));
+        attributes[3] = 5;
+        shared = pEglCreateContext(context->egl_display, context->egl_config, context->egl_context, attributes);
+    }
+
+    return shared;
+}
+
+// Makes a shared context active on the calling thread, it must not render into the window
+inline
+bool opengl_shared_context_bind(const Window* const window, void* const shared_context) NO_EXCEPT
+{
+    const OpenglRenderer* const context = (const OpenglRenderer *) window->gpu_api_context;
+
+    // The api is a state of the thread
+    return pEglBindApi(EGL_OPENGL_API)
+        && pEglMakeCurrent(context->egl_display, NULL, NULL, shared_context);
+}
+
+inline
+void opengl_shared_context_unbind(const Window* const window) NO_EXCEPT
+{
+    const OpenglRenderer* const context = (const OpenglRenderer *) window->gpu_api_context;
+    pEglMakeCurrent(context->egl_display, NULL, NULL, NULL);
+}
+
+// The context must not be active on any thread
+inline
+void opengl_shared_context_delete(const Window* const window, void* const shared_context) NO_EXCEPT
+{
+    const OpenglRenderer* const context = (const OpenglRenderer *) window->gpu_api_context;
+    pEglDestroyContext(context->egl_display, shared_context);
 }
 
 /**

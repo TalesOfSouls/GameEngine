@@ -29,6 +29,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../log/Log.h"
+#include "../../system/FrameCapture.h"
 #include "../../memory/BufferMemory.cpp"
 #include "../../utils/StringUtils.h"
 #include "../../hash/GeneralHash.h"
@@ -116,6 +117,9 @@ struct VulkanContext {
     bool srgb;
 
     bool vsync;
+
+    // The swapchain images can be copied (see vulkan_ctx_frame_capture_begin())
+    bool swapchain_readable;
 
     // Out of date / size changed / vsync changed -> vulkan_ctx_swapchain_create() before the next frame
     bool swapchain_dirty;
@@ -1000,6 +1004,13 @@ bool vulkan_ctx_swapchain_create(VulkanContext* const ctx, uint32 width, uint32 
     create_info.imageExtent = extent;
     create_info.imageArrayLayers = 1;
     create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+    // Optional: copies of the frame (FrameCapture.h)
+    ctx->swapchain_readable = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    if (ctx->swapchain_readable) {
+        create_info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
+
     create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     create_info.preTransform = transform;
     create_info.compositeAlpha = composite;
@@ -1262,20 +1273,157 @@ void vulkan_ctx_depth_clear(const VulkanContext* const ctx, VkCommandBuffer cmd)
     vkCmdClearAttachments(cmd, 1, &attachment, 1, &rect);
 }
 
+static inline
+bool vulkan_ctx_buffer_create(
+    const VulkanContext* const __restrict ctx,
+    VulkanBuffer* const __restrict buffer,
+    VkDeviceSize size, VkBufferUsageFlags usage, bool host_visible
+) NO_EXCEPT;
+
+static inline
+void vulkan_ctx_buffer_destroy(const VulkanContext* const __restrict ctx, VulkanBuffer* const __restrict buffer) NO_EXCEPT;
+
+/**
+ * Records the copy of the finished swapchain image if a copy of the frame was requested
+ *
+ * @param const VulkanContext*  ctx     Context
+ * @param VkCommandBuffer       cmd     Command buffer of the frame, after the render pass
+ * @param FrameCapture*         capture Request (Window::frame_capture)
+ * @param VulkanBuffer*         buffer  Output: buffer the image is copied to
+ *
+ * @return bool false = no copy, otherwise vulkan_ctx_frame_capture_end() must follow after the submit
+ */
+static inline
+bool vulkan_ctx_frame_capture_begin(
+    const VulkanContext* const __restrict ctx, VkCommandBuffer cmd,
+    FrameCapture* const __restrict capture, VulkanBuffer* const __restrict buffer
+) NO_EXCEPT
+{
+    if (!frame_capture_begin(capture, (int32) ctx->extent.width, (int32) ctx->extent.height)) LIKELY {
+        return false;
+    }
+
+    const VkFormat format = ctx->surface_format.format;
+    const bool is_supported = ctx->swapchain_readable
+        && (format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM
+            || format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_R8G8B8A8_UNORM);
+
+    if (!is_supported
+        || !vulkan_ctx_buffer_create(
+            ctx, buffer, (VkDeviceSize) ctx->extent.width * ctx->extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true
+        )
+    ) {
+        frame_capture_end(capture, false, 0);
+
+        return false;
+    }
+
+    // The render pass already changed the layout for the present
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = ctx->images[ctx->image_index];
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+
+    // BOTTOM_OF_PIPE: the layout transition at the end of the render pass
+    vkCmdPipelineBarrier(
+        cmd,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, NULL, 0, NULL, 1, &barrier
+    );
+
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = { ctx->extent.width, ctx->extent.height, 1 };
+    vkCmdCopyImageToBuffer(
+        cmd, barrier.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->buffer, 1, &region
+    );
+
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.dstAccessMask = 0;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+    // The cpu reads the buffer after the fence of the frame
+    VkBufferMemoryBarrier buffer_barrier = {};
+    buffer_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    buffer_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    buffer_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    buffer_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    buffer_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    buffer_barrier.buffer = buffer->buffer;
+    buffer_barrier.size = VK_WHOLE_SIZE;
+
+    vkCmdPipelineBarrier(
+        cmd,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+        0, 0, NULL, 1, &buffer_barrier, 1, &barrier
+    );
+
+    return true;
+}
+
+/**
+ * Waits for the frame + passes the copied image to the waiting thread
+ *
+ * @param const VulkanContext*  ctx         Context
+ * @param VkFence               fence       Fence of the frame
+ * @param bool                  submitted   The frame was submitted
+ * @param FrameCapture*         capture     Request of vulkan_ctx_frame_capture_begin()
+ * @param VulkanBuffer*         buffer      Buffer of vulkan_ctx_frame_capture_begin(), destroyed
+ *
+ * @return void
+ */
+static inline
+void vulkan_ctx_frame_capture_end(
+    const VulkanContext* const __restrict ctx, VkFence fence, bool submitted,
+    FrameCapture* const __restrict capture, VulkanBuffer* const __restrict buffer
+) NO_EXCEPT
+{
+    // The fence stays signaled, the next use of the frame slot waits for it + resets it
+    const bool success = submitted
+        && vkWaitForFences(ctx->device, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+
+    if (success) {
+        memcpy(capture->pixels, buffer->mapped, (size_t) buffer->size);
+    }
+
+    vulkan_ctx_buffer_destroy(ctx, buffer);
+
+    const VkFormat format = ctx->surface_format.format;
+    const bool bgr = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM;
+    frame_capture_end(capture, success, (bgr ? IMAGE_SETTING_PIXEL_BGR : 0) | 4);
+}
+
 /**
  * Ends the render pass, submits the frame + presents the image
  *
  * @param VulkanContext*    ctx     Context
  * @param VkCommandBuffer   cmd     Command buffer of vulkan_ctx_frame_begin()
+ * @param FrameCapture*     capture Request for a copy of the frame (Window::frame_capture)
  *
  * @return bool false = the frame wasn't presented (the swapchain is marked dirty if it's out of date)
  */
 static inline
-bool vulkan_ctx_frame_end(VulkanContext* const ctx, VkCommandBuffer cmd) NO_EXCEPT
+bool vulkan_ctx_frame_end(VulkanContext* const __restrict ctx, VkCommandBuffer cmd, FrameCapture* const __restrict capture) NO_EXCEPT
 {
     VulkanFrame* const frame = &ctx->frames[ctx->frame_index];
 
     vkCmdEndRenderPass(cmd);
+
+    VulkanBuffer capture_buffer;
+    const bool is_captured = vulkan_ctx_frame_capture_begin(ctx, cmd, capture, &capture_buffer);
+
     vkEndCommandBuffer(cmd);
 
     const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1292,6 +1440,10 @@ bool vulkan_ctx_frame_end(VulkanContext* const ctx, VkCommandBuffer cmd) NO_EXCE
 
     VkResult result = vkQueueSubmit(ctx->queue, 1, &submit_info, frame->fence);
     ctx->frame_index = (ctx->frame_index + 1) % ctx->frame_count;
+
+    if (is_captured) UNLIKELY {
+        vulkan_ctx_frame_capture_end(ctx, frame->fence, result == VK_SUCCESS, capture, &capture_buffer);
+    }
 
     if (result != VK_SUCCESS) {
         LOG_1("[ERROR] Vulkan vkQueueSubmit: %d", (int32) result);

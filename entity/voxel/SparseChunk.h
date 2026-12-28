@@ -160,7 +160,7 @@ int32 sparse_chunk_find_sub_index(byte x, byte y, byte z)
 FORCE_INLINE
 int32 sparse_chunk_sub_chunk_offset(uint64 bitfield, int32 index, bool use_abm = false)
 {
-    return 512 * bits_count(bitfield & ((1ULL << index) - 1), use_abm);
+    return 512 * bits_count((uint64) (bitfield & ((1ULL << index) - 1)), use_abm);
 }
 
 /**

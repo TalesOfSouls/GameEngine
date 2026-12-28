@@ -507,6 +507,8 @@ GL_FUNC_DEFINE(void, glMultiDrawElementsIndirect, (GLenum mode, GLenum type, con
 GL_FUNC_DEFINE(void, glDrawElementsInstancedBaseInstance, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLuint baseinstance));
 GL_FUNC_DEFINE(void, glDrawElementsInstanced, (GLenum mode, GLint count, GLenum type, const void* indices, GLsizei instancecount));
 GL_FUNC_DEFINE(void, glProgramParameteri, (GLuint program, GLenum pname, GLint value));
+GL_FUNC_DEFINE(void, glGetProgramBinary, (GLuint program, GLsizei bufSize, GLsizei *length, GLenum *binaryFormat, void *binary));
+GL_FUNC_DEFINE(void, glProgramBinary, (GLuint program, GLenum binaryFormat, const void *binary, GLsizei length));
 GL_FUNC_DEFINE(void, glTextureParameteri, (GLuint texture, GLenum pname, GLint param));
 typedef void WINAPI gl_debug_callback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar* message, const void* userParam);
 GL_FUNC_DEFINE(void, glDebugMessageCallback, (gl_debug_callback* callback, const void* userParam));
@@ -957,6 +959,8 @@ void opengl_init_gl() NO_EXCEPT
     glDrawElementsInstancedBaseInstance = (type_glDrawElementsInstancedBaseInstance *) wglGetProcAddress("glDrawElementsInstancedBaseInstance");
     glDrawElementsInstanced = (type_glDrawElementsInstanced *) wglGetProcAddress("glDrawElementsInstanced");
     glProgramParameteri = (type_glProgramParameteri *) wglGetProcAddress("glProgramParameteri");
+    glGetProgramBinary = (type_glGetProgramBinary *) wglGetProcAddress("glGetProgramBinary");
+    glProgramBinary = (type_glProgramBinary *) wglGetProcAddress("glProgramBinary");
     glTextureParameteri = (type_glTextureParameteri *) wglGetProcAddress("glTextureParameteri");
     glDebugMessageCallback = (type_glDebugMessageCallback *) wglGetProcAddress("glDebugMessageCallback");
     glVertexAttribFormat = (type_glVertexAttribFormat *) wglGetProcAddress("glVertexAttribFormat");
@@ -1087,6 +1091,51 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
         wglSwapIntervalEXT(0);
     }
     LOG_1("[INFO] Loaded opengl");
+}
+
+/**
+ * Creates a context for another thread, it shares the textures, buffers + programs with the context of the window
+ * (not the vertex arrays + framebuffers)
+ *
+ * Must be called by the thread of the window context.
+ *
+ * @param const Window* window Window
+ *
+ * @return void* Context (NULL = not possible)
+ */
+inline
+void* opengl_shared_context_create(const Window* const window) NO_EXCEPT
+{
+    const WindowPlatform* const platform_window = (const WindowPlatform *) window->platform_window;
+    const OpenglRenderer* const context = (const OpenglRenderer *) window->gpu_api_context;
+
+    if (!wglCreateContextAttribsARB || !context->openGLRC) {
+        return NULL;
+    }
+
+    return (void *) wglCreateContextAttribsARB(platform_window->hdc, context->openGLRC, _win32_opengl_attribs);
+}
+
+// Makes a shared context active on the calling thread, it must not render into the window
+inline
+bool opengl_shared_context_bind(const Window* const window, void* const shared_context) NO_EXCEPT
+{
+    const WindowPlatform* const platform_window = (const WindowPlatform *) window->platform_window;
+
+    return wglMakeCurrent(platform_window->hdc, (HGLRC) shared_context) != 0;
+}
+
+inline
+void opengl_shared_context_unbind(const Window* const) NO_EXCEPT
+{
+    wglMakeCurrent(NULL, NULL);
+}
+
+// The context must not be active on any thread
+inline
+void opengl_shared_context_delete(const Window* const, void* const shared_context) NO_EXCEPT
+{
+    wglDeleteContext((HGLRC) shared_context);
 }
 
 inline

@@ -433,7 +433,9 @@ int32 ui_table_row_at(const UITable* const table, f32 x, f32 y) NO_EXCEPT
         return -1;
     }
 
-    const int32 row = (int32) ((body.y - y + table->scroll) / table->row_height);
+    // Same scroll offset as the rendering, the stored one can be too large (e.g. set before the size was known)
+    const f32 scroll = ui_scroll_clamp(table->scroll, table->row_height * (f32) table->row_count, body.height);
+    const int32 row = (int32) ((body.y - y + scroll) / table->row_height);
 
     return row < table->row_count ? row : -1;
 }

@@ -1605,9 +1605,94 @@ void window_events_process(Window* const window) NO_EXCEPT
 }
 
 /**
+ * X11: the server provides the content of the window
+ *
+ * Parts of the window outside of the screen are black.
+ * Without a compositing window manager other windows in front of it are part of the image.
+ *
+ * @param const Window* w       Window
+ * @param Image*        image   See window_screenshot()
+ *
+ * @return bool false if the window couldn't be captured
+ */
+static inline
+bool x11_window_screenshot(const Window* const __restrict w, Image* const __restrict image) NO_EXCEPT
+{
+    void* const display = _display_server->x11_display;
+    const X11Window window = window_platform(w)->x11_window;
+
+    // The window may already have another size than the image (resize event not handled yet)
+    X11Window root;
+    X11Window child;
+    int x;
+    int y;
+    unsigned int width;
+    unsigned int height;
+    unsigned int border;
+    unsigned int depth;
+    if (!pXGetGeometry(display, window, &root, &x, &y, &width, &height, &border, &depth)
+        || !pXTranslateCoordinates(display, window, root, 0, 0, &x, &y, &child)
+    ) {
+        return false;
+    }
+
+    // XGetImage() fails if a part of the area is outside of the screen
+    const int32 left = oms_max(-x, 0);
+    const int32 top = oms_max(-y, 0);
+    const int32 right = oms_min(
+        oms_min((int32) width, (int32) image->width),
+        pXDisplayWidth(display, _display_server->x11_screen) - x
+    );
+    const int32 bottom = oms_min(
+        oms_min((int32) height, (int32) image->height),
+        pXDisplayHeight(display, _display_server->x11_screen) - y
+    );
+    if (left >= right || top >= bottom) {
+        return false;
+    }
+
+    // NULL if the window isn't visible (e.g. minimized)
+    X11Image* const capture = pXGetImage(
+        display, window,
+        left, top, (uint32) (right - left), (uint32) (bottom - top),
+        X11_ALL_PLANES, X11_Z_PIXMAP
+    );
+    if (!capture) {
+        return false;
+    }
+
+    // 8 bit per channel (bgrx), e.g. no 30 bit displays
+    const bool is_supported = capture->bits_per_pixel == 32
+        && (capture->depth == 24 || capture->depth == 32)
+        && capture->byte_order == X11_LSB_FIRST;
+
+    if (is_supported) {
+        const size_t row_size = (size_t) image->width * 4;
+        memset(image->pixels, 0, row_size * image->height);
+
+        for (int32 row = 0; row < bottom - top; ++row) {
+            memcpy(
+                image->pixels + row_size * (top + row) + (size_t) left * 4,
+                capture->data + (size_t) capture->bytes_per_line * row,
+                (size_t) (right - left) * 4
+            );
+        }
+
+        image->image_settings = IMAGE_SETTING_PIXEL_BGR | 4;
+    }
+
+    // Same as XDestroyImage() (a macro)
+    pXFree(capture->data);
+    pXFree(capture);
+
+    return is_supported;
+}
+
+/**
  * Copies the content of the window that is currently shown (client area, without the cursor) into image->pixels
  *
- * @todo Not implemented, X11 = XGetImage(), Wayland has no function for it (only the desktop portal)
+ * Works with every gpu api. Must be called by the thread of the window.
+ * Wayland: not possible -> the renderer copies its next frame (FrameCapture.h), it must run on another thread.
  *
  * @param const Window* w       Window
  * @param Image*        image   Size of the client area + pixel memory (width * height * 4 bytes),
@@ -1616,9 +1701,16 @@ void window_events_process(Window* const window) NO_EXCEPT
  * @return bool false if the window couldn't be captured
  */
 inline
-bool window_screenshot(const Window* const, Image* const) NO_EXCEPT
+bool window_screenshot(const Window* const __restrict w, Image* const __restrict image) NO_EXCEPT
 {
-    return false;
+    switch (_display_server->type) {
+        case DISPLAY_SERVER_TYPE_X11:
+            return x11_window_screenshot(w, image);
+        case DISPLAY_SERVER_TYPE_WAYLAND:
+            return frame_capture_request(&w->frame_capture, image);
+        default:
+            return false;
+    }
 }
 
 #endif

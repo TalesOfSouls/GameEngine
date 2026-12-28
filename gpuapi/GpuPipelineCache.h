@@ -73,7 +73,7 @@ size_t gpu_pipeline_cache_read(const char* const __restrict path, uint64 key, by
 }
 
 /**
- * Writes a pipeline cache file (replaces the previous file)
+ * Writes a pipeline cache file (replaces the previous file), missing directories are created
  *
  * @param const char*   path    File path
  * @param uint64        key     Key
@@ -91,6 +91,22 @@ bool gpu_pipeline_cache_write(const char* const __restrict path, uint64 key, con
     header.key = key;
     header.size = size;
     header.hash = hash_murmur3_64(data, size);
+
+    char directory[PATH_MAX_LENGTH];
+    str_copy(directory, path);
+
+    char* last_slash = NULL;
+    for (char* pos = directory; *pos; ++pos) {
+        if (*pos == '/' || *pos == '\\') {
+            last_slash = pos;
+        }
+    }
+
+    if (last_slash && last_slash != directory) {
+        *last_slash = '\0';
+        relative_to_absolute(directory);
+        directory_tree_create(directory);
+    }
 
     // Written to a temporary file first -> a crash never leaves a partial cache
     char temp_path[PATH_MAX_LENGTH];

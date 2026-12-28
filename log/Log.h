@@ -415,7 +415,8 @@ void log(
         return;
     }
 
-    ASSERT_TRUE(format.length + str_length(file) + str_length(function) + 50 < MAX_LOG_LENGTH);
+    // file + function are only stored as pointers -> only the message has to fit into the log slot
+    ASSERT_TRUE(format.length < (int32) (MAX_LOG_LENGTH - sizeof(LogMessage)));
 
     LogMessage* const msg = (LogMessage *) log_memory_get();
     if (!msg) {

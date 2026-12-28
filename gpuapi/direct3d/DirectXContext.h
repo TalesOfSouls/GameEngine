@@ -27,6 +27,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../log/Log.h"
+#include "../../system/FrameCapture.h"
 #include "../../utils/StringUtils.h"
 #include "../../hash/GeneralHash.h"
 
@@ -885,20 +886,143 @@ void directx_ctx_depth_clear(const DirectXContext* const __restrict ctx, ID3D12G
 }
 
 /**
+ * Records the copy of the finished back buffer if a copy of the frame was requested
+ *
+ * @param const DirectXContext*         ctx     Context
+ * @param ID3D12GraphicsCommandList*    cmd     Command list of the frame, the back buffer is in the state COPY_SOURCE
+ * @param FrameCapture*                 capture Request of frame_capture_begin()
+ *
+ * @return ID3D12Resource* Buffer the image is copied to, NULL = failed (the request is completed),
+ *                         otherwise directx_ctx_frame_capture_end() must follow after the submit
+ */
+static inline
+ID3D12Resource* directx_ctx_frame_capture_record(
+    const DirectXContext* const __restrict ctx,
+    ID3D12GraphicsCommandList* const __restrict cmd,
+    FrameCapture* const __restrict capture
+) NO_EXCEPT
+{
+    ID3D12Resource* const image = ctx->images[ctx->image_index];
+
+    // The rows of the buffer are aligned (D3D12_TEXTURE_DATA_PITCH_ALIGNMENT)
+    const D3D12_RESOURCE_DESC image_desc = image->GetDesc();
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
+    uint64 size;
+    ctx->device->GetCopyableFootprints(&image_desc, 0, 1, 0, &footprint, NULL, NULL, &size);
+
+    D3D12_HEAP_PROPERTIES heap = {};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+
+    D3D12_RESOURCE_DESC desc = {};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = size;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_UNKNOWN;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    ID3D12Resource* buffer = NULL;
+    const HRESULT hr = ctx->device->CreateCommittedResource(
+        &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&buffer)
+    );
+
+    if (FAILED(hr)) {
+        LOG_1("[ERROR] DirectX frame capture buffer: %d", (int32) hr);
+        frame_capture_end(capture, false, 0);
+
+        return NULL;
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION dst = {};
+    dst.pResource = buffer;
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dst.PlacedFootprint = footprint;
+
+    D3D12_TEXTURE_COPY_LOCATION src = {};
+    src.pResource = image;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+
+    cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, NULL);
+
+    return buffer;
+}
+
+/**
+ * Waits for the frame + passes the copied image to the waiting thread
+ *
+ * @param DirectXContext*   ctx         Context
+ * @param FrameCapture*     capture     Request
+ * @param ID3D12Resource*   buffer      Buffer of directx_ctx_frame_capture_record(), released
+ * @param uint64            fence_value Fence value of the frame, 0 = the frame wasn't submitted
+ *
+ * @return void
+ */
+static inline
+void directx_ctx_frame_capture_end(
+    DirectXContext* const __restrict ctx, FrameCapture* const __restrict capture,
+    ID3D12Resource* buffer, uint64 fence_value
+) NO_EXCEPT
+{
+    directx_ctx_fence_wait(ctx, fence_value);
+
+    // A removed device also signals the fence
+    byte* mapped = NULL;
+    const bool success = fence_value
+        && ctx->device->GetDeviceRemovedReason() == S_OK
+        && SUCCEEDED(buffer->Map(0, NULL, (void **) &mapped));
+
+    if (success) {
+        const size_t row_size = (size_t) capture->width * 4;
+        const size_t pitch = (row_size + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~((size_t) D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+        for (int32 y = 0; y < capture->height; ++y) {
+            memcpy(capture->pixels + y * row_size, mapped + y * pitch, row_size);
+        }
+
+        // The cpu didn't write anything
+        const D3D12_RANGE written = {};
+        buffer->Unmap(0, &written);
+    }
+
+    directx_release(&buffer);
+
+    // DirectXContext::buffer_format is always R8G8B8A8
+    frame_capture_end(capture, success, 4);
+}
+
+/**
  * Transitions the back buffer to present, submits the frame + presents the image
  *
  * @param DirectXContext*               ctx     Context
  * @param ID3D12GraphicsCommandList*    cmd     Command list of directx_ctx_frame_begin()
+ * @param FrameCapture*                 capture Request for a copy of the frame (Window::frame_capture)
  *
  * @return bool false = the frame wasn't presented
  */
 static inline
-bool directx_ctx_frame_end(DirectXContext* const __restrict ctx, ID3D12GraphicsCommandList* const __restrict cmd) NO_EXCEPT
+bool directx_ctx_frame_end(
+    DirectXContext* const __restrict ctx,
+    ID3D12GraphicsCommandList* const __restrict cmd,
+    FrameCapture* const __restrict capture
+) NO_EXCEPT
 {
     DirectXFrame* const frame = &ctx->frames[ctx->frame_index];
 
+    ID3D12Resource* capture_buffer = NULL;
+    D3D12_RESOURCE_STATES image_state = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    if (frame_capture_begin(capture, (int32) ctx->width, (int32) ctx->height)) UNLIKELY {
+        const D3D12_RESOURCE_BARRIER copy_barrier = directx_transition(
+            ctx->images[ctx->image_index], image_state, D3D12_RESOURCE_STATE_COPY_SOURCE
+        );
+        cmd->ResourceBarrier(1, &copy_barrier);
+        image_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+
+        capture_buffer = directx_ctx_frame_capture_record(ctx, cmd, capture);
+    }
+
     const D3D12_RESOURCE_BARRIER barrier = directx_transition(
-        ctx->images[ctx->image_index], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT
+        ctx->images[ctx->image_index], image_state, D3D12_RESOURCE_STATE_PRESENT
     );
     cmd->ResourceBarrier(1, &barrier);
 
@@ -906,6 +1030,10 @@ bool directx_ctx_frame_end(DirectXContext* const __restrict ctx, ID3D12GraphicsC
     if (FAILED(hr)) {
         LOG_1("[ERROR] DirectX command list Close: %d", (int32) hr);
         directx_ctx_device_lost_check(ctx, hr);
+
+        if (capture_buffer) {
+            directx_ctx_frame_capture_end(ctx, capture, capture_buffer, 0);
+        }
 
         return false;
     }
@@ -924,6 +1052,10 @@ bool directx_ctx_frame_end(DirectXContext* const __restrict ctx, ID3D12GraphicsC
     frame->fence_value = ++ctx->fence_value;
     ctx->queue->Signal(ctx->fence, frame->fence_value);
     ctx->frame_index = (ctx->frame_index + 1) % ctx->frame_count;
+
+    if (capture_buffer) UNLIKELY {
+        directx_ctx_frame_capture_end(ctx, capture, capture_buffer, frame->fence_value);
+    }
 
     if (FAILED(hr)) {
         if (!directx_ctx_device_lost_check(ctx, hr)) {
