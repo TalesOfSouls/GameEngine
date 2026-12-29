@@ -262,7 +262,7 @@ inline
 void particle_skill_storm_orb(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.1f))
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.1f))
         * (1.0f - particle_spell_ramp(cast->t, 0.92f, 1.0f));
     const v3_f32 center = { 0.0f, state->height + 0.1f * particle_wave(spell->time, 0.4f, 0.0f), 0.0f };
     for (int32 i = 0; i < 14; ++i) {

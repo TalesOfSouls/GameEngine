@@ -104,7 +104,10 @@ static void test_language_from_txt() {
 
 // Many keys -> collisions in the hash map
 // The hash + length of a literal key are calculated at compile time
-static_assert(language_key("menu_quit").hash == language_hash("menu_quit"), "language_key must be evaluated at compile time");
+static_assert(
+    language_key("menu_quit").hash == hash_fnv1a_32_nonzero("menu_quit"),
+    "language_key must be evaluated at compile time"
+);
 static_assert(language_key("menu_quit").length == 9, "language_key must be evaluated at compile time");
 
 static void test_language_key() {

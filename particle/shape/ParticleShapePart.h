@@ -194,7 +194,8 @@ ParticleEmitterState* particle_shape_part_init(
 }
 
 /**
- * Moves a part to its place, its spell can be used afterwards. particle_shape_part_end has to be called at the end
+ * Moves a part to its place, its spell can be used afterwards. particle_shape_element_end has to be called at
+ * the end
  *
  * @param const ParticleSpell*  spell       Spell of the shape
  * @param ParticleShapePart*    part        Part with its state
@@ -230,16 +231,6 @@ void particle_shape_part_start(
     emitter->rotation[1] = part->spell.rotation.y;
     emitter->rotation[2] = part->spell.rotation.z;
     emitter->rotation[3] = part->spell.rotation.w;
-}
-
-FORCE_INLINE
-void particle_shape_part_end(
-    ParticleSpell* const __restrict spell,
-    const ParticleShapePart* const __restrict part
-) NO_EXCEPT
-{
-    spell->count = part->spell.count;
-    spell->light_count = part->spell.light_count;
 }
 
 /**

@@ -119,60 +119,7 @@ uint32 lz4_encode(const byte* __restrict in, size_t in_length, byte* __restrict 
     return out_pos;
 }
 
-uint32 lz4_decode(const byte* __restrict in, size_t in_length, byte* __restrict out) NO_EXCEPT
-{
-    uint32 in_pos = 0;
-    uint32 out_pos = 0;
-
-    while (in_pos < in_length) {
-        const byte token = in[in_pos++];
-
-        uint32 literal_length = (token >> 4) & 0x0F;
-        if (literal_length == 15) {
-            byte b;
-            do {
-                b = in[in_pos++];
-                literal_length += b;
-            } while (b == 255);
-        }
-
-        memcpy(out + out_pos, in + in_pos, literal_length);
-        out_pos += literal_length;
-        in_pos += literal_length;
-
-        if (in_pos >= in_length) {
-            break;
-        }
-
-        const int32 match_offset = in[in_pos] | (in[in_pos + 1] << 8);
-        in_pos += 2;
-
-        uint32 match_length = token & 0x0F;
-        if (match_length == 15) {
-            byte b;
-            do {
-                b = in[in_pos++];
-                match_length += b;
-            } while (b == 255);
-        }
-        match_length += LZ4_MIN_MATCH;
-
-        const uint32 match_pos = out_pos - match_offset;
-
-        if ((uint32) match_offset >= match_length) {
-            memcpy(out + out_pos, out + match_pos, match_length);
-            out_pos += match_length;
-        } else {
-            for (uint32 i = 0; i < match_length; ++i) {
-                out[out_pos++] = out[match_pos + i];
-            }
-        }
-    }
-
-    return out_pos;
-}
-
-// Fast LZ4 block compression (same block format as lz4_encode/lz4_decode)
+// Fast LZ4 block compression (same block format as lz4_encode)
 ////////////////////////////////////////
 // lz4_encode searches the whole window for every position (very slow for larger inputs).
 // lz4_encode_fast uses a hash table of the last position of every 4 byte sequence (like the reference "fast" mode),

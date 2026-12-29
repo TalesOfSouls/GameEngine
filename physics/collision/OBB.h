@@ -53,8 +53,8 @@ bool obb_overlap(const OBB* __restrict A, const OBB* __restrict B)
 
     float R[3][3], AbsR[3][3];
 
-    for(int32 i = 0; i < 3; i++) {
-        for(int32 j = 0; j < 3; j++) {
+    for(int32 i = 0; i < 3; ++i) {
+        for(int32 j = 0; j < 3; ++j) {
             R[i][j] = vec3_dot(&A->axis[i], &B->axis[j]);
             AbsR[i][j] = abs(R[i][j]) + 1e-6f;
         }
@@ -66,7 +66,7 @@ bool obb_overlap(const OBB* __restrict A, const OBB* __restrict B)
         vec3_dot(&T, &A->axis[2])
     };
 
-    for(int32 i = 0; i < 3; i++) {
+    for(int32 i = 0; i < 3; ++i) {
         float ra = A->half[i];
         float rb = B->half[0] * AbsR[i][0] + B->half[1] * AbsR[i][1] + B->half[2] * AbsR[i][2];
 
@@ -75,7 +75,7 @@ bool obb_overlap(const OBB* __restrict A, const OBB* __restrict B)
         }
     }
 
-    for(int32 j = 0; j < 3; j++) {
+    for(int32 j = 0; j < 3; ++j) {
         float ra = A->half[0] * AbsR[0][j] + A->half[1] * AbsR[1][j] + A->half[2] * AbsR[2][j];
         float tb = vec3_dot(&T, &B->axis[j]);
         float rb = B->half[j];
@@ -85,7 +85,7 @@ bool obb_overlap(const OBB* __restrict A, const OBB* __restrict B)
         }
     }
 
-    for(int32 i = 0; i < 3; i++) for(int32 j = 0; j < 3; j++) {
+    for(int32 i = 0; i < 3; ++i) for(int32 j = 0; j < 3; ++j) {
         float ra = A->half[(i + 1) % 3] * AbsR[(i + 2) % 3][j] + A->half[(i + 2) % 3] * AbsR[(i + 1) % 3][j];
         float rb = B->half[(j + 1) % 3] * AbsR[i][(j + 2) % 3] + B->half[(j + 2) % 3] * AbsR[i][(j + 1) % 3];
         float tij = t[(i + 2) % 3] * R[(i + 1) % 3][j] - t[(i + 1) % 3] * R[(i + 2) % 3][j];

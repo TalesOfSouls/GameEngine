@@ -10,6 +10,7 @@
 #define COMS_PARTICLE_SPELL_PARTICLE_SPELL_TIME_H
 
 #include "../../stdlib/Stdlib.h"
+#include "../../animation/Animation.h"
 #include "../../math/matrix/Matrix.h"
 #include "../../utils/RandomUtils.h"
 #include "../ParticleConfig.h"
@@ -105,13 +106,6 @@ FORCE_INLINE
 f32 particle_spell_ramp(f32 t, f32 from, f32 to) NO_EXCEPT
 {
     return oms_clamp((t - from) / (to - from), 0.0f, 1.0f);
-}
-
-// Slows down until it reaches 1
-FORCE_INLINE
-f32 particle_spell_ease(f32 t) NO_EXCEPT
-{
-    return 1.0f - (1.0f - t) * (1.0f - t);
 }
 
 // Visible in the middle, fades in + out

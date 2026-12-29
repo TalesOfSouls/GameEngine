@@ -16,6 +16,7 @@
 #define COMS_LIGHT_LIGHT_LIMIT_H
 
 #include "../stdlib/Stdlib.h"
+#include "../animation/Animation.h"
 #include "../sort/RadixSort.h"
 
 // This part of the list stays free for lights that only exist for a moment (1 / n)
@@ -129,9 +130,7 @@ f32 light_limit_fade(f32 distance, f32 radius) NO_EXCEPT
         return 0.0f;
     }
 
-    const f32 t = oms_min((radius - distance) / (radius * LIGHT_LIMIT_FADE), 1.0f);
-
-    return t * t * (3.0f - 2.0f * t);
+    return smoothstep(oms_min((radius - distance) / (radius * LIGHT_LIMIT_FADE), 1.0f));
 }
 
 #endif

@@ -196,10 +196,30 @@ int32 hex_decode(
             return -1;
         }
 
-        dst[i / 2] = (byte) ((high << 4) | low);
+        dst[i >> div_pow2(2)] = (byte) ((high << 4) | low);
     }
 
-    return (int32) (length / 2);
+    return (int32) (length >> div_pow2(2));
+}
+
+/**
+ * Decode a null terminated hex string that must have an exact size (e.g. keys and secrets of a settings file)
+ *
+ * @param const char* src  Hex string
+ * @param byte*       dst  Destination buffer (size bytes), the content is undefined if the function fails
+ * @param size_t      size Amount of bytes the string must have
+ *
+ * @return bool False if the string has another size or invalid characters
+ */
+CONSTEXPR inline
+bool hex_decode_exact(
+    const char* const __restrict src,
+    byte* const __restrict dst,
+    size_t size
+) NO_EXCEPT
+{
+    // A shorter string fails at its null terminator
+    return hex_decode(src, size * 2, dst) == (int32) size && src[size * 2] == '\0';
 }
 
 /**

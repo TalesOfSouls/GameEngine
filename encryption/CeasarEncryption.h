@@ -12,7 +12,7 @@
 CONSTEXPR inline
 void encrypt_ceasar(char* input, int32 shift) NO_EXCEPT
 {
-    for (int32 i = 0; input[i] != '\0'; i++) {
+    for (int32 i = 0; input[i] != '\0'; ++i) {
         if (input[i] >= 'A' && input[i] <= 'Z') {
             input[i] = 'A' + (input[i] - 'A' + shift) % 26;
         } else if (input[i] >= 'a' && input[i] <= 'z') {
@@ -24,7 +24,7 @@ void encrypt_ceasar(char* input, int32 shift) NO_EXCEPT
 CONSTEXPR inline
 void decrypt_ceasar(char* input, int32 shift) NO_EXCEPT
 {
-    for (int32 i = 0; input[i] != '\0'; i++) {
+    for (int32 i = 0; input[i] != '\0'; ++i) {
         if (input[i] >= 'A' && input[i] <= 'Z') {
             input[i] = 'A' + (input[i] - 'A' - shift + 26) % 26;
         } else if (input[i] >= 'a' && input[i] <= 'z') {

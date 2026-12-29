@@ -16,7 +16,7 @@ void profile(void (*func)(), const char* __restrict func_name, int iterations, d
     *total_time = 0;
     *total_cycles = 0;
 
-    for (int i = 0; i < iterations; i++) {
+    for (int i = 0; i < iterations; ++i) {
         clock_gettime(CLOCK_MONOTONIC, &start_time);
         start_cycle = __builtin_ia32_rdtsc();
         func();
@@ -37,12 +37,12 @@ void profile(void (*func)(), const char* __restrict func_name, int iterations, d
 // Example functions to profile
 void function1() {
     // Simulate some work
-    for (volatile int i = 0; i < 1000000; i++);
+    for (volatile int i = 0; i < 1000000; ++i);
 }
 
 void function2() {
     // Simulate some work
-    for (volatile int i = 0; i < 2000000; i++);
+    for (volatile int i = 0; i < 2000000; ++i);
 }
 
 int main() {

@@ -609,7 +609,7 @@ inline
 bool str_is_integer(const char* str) NO_EXCEPT
 {
     if (*str == '-' || *str == '+') {
-        str++;
+        ++str;
     }
 
     bool is_int = false;
@@ -1524,6 +1524,37 @@ bool byte_contains(
         }
 
         i += skip[haystack[i + needle_len - 1]];
+    }
+
+    return false;
+}
+
+/**
+ * Case insensitive (ascii) substring search
+ *
+ * @param const char* haystack  Text
+ * @param const char* needle    Search term (empty = always true)
+ *
+ * @return bool
+ */
+CONSTEXPR inline
+bool str_contains_caseless(const char* __restrict haystack, const char* __restrict needle) NO_EXCEPT
+{
+    if (!*needle) {
+        return true;
+    }
+
+    for (; *haystack; ++haystack) {
+        const char* a = haystack;
+        const char* b = needle;
+        while (*b && TO_LOWER_TABLE[(byte) *a] == TO_LOWER_TABLE[(byte) *b]) {
+            ++a;
+            ++b;
+        }
+
+        if (!*b) {
+            return true;
+        }
     }
 
     return false;
@@ -3347,6 +3378,27 @@ bool sscanf_fast(const char* input, const char* format, ...) NO_EXCEPT
     }
 
     return false;
+}
+
+/**
+ * Formats a byte size with a fitting unit
+ *
+ * @param char* out         Output buffer
+ * @param int32 out_length  Output buffer size
+ * @param int64 bytes       Byte size
+ *
+ * @return void
+ */
+inline
+void format_bytes(char* const out, int32 out_length, int64 bytes) NO_EXCEPT
+{
+    if (bytes < 10 * KILOBYTE) {
+        sprintf_fast(out, out_length, "%l B", bytes);
+    } else if (bytes < 10 * MEGABYTE) {
+        sprintf_fast(out, out_length, "%l KB", bytes / KILOBYTE);
+    } else {
+        sprintf_fast(out, out_length, "%l MB", bytes / MEGABYTE);
+    }
 }
 
 #endif

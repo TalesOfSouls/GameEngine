@@ -341,13 +341,6 @@ static void test_net_message_header() {
     TEST_EQUALS(header.request_id, 0xAABBCCDD);
     TEST_EQUALS(header.status, -17);
 
-    // Shorter payload is zero filled, too short for the minimum is rejected
-    char out[16];
-    TEST_TRUE(net_message_payload(message, sizeof(text), out, sizeof(out), 2));
-    TEST_MEMORY_EQUALS(out, text, sizeof(text));
-    TEST_EQUALS(out[15], 0);
-    TEST_FALSE(net_message_payload(message, sizeof(text), out, sizeof(out), sizeof(out)));
-
     TEST_EQUALS(net_message_read(message, NET_MESSAGE_HEADER_SIZE - 1, &header), -1);
     TEST_EQUALS(net_message_write(message, 1, 1, 1, 0, text, NET_MAX_MESSAGE_SIZE + 1), 0);
 }

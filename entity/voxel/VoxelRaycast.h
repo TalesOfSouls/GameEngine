@@ -18,6 +18,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "VoxelModel.h"
+#include "VoxelSpace.h"
 #include "VoxelStore.h"
 
 enum VoxelRaycastResult : byte {
@@ -48,32 +49,6 @@ struct VoxelRaycast {
     // Distance to the hit face (world units)
     f32 distance;
 };
-
-/**
- * Converts a world position into the continuous voxel space (voxel v = [v, v + 1))
- *
- * @param f32 w World coordinate
- *
- * @return f32
- */
-FORCE_INLINE
-f32 voxel_space(f32 w) NO_EXCEPT
-{
-    return w / VOXEL_WORLD_SIZE + 0.5f;
-}
-
-/**
- * Converts a voxel coordinate into the world position of its center
- *
- * @param int32 v Voxel coordinate
- *
- * @return f32
- */
-FORCE_INLINE
-f32 voxel_world(int32 v) NO_EXCEPT
-{
-    return (f32) v * VOXEL_WORLD_SIZE;
-}
 
 /**
  * Casts a ray through the voxel cache
@@ -115,9 +90,9 @@ bool voxel_raycast(
     };
 
     int32 v[3] = {
-        voxel_world_floor(p[0]),
-        voxel_world_floor(p[1]),
-        voxel_world_floor(p[2]),
+        floor_to_int32(p[0]),
+        floor_to_int32(p[1]),
+        floor_to_int32(p[2]),
     };
 
     if (has_liquids) {

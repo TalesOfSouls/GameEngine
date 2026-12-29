@@ -248,7 +248,7 @@ void particle_shape_projectile_fly(
     }
 
     if (spell->size >= PARTICLE_SHAPE_ORB_SIZE) {
-        size *= 0.25f + 0.75f * particle_spell_ease(particle_spell_ramp(
+        size *= 0.25f + 0.75f * anim_ease_out_quad(particle_spell_ramp(
             age,
             0.0f,
             oms_min(PARTICLE_SHAPE_ORB_GROW, 0.5f * flight)
@@ -332,7 +332,7 @@ void particle_shape_projectile_fly(
     }
     part.spell.size = scale;
     particle_spell_projectile_flight(&part.spell, &cast, flight);
-    particle_shape_part_end(spell, &part);
+    particle_shape_element_end(spell, &part.spell);
 }
 
 /**
@@ -404,7 +404,7 @@ void particle_shape_projectile_hit(
         age,
         left
     );
-    particle_shape_part_end(spell, &part);
+    particle_shape_element_end(spell, &part.spell);
 }
 
 /**
@@ -489,7 +489,7 @@ void particle_shape_eruption(
     const int32 spikes = particle_shape_spikes(element);
     if (spikes >= 0 && count <= PARTICLE_SHAPE_ERUPTION_SMALL) {
         // Many small ones are next to each other, they don't need the details
-        const f32 up = particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.15f))
+        const f32 up = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.15f))
             * (1.0f - particle_spell_ramp(t, 0.75f, 1.0f));
         const int32 parts = oms_max(count - 2, 1);
         for (int32 i = 0; i < parts; ++i) {
@@ -561,14 +561,14 @@ void particle_shape_eruption(
             age
         );
         particle_spell_spikes(&part.spell);
-        particle_shape_part_end(spell, &part);
+        particle_shape_element_end(spell, &part.spell);
 
         return;
     }
 
     if (element == PARTICLE_ELEMENT_BLADES || element == PARTICLE_ELEMENT_ARROWS) {
         // They are pushed through the ground from below + sink again
-        const f32 up = particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.15f))
+        const f32 up = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.15f))
             * (1.0f - particle_spell_ramp(t, 0.75f, 1.0f));
         for (int32 i = 0; i < count; ++i) {
             const uint32 h = particle_spell_hash(hash, i);
@@ -603,7 +603,7 @@ void particle_shape_eruption(
     }
 
     // Light that shoots up
-    const f32 grow = particle_spell_ease(particle_spell_ramp(t, 0.0f, 0.2f));
+    const f32 grow = anim_ease_out_quad(particle_spell_ramp(t, 0.0f, 0.2f));
     const f32 end = 1.0f - particle_spell_ramp(t, 0.35f, 0.9f);
     const v3_f32 top = { position.x, position.y + height * grow, position.z };
     if (element == PARTICLE_ELEMENT_LIGHTNING && count <= PARTICLE_SHAPE_ERUPTION_SMALL) {

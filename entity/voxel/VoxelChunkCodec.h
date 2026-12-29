@@ -447,7 +447,7 @@ uint32 voxel_chunk_encode(
             column[size++] = (byte) (CHUNK_SIZE - start);
 
             // Number of runs
-            column[0] = (byte) (size / 2);
+            column[0] = (byte) (size >> div_pow2(2));
             rle_size += size;
         }
     }

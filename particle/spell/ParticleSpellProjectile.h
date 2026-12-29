@@ -305,7 +305,7 @@ void particle_spell_projectile_impact(
                 particle_spell_pen_lit(spell, 0xE4F4FF);
                 for (int32 i = 0; i < 8 && age < 0.7f; ++i) {
                     const v3_f32 direction = particle_random_direction(particle_spell_hash(hash, i), -1.0f);
-                    const f32 distance = 0.6f * particle_spell_ease(age / 0.7f);
+                    const f32 distance = 0.6f * anim_ease_out_quad(age / 0.7f);
                     particle_spell_put(
                         spell, vec3_fma(target, direction, distance),
                         0.3f, 0.35f * (1.0f - age / 0.7f)
@@ -323,7 +323,7 @@ void particle_spell_projectile_impact(
                 particle_spell_pen(spell, 1.0f, 1.3f);
                 particle_spell_plane(
                     spell, target, { 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f },
-                    0.1f + 0.9f * particle_spell_ease(ring), 0.0f, 1.0f - ring, PARTICLE_SPRITE_RING
+                    0.1f + 0.9f * anim_ease_out_quad(ring), 0.0f, 1.0f - ring, PARTICLE_SPRITE_RING
                 );
                 particle_spell_pen(spell, 0.0f, 1.5f);
                 particle_spell_sprite(spell, target, 1.1f, 0.0f, flash, PARTICLE_SPRITE_STAR);
@@ -355,7 +355,7 @@ void particle_spell_projectile_impact(
                 particle_spell_pen_lit(spell, state->color_end);
                 for (int32 i = 0; i < 8 && age < 0.8f; ++i) {
                     const v3_f32 direction = particle_random_direction(particle_spell_hash(hash, i), -0.5f);
-                    const f32 distance = 0.7f * particle_spell_ease(age / 0.8f);
+                    const f32 distance = 0.7f * anim_ease_out_quad(age / 0.8f);
                     particle_spell_put(
                         spell, vec3_fma(target, direction, distance),
                         0.3f, 0.4f * (1.0f - age / 0.8f)

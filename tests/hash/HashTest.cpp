@@ -218,6 +218,13 @@ static void test_hash_fnv1a_32() {
     TEST_EQUALS(hash_fnv1a_32((const byte *) "foobar", (size_t) 6), 0xBF9CF968U);
     TEST_EQUALS(hash_fnv1a_32("foobar_suffix", 6), 0xBF9CF968U);
 
+    // Only the hash 0 is changed. These 4 bytes are a known string with the hash 0
+    TEST_EQUALS(hash_fnv1a_32_nonzero("foobar"), 0xBF9CF968U);
+    TEST_EQUALS(hash_fnv1a_32_nonzero("foobar_suffix", 6), 0xBF9CF968U);
+    TEST_EQUALS(hash_fnv1a_32("\xCC\x24\x31\xC4"), 0U);
+    TEST_EQUALS(hash_fnv1a_32_nonzero("\xCC\x24\x31\xC4"), 1U);
+    TEST_EQUALS(hash_fnv1a_32_nonzero("\xCC\x24\x31\xC4", 4), 1U);
+
     // Evaluated at compile time
     static_assert(hash_fnv1a_32("foobar") == 0xBF9CF968U, "hash_fnv1a_32 must be constexpr");
 }

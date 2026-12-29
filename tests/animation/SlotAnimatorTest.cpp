@@ -1,9 +1,22 @@
 #include "../TestFramework.h"
+#include "../../animation/Animation.h"
 #include "../../animation/SlotAnimator.h"
 
 /**
- * Tests for the crossfade between animation slots
+ * Tests for the crossfade between animation slots + the smooth step
  */
+
+static void test_smoothstep() {
+    TEST_EQUALS(smoothstep(2.0f, 4.0f, 1.0f), 0.0f);
+    TEST_EQUALS(smoothstep(2.0f, 4.0f, 2.0f), 0.0f);
+    TEST_EQUALS(smoothstep(2.0f, 4.0f, 3.0f), 0.5f);
+    TEST_EQUALS(smoothstep(2.0f, 4.0f, 4.0f), 1.0f);
+    TEST_EQUALS(smoothstep(2.0f, 4.0f, 9.0f), 1.0f);
+
+    // Slower than the linear interpolation at the start, faster in the middle
+    TEST_EQUALS(smoothstep(2.0f, 4.0f, 2.5f), 0.15625f);
+    TEST_EQUALS(smoothstep(0.25f), 0.15625f);
+}
 
 static void test_slot_animator_crossfade() {
     SlotAnimator animator = {};
@@ -38,6 +51,7 @@ static void test_slot_animator_crossfade() {
 int main() {
     TEST_INIT(100);
 
+    TEST_RUN(test_smoothstep);
     TEST_RUN(test_slot_animator_crossfade);
 
     TEST_FINALIZE();

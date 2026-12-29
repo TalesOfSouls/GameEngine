@@ -70,6 +70,17 @@ static void test_secure_random_overwrites_buffer()
     TEST_TRUE(changed);
 }
 
+static void test_secure_random_hex()
+{
+    byte secret[32] = {};
+    char hex[sizeof(secret) * 2 + 1];
+    TEST_TRUE(secure_random_hex(secret, hex, sizeof(secret)));
+
+    byte decoded[sizeof(secret)];
+    TEST_TRUE(hex_decode_exact(hex, decoded, sizeof(decoded)));
+    TEST_MEMORY_EQUALS(decoded, secret, sizeof(secret));
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -83,6 +94,7 @@ int main() {
     TEST_RUN(test_secure_random_bytes_success);
     TEST_RUN(test_secure_random_non_constant);
     TEST_RUN(test_secure_random_overwrites_buffer);
+    TEST_RUN(test_secure_random_hex);
 
     TEST_FINALIZE();
 

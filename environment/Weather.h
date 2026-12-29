@@ -272,8 +272,8 @@ f32 weather_ground_height(
 {
     const int32 height = voxel_world_column_height(
         world,
-        voxel_world_floor(x / VOXEL_WORLD_SIZE + 0.5f),
-        voxel_world_floor(z / VOXEL_WORLD_SIZE + 0.5f)
+        floor_to_int32(x / VOXEL_WORLD_SIZE + 0.5f),
+        floor_to_int32(z / VOXEL_WORLD_SIZE + 0.5f)
     );
 
     const int32 top = oms_max(height, (int32) VOXEL_WORLD_WATER_LEVEL);

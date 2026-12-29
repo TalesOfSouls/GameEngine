@@ -574,7 +574,7 @@ CONSTEXPR BinaryAngle fixed_atan2(FixedFloat y, FixedFloat x) {
     int64 vy = cy;
     uint32 z = 0;
 
-    for (int i = 0; i < FIXED_FLOAT_CORDIC_ITERS; i++) {
+    for (int i = 0; i < FIXED_FLOAT_CORDIC_ITERS; ++i) {
         int64 dx = vx >> i;
         int64 dy = vy >> i;
         if (vy > 0) {

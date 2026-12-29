@@ -7,6 +7,7 @@
 #ifndef COMS_STDLIB_INTERNAL_H
 #define COMS_STDLIB_INTERNAL_H
 
+#include "Defines.h"
 #include "Types.h"
 #include "../compiler/CompilerUtils.h"
 
@@ -239,7 +240,7 @@ NO_SANITIZE_ADDRESS size_t __internal_strlen(const char* const str)
 {
     const char* ptr = str;
 
-    while (((uintptr_t) ptr % sizeof(size_t)) != 0) {
+    while (MODULO_2((uintptr_t) ptr, sizeof(size_t)) != 0) {
         if (*ptr == '\0') {
             return ptr - str;
         }
@@ -285,7 +286,7 @@ NO_SANITIZE_ADDRESS size_t __internal_wcslen(const wchar_t* const str)
 {
     const wchar_t* ptr = str;
 
-    while (((uintptr_t)ptr % sizeof(size_t)) != 0) {
+    while (MODULO_2((uintptr_t) ptr, sizeof(size_t)) != 0) {
         if (*ptr == L'\0') {
             return ptr - str;
         }
@@ -317,7 +318,7 @@ NO_SANITIZE_ADDRESS const char* __internal_strcpy(char* __restrict dest, const c
     const char* start = dest;
 
     // Align src pointer
-    while ((uintptr_t)src % sizeof(size_t) != 0) {
+    while (MODULO_2((uintptr_t) src, sizeof(size_t)) != 0) {
         const char c = *src++;
         *dest++ = c;
         if (c == '\0') {
@@ -337,7 +338,7 @@ NO_SANITIZE_ADDRESS const char* __internal_strcpy(char* __restrict dest, const c
 
         // dest may be unaligned (only src is aligned)
         compiler_store_unaligned(dptr++, v);
-        wptr++;
+        ++wptr;
     }
 
     // Copy remaining bytes
@@ -363,7 +364,7 @@ NO_SANITIZE_ADDRESS const wchar_t* __internal_wcscpy(
     const wchar_t* start = dest;
 
     // Align src pointer
-    while ((uintptr_t)src % sizeof(size_t) != 0) {
+    while (MODULO_2((uintptr_t) src, sizeof(size_t)) != 0) {
         const wchar_t c = *src++;
         *dest++ = c;
         if (c == L'\0') {
@@ -429,7 +430,7 @@ NO_SANITIZE_ADDRESS char* __internal_strstr(const char* __restrict haystack, con
 
     while (*ptr != '\0') {
         // Align pointer for size_t access
-        while ((uintptr_t) ptr % sizeof(size_t) != 0 && *ptr != '\0') {
+        while (MODULO_2((uintptr_t) ptr, sizeof(size_t)) != 0 && *ptr != '\0') {
             if (*ptr == first) {
                 break;
             }
@@ -444,7 +445,7 @@ NO_SANITIZE_ADDRESS char* __internal_strstr(const char* __restrict haystack, con
         // Word-wise scanning
         // Only from an aligned position: the alignment loop also stops at the first needle character
         // (a misaligned word read is undefined behavior and can cross into the next page)
-        if ((uintptr_t) ptr % sizeof(size_t) == 0) {
+        if (MODULO_2((uintptr_t) ptr, sizeof(size_t)) == 0) {
             const size_t* wptr = (const size_t *) ptr;
             const size_t first_mask = ((size_t) -1 / 0xFF) * first;
 
@@ -484,7 +485,7 @@ NO_SANITIZE_ADDRESS char* __internal_strchr(const char* str, char needle) NO_EXC
     const size_t mask = ((size_t)-1 / 0xFF) * target;
 
     // Align to word boundary
-    while ((uintptr_t)str % sizeof(size_t) != 0) {
+    while (MODULO_2((uintptr_t) str, sizeof(size_t)) != 0) {
         if (*str == needle) {
             return (char*)str;
         }
@@ -547,7 +548,7 @@ NO_SANITIZE_ADDRESS wchar_t* __internal_wcsstr(
 
     while (*ptr != L'\0') {
         // Align pointer
-        while ((uintptr_t)ptr % S != 0 && *ptr != L'\0') {
+        while (MODULO_2((uintptr_t) ptr, S) != 0 && *ptr != L'\0') {
             if (*ptr == first) {
                 break;
             }
@@ -561,7 +562,7 @@ NO_SANITIZE_ADDRESS wchar_t* __internal_wcsstr(
         // Word-wise scan
         // Only from an aligned position: the alignment loop also stops at the first needle character
         // (a misaligned word read is undefined behavior and can cross into the next page)
-        if ((uintptr_t) ptr % S == 0) {
+        if (MODULO_2((uintptr_t) ptr, S) == 0) {
             const size_t* wptr = (const size_t*)ptr;
 
             while (true) {
@@ -604,7 +605,7 @@ inline
 NO_SANITIZE_ADDRESS wchar_t* __internal_wcschr(const wchar_t* str, wchar_t needle) NO_EXCEPT
 {
     // Align to word boundary
-    while ((uintptr_t) str % sizeof(size_t) != 0) {
+    while (MODULO_2((uintptr_t) str, sizeof(size_t)) != 0) {
         if (*str == needle) {
             return (wchar_t *) str;
         }
@@ -656,7 +657,7 @@ NO_SANITIZE_ADDRESS char* __internal_strncpy(char* __restrict dest, const char* 
     char* const start = dest;
 
     // Align src pointer
-    while (n > 0 && (uintptr_t) src % sizeof(size_t) != 0) {
+    while (n > 0 && MODULO_2((uintptr_t) src, sizeof(size_t)) != 0) {
         const char c = *src++;
         *dest++ = c;
         --n;
@@ -709,7 +710,7 @@ NO_SANITIZE_ADDRESS wchar_t* __internal_wcsncpy(wchar_t* __restrict dest, const 
     wchar_t* const start = dest;
 
     // Align src pointer
-    while (n > 0 && (uintptr_t) src % sizeof(size_t) != 0) {
+    while (n > 0 && MODULO_2((uintptr_t) src, sizeof(size_t)) != 0) {
         const wchar_t c = *src++;
         *dest++ = c;
         --n;
@@ -760,7 +761,7 @@ NO_SANITIZE_ADDRESS int32 __internal_strcmp(const char* __restrict str1, const c
 {
     if ((((uintptr_t) str1 ^ (uintptr_t) str2) & (sizeof(size_t) - 1)) == 0) {
         // Align both pointers
-        while ((uintptr_t) str1 % sizeof(size_t) != 0) {
+        while (MODULO_2((uintptr_t) str1, sizeof(size_t)) != 0) {
             const byte c1 = (byte) *str1;
             const byte c2 = (byte) *str2;
             if (c1 != c2 || c1 == '\0') {
@@ -815,7 +816,7 @@ NO_SANITIZE_ADDRESS int32 __internal_strncmp(const char* __restrict str1, const 
 {
     if ((((uintptr_t) str1 ^ (uintptr_t) str2) & (sizeof(size_t) - 1)) == 0) {
         // Align both pointers
-        while (n > 0 && (uintptr_t) str1 % sizeof(size_t) != 0) {
+        while (n > 0 && MODULO_2((uintptr_t) str1, sizeof(size_t)) != 0) {
             const byte c1 = (byte) *str1;
             const byte c2 = (byte) *str2;
             if (c1 != c2 || c1 == '\0') {

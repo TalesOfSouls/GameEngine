@@ -280,7 +280,7 @@ void particle_shape_bounce(
         particle_shape_piece(
             spell,
             element,
-            vec3_fma(position, way, 1.8f * particle_spell_ease(age / 0.6f) * size * 2.0f),
+            vec3_fma(position, way, 1.8f * anim_ease_out_quad(age / 0.6f) * size * 2.0f),
             way,
             0.4f * size,
             h,
@@ -325,7 +325,7 @@ void particle_shape_lane_add(
         );
         lane.from = vec3_cylindrical(angle, radius, height);
         if (cast->age < lane.start) {
-            const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.35f));
+            const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.35f));
             const v3_f32 direction = vec3_cylindrical(angle + 0.5f * OMS_PI_F32, 1.0f, 0.0f);
             if (spell->size >= PARTICLE_SHAPE_ORB_SIZE
                 && own_element != PARTICLE_ELEMENT_ARROWS

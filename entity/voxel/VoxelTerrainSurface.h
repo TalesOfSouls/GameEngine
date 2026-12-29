@@ -80,7 +80,7 @@ size_t voxel_terrain_surface_memory_size(const VoxelWindowSize* const size) NO_E
 
     return 2 * (ALIGN_UP(sizeof(int16) * columns, 64) + ALIGN_UP(sizeof(uint8) * columns, 64))
         + 2 * ALIGN_UP(sizeof(uint16) * columns, 64)
-        + ALIGN_UP(sizeof(uint16) * (columns / (CHUNK_SIZE * CHUNK_SIZE)), 64)
+        + ALIGN_UP(sizeof(uint16) * (columns >> div_pow2(CHUNK_SIZE * CHUNK_SIZE)), 64)
         + voxel_surface_gaps_memory_size(size);
 }
 
@@ -113,7 +113,7 @@ void voxel_terrain_surface_init(
     surface->liquids = (uint16 *) memory;
     memory += ALIGN_UP(sizeof(uint16) * columns, 64);
     surface->liquid_columns = (uint16 *) memory;
-    memory += ALIGN_UP(sizeof(uint16) * (columns / (CHUNK_SIZE * CHUNK_SIZE)), 64);
+    memory += ALIGN_UP(sizeof(uint16) * (columns >> div_pow2(CHUNK_SIZE * CHUNK_SIZE)), 64);
     voxel_surface_gaps_init(&surface->gaps, memory, size);
 
     surface->min_x = size->origin_x * CHUNK_SIZE;
@@ -132,7 +132,7 @@ void voxel_terrain_surface_init(
     memset(surface->base_types, 0, sizeof(uint8) * columns);
     memset(surface->base_liquids, 0, sizeof(uint16) * columns);
     memset(surface->liquids, 0, sizeof(uint16) * columns);
-    memset(surface->liquid_columns, 0, sizeof(uint16) * (columns / (CHUNK_SIZE * CHUNK_SIZE)));
+    memset(surface->liquid_columns, 0, sizeof(uint16) * (columns >> div_pow2(CHUNK_SIZE * CHUNK_SIZE)));
 }
 
 /**

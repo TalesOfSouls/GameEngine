@@ -23,6 +23,44 @@ static CONSTEXPR char _file_temp_suffix[] = "_temp";
 #include "../hash/Sha1.h"
 
 /**
+ * Checks if a path is absolute
+ *
+ * @param const char* path Path
+ *
+ * @return bool True if it starts with a separator or a Windows drive (e.g. C:\...)
+ */
+inline
+bool path_is_absolute(const char* const path) NO_EXCEPT
+{
+    return path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
+}
+
+/**
+ * Puts a directory in front of a relative path, absolute and empty paths don't change
+ *
+ * relative_to_absolute() only resolves paths that start with a dot.
+ *
+ * @param char*       path       Path (PATH_MAX_LENGTH), overwritten by the result
+ * @param const char* dir        Directory incl. the separator at the end
+ * @param int32       dir_length Length of the directory
+ *
+ * @return void
+ */
+inline
+void path_to_absolute(char path[PATH_MAX_LENGTH], const char* const dir, int32 dir_length) NO_EXCEPT
+{
+    if (!path[0] || path_is_absolute(path)) {
+        return;
+    }
+
+    const size_t length = str_length(path);
+    ASSERT_TRUE(dir_length + length < PATH_MAX_LENGTH);
+
+    memmove(path + dir_length, path, length + 1);
+    memcpy(path, dir, dir_length);
+}
+
+/**
  * Securely overwrites a file preventing corruption
  * Only after the file is successfully written to the file system it replaces the old file
  */

@@ -122,7 +122,7 @@ void particle_skill_flash(ParticleSpell* const spell, v3_f32 position, f32 size,
     particle_spell_sprite(
         spell,
         position,
-        size * (0.6f + 0.4f * particle_spell_ease(t)),
+        size * (0.6f + 0.4f * anim_ease_out_quad(t)),
         0.4f * t,
         1.0f - t,
         PARTICLE_SPRITE_STAR
@@ -154,7 +154,7 @@ void particle_skill_ring(ParticleSpell* const spell, v3_f32 position, f32 size, 
     particle_spell_ground(
         spell,
         position,
-        0.1f + size * particle_spell_ease(t),
+        0.1f + size * anim_ease_out_quad(t),
         0.0f,
         0.0f,
         1.0f - t,

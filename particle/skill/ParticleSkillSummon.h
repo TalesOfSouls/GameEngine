@@ -26,7 +26,7 @@ inline
 void particle_skill_totem(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 rise = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.06f))
+    const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.06f))
         * (1.0f - particle_spell_ramp(cast->t, 0.95f, 1.0f));
     static const uint32 COLORS[4] = { 0x8C6034, 0xB84830, 0xD8A840, 0x5C8C48 };
     const f32 edge = 0.25f * state->height;
@@ -199,7 +199,7 @@ void particle_skill_raise_dead(ParticleSpell* const spell, const ParticleSpellPa
         );
         const f32 start = 0.3f + 0.15f * (f32) i;
         const f32 age = cast->age - start;
-        const f32 rise = particle_spell_ease(particle_spell_ramp(age, 0.0f, 1.4f));
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 1.4f));
 
         // The grave opens before the skeleton is out of it
         particle_spell_pen_lit(spell, 0x2C2018, 0.8f);
@@ -259,7 +259,7 @@ void particle_skill_golem(ParticleSpell* const spell, const ParticleSpellPart* c
     for (int32 i = 0; i < 15; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.09f * (f32) i;
-        const f32 way = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.55f));
+        const f32 way = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.55f));
         const f32* const block = BLOCKS[i];
         const v3_f32 to = {
             block[0] * state->height,
@@ -342,7 +342,7 @@ void particle_skill_animate_weapon(ParticleSpell* const spell, const ParticleSpe
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.15f * (f32) i;
-        const f32 rise = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.9f));
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.9f));
         const f32 angle = (f32) i / (f32) count * OMS_TWO_PI_F32 + 0.5f * cast->age;
         const v3_f32 place = vec3_cylindrical(angle, 0.75f * spell->radius, 0.0f);
 

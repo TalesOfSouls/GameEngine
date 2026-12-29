@@ -65,6 +65,9 @@
 
 #define SQRT_2F 1.4142135623730950488016887242097f
 
+// Modulo function when b is a power of 2
+#define MODULO_2(a, b) ((a) & ((b) - 1))
+
 #define KILOBYTE 1024
 #define MEGABYTE 1048576
 #define GIGABYTE 1073741824ULL

@@ -425,7 +425,7 @@ void parse_multipart_data(const char* __restrict body, const char* __restrict bo
     char *part = strtok(buffer, boundary, &part_key);
     while (part) {
         // Skip leading and trailing newlines
-        while (*part == '\r' || *part == '\n') part++;
+        while (*part == '\r' || *part == '\n') ++part;
 
         // Parse part headers and content
         char* headers_end = str_find(part, "\r\n\r\n");

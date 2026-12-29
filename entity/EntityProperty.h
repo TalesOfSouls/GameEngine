@@ -336,4 +336,30 @@ void entity_state_clamp(const EntityClass* const __restrict entity_class, byte* 
     }
 }
 
+/**
+ * Complete state of an entity as its struct, all values are in the range of their properties
+ *
+ * @param const EntityClass*    entity_class    Class
+ * @param const byte*           stored          Stored bytes
+ * @param uint32                stored_size     Stored size
+ * @param void*                 state           Output, struct of the class
+ * @param size_t                state_size      Size of the struct (<= ENTITY_STATE_MAX)
+ *
+ * @return void
+ */
+inline
+void entity_state_get_clamped(
+    const EntityClass* const __restrict entity_class,
+    const byte* const __restrict stored, uint32 stored_size,
+    void* const __restrict state, size_t state_size
+) NO_EXCEPT
+{
+    ASSERT_TRUE(state_size <= ENTITY_STATE_MAX);
+
+    byte bytes[ENTITY_STATE_MAX];
+    entity_state_get(entity_class, stored, stored_size, bytes);
+    entity_state_clamp(entity_class, bytes);
+    memcpy(state, bytes, state_size);
+}
+
 #endif

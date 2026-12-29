@@ -44,19 +44,6 @@ struct VoxelLiquidLightCell {
 };
 
 /**
- * Does a liquid light up its surroundings
- *
- * @param int32 kind VoxelLiquidKind
- *
- * @return bool
- */
-FORCE_INLINE
-bool voxel_liquid_is_glowing(int32 kind) NO_EXCEPT
-{
-    return VOXEL_LIQUIDS[kind].glow != 0;
-}
-
-/**
  * Adds faces with the same direction to a cell
  *
  * @param VoxelLiquidLightCell* cell    Cell
@@ -158,7 +145,7 @@ int32 voxel_liquid_lights_find(
         const int32 direction = face ? (int32) (face->data & 7) : 0;
 
         // Faces towards the ground don't light up anything that is visible
-        if (face && (!voxel_liquid_is_glowing(kind) || direction == 3)) {
+        if (face && (!VOXEL_LIQUIDS[kind].glow || direction == 3)) {
             continue;
         }
 
@@ -264,7 +251,7 @@ int32 voxel_liquid_layer_lights_find(
         for (int32 x = -STEP; x < VOXEL_LIQUID_LIGHT_CELL + STEP; x += STEP) {
             int32 kind;
             const int32 level = voxel_terrain_surface_liquid(surface, cell_x + x, cell_z + z, &kind);
-            if (!voxel_liquid_is_glowing(kind)
+            if (!VOXEL_LIQUIDS[kind].glow
                 || voxel_terrain_surface_height(surface, cell_x + x, cell_z + z) >= level
             ) {
                 is_shore = true;

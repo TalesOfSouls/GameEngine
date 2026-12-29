@@ -77,7 +77,7 @@ Session* session_manager_create(SessionManager *manager) {
             time_t oldest_time = time(NULL);
             size_t oldest_index = 0;
 
-            for (size_t i = 0; i < manager->count; i++) {
+            for (size_t i = 0; i < manager->count; ++i) {
                 if (manager->sessions[i].last_used < oldest_time) {
                     oldest_time = manager->sessions[i].last_used;
                     oldest_index = i;
@@ -93,7 +93,7 @@ Session* session_manager_create(SessionManager *manager) {
                         &manager->sessions[oldest_index + 1],
                         (manager->count - oldest_index - 1) * sizeof(Session));
             }
-            manager->count--;
+            --manager->count;
         }
     }
 
@@ -109,7 +109,7 @@ Session* session_manager_create(SessionManager *manager) {
 
 Session* session_manager_get(SessionManager *manager, const char *session_id) {
     // First check memory
-    for (size_t i = 0; i < manager->count; i++) {
+    for (size_t i = 0; i < manager->count; ++i) {
         if (str_compare(manager->sessions[i].id, session_id) == 0) {
             manager->sessions[i].last_used = time(NULL);
             return &manager->sessions[i];
@@ -128,7 +128,7 @@ Session* session_manager_get(SessionManager *manager, const char *session_id) {
                 time_t oldest_time = time(NULL);
                 size_t oldest_index = 0;
 
-                for (size_t i = 0; i < manager->count; i++) {
+                for (size_t i = 0; i < manager->count; ++i) {
                     if (manager->sessions[i].last_used < oldest_time) {
                         oldest_time = manager->sessions[i].last_used;
                         oldest_index = i;
@@ -142,7 +142,7 @@ Session* session_manager_get(SessionManager *manager, const char *session_id) {
                             &manager->sessions[oldest_index + 1],
                             (manager->count - oldest_index - 1) * sizeof(Session));
                 }
-                manager->count--;
+                --manager->count;
             }
         }
 
@@ -162,14 +162,14 @@ Session* session_manager_get(SessionManager *manager, const char *session_id) {
 
 void session_manager_delete(SessionManager *manager, const char *session_id) {
     // Delete from memory
-    for (size_t i = 0; i < manager->count; i++) {
+    for (size_t i = 0; i < manager->count; ++i) {
         if (str_compare(manager->sessions[i].id, session_id) == 0) {
             if (i != manager->count - 1) {
                 memmove(&manager->sessions[i],
                         &manager->sessions[i + 1],
                         (manager->count - i - 1) * sizeof(Session));
             }
-            manager->count--;
+            --manager->count;
             break;
         }
     }
@@ -193,9 +193,9 @@ void session_manager_cleanup(SessionManager *manager) {
                         &manager->sessions[i + 1],
                         (manager->count - i - 1) * sizeof(Session));
             }
-            manager->count--;
+            --manager->count;
         } else {
-            i++;
+            ++i;
         }
     }
 

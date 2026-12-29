@@ -346,7 +346,7 @@ bool directx_ctx_device_create(DirectXContext* const ctx) NO_EXCEPT
 
             char name[sizeof(desc.Description)];
             wchar_to_char(name, desc.Description, (int32) sizeof(name) - 1);
-            LOG_1("[INFO] DirectX device: %s (%d MB vram)", name, (int32) (desc.DedicatedVideoMemory / MEGABYTE));
+            LOG_1("[INFO] DirectX device: %s (%d MB vram)", name, (int32) (desc.DedicatedVideoMemory >> div_pow2(MEGABYTE)));
 
             break;
         }

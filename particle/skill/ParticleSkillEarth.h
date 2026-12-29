@@ -29,7 +29,7 @@ void particle_skill_earthquake(ParticleSpell* const spell, const ParticleSpellPa
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 fade = particle_skill_fade(cast, 0.85f);
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.5f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.5f));
 
     // Dark cracks with a bit of light from below
     particle_spell_pen_lit(spell, 0x1C140E, 0.5f);
@@ -67,7 +67,7 @@ void particle_skill_earthquake(ParticleSpell* const spell, const ParticleSpellPa
         }
 
         if (i % 4 == 0) {
-            const f32 rise = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.15f)) * fade;
+            const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.15f)) * fade;
             const f32 length = state->height * particle_spell_random(h, 1, 0.4f, 1.0f);
             const v3_f32 lean = particle_random_direction(h, 0.0f);
             particle_spell_pen_lit(spell, i & 8 ? 0x8A7A64 : 0x6C5E4C);
@@ -160,7 +160,7 @@ void particle_skill_fissure(ParticleSpell* const spell, const ParticleSpellPart*
         // Edges
         for (int32 side = -1; side <= 1; side += 2) {
             const f32 length = 0.55f * particle_spell_random(h, 5 + side, 0.6f, 1.2f);
-            const f32 rise = particle_spell_ease(open) * fade;
+            const f32 rise = anim_ease_out_quad(open) * fade;
             const f32 x = position.x + (f32) side * (0.3f + 0.3f * width);
             particle_spell_pen_lit(spell, side > 0 ? 0x5C4C40 : 0x4A3C34);
             particle_spell_segment(
@@ -204,7 +204,7 @@ void particle_skill_ground_slam(ParticleSpell* const spell, const ParticleSpellP
     for (int32 row = 0; row < ROWS; ++row) {
         const f32 t = ((f32) row + 1.0f) / (f32) ROWS;
         const f32 age = cast->age - 0.55f * t;
-        const f32 up = particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.1f))
+        const f32 up = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.1f))
             * (1.0f - particle_spell_ramp(age, 0.5f, 0.9f));
         if (age < 0.0f) {
             break;
@@ -334,7 +334,7 @@ void particle_skill_stone_wall(ParticleSpell* const spell, const ParticleSpellPa
         const uint32 h = particle_spell_hash(cast->hash, x);
         const f32 away = fabsf((f32) x + 0.5f - 0.5f * (f32) columns) / (0.5f * (f32) columns);
         const f32 start = 0.35f * away;
-        const f32 rise = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.3f)) * (1.0f - sink);
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.3f)) * (1.0f - sink);
         const f32 left = ((f32) x + 0.5f - 0.5f * (f32) columns) * edge;
         const int32 own = rows - (away > 0.6f && (h & 1) ? 1 : 0);
         for (int32 y = 0; y < own && rise > 0.0f; ++y) {
@@ -373,7 +373,7 @@ inline
 void particle_skill_volcano(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 rise = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.1f))
+    const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.1f))
         * (1.0f - particle_spell_ramp(cast->t, 0.9f, 1.0f));
     const f32 active = particle_spell_ramp(cast->t, 0.1f, 0.16f) * (1.0f - particle_spell_ramp(cast->t, 0.75f, 0.85f));
     const f32 top = 0.55f * state->height;
@@ -475,7 +475,7 @@ inline
 void particle_skill_quagmire(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.12f))
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.12f))
         * (1.0f - particle_spell_ramp(cast->t, 0.88f, 1.0f));
     for (int32 i = 0; i < 3; ++i) {
         particle_spell_pen(spell, 0.5f * (f32) i, 0.9f);

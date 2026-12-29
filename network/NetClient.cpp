@@ -418,9 +418,9 @@ int32 net_client_request_send(NetClient* const __restrict client, const NetReque
  * net_message_write() into request.data), the response is matched by the request id.
  *
  * @example
- *      // Packet specific step of the protocol (e.g. <packet>_write()), the network layer only sees bytes
+ *      // Packet specific step of the protocol (e.g. net_payload_write()), the network layer only sees bytes
  *      byte packet[NET_MAX_MESSAGE_SIZE];
- *      const uint16 packet_size = auth_ping_request_write(packet, &ping);
+ *      const uint16 packet_size = net_payload_write(packet, &ping);
  *
  *      NetRequestPayload request;
  *      request.request_id = net_client_next_id(client);
@@ -433,7 +433,7 @@ int32 net_client_request_send(NetClient* const __restrict client, const NetReque
  *
  *      NetMessageHeader header;
  *      const int32 available = net_message_read(response, response_size, &header);
- *      auth_ping_response_read(response + NET_MESSAGE_HEADER_SIZE, available, &pong);
+ *      net_payload_read(response + NET_MESSAGE_HEADER_SIZE, available, &pong);
  *
  * @param NetClient*            client          Client
  * @param NetRequestPayload*    request         Request message (request id + net_message_write())

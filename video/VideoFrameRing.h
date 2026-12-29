@@ -24,6 +24,7 @@
 // Frames that are decoded ahead, must be a power of 2
 // A 4K frame has 12 MB (8 bit) or 24 MB (10 bit)
 #define VIDEO_FRAME_RING_SIZE 8
+static_assert(OMS_IS_POW2(VIDEO_FRAME_RING_SIZE), "Used with MODULO_2");
 
 struct VideoFrameRing {
     VideoFrame frames[VIDEO_FRAME_RING_SIZE];
@@ -46,7 +47,7 @@ static inline
 int32 video_ring_slot_free(const VideoFrameRing* const ring) NO_EXCEPT
 {
     return ring->write - atomic_get_acquire(&ring->read) < VIDEO_FRAME_RING_SIZE
-        ? (int32) (ring->write % VIDEO_FRAME_RING_SIZE)
+        ? (int32) MODULO_2(ring->write, VIDEO_FRAME_RING_SIZE)
         : -1;
 }
 
@@ -88,7 +89,7 @@ const VideoFrame* video_ring_frame_due(
 
     uint32 read = ring->read;
     while (read + 1 != write
-        && (int64) ring->frames[(read + 1) % VIDEO_FRAME_RING_SIZE].time <= time
+        && (int64) ring->frames[MODULO_2(read + 1, VIDEO_FRAME_RING_SIZE)].time <= time
     ) {
         ++read;
     }
@@ -100,7 +101,7 @@ const VideoFrame* video_ring_frame_due(
 
     *number = read;
 
-    return &ring->frames[read % VIDEO_FRAME_RING_SIZE];
+    return &ring->frames[MODULO_2(read, VIDEO_FRAME_RING_SIZE)];
 }
 
 #endif

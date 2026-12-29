@@ -241,8 +241,8 @@ void audio_sound_set_play(
     play.type = AUDIO_COMMAND_PLAY;
     play.asset_id = set->sounds[sound_set_pick(set, &slot->play_state, &commands->rng)].asset_id;
     play.instance_id = cmd->instance_id ? cmd->instance_id : cmd->asset_id + 1;
-    play.volume *= sound_set_random(&commands->rng, set->volume_min, set->volume_max);
-    play.pitch *= sound_set_random(&commands->rng, set->pitch_min, set->pitch_max);
+    play.volume *= rand_fast(&commands->rng, set->volume_min, set->volume_max);
+    play.pitch *= rand_fast(&commands->rng, set->pitch_min, set->pitch_max);
 
     audio_command_play(commands, &play);
 }
@@ -419,14 +419,14 @@ void audio_emitter_loop_start(
         return;
     }
 
-    emitter->loop_volume = sound_set_random(&commands->rng, set->volume_min, set->volume_max);
+    emitter->loop_volume = rand_fast(&commands->rng, set->volume_min, set->volume_max);
 
     AudioCommand play = emitter->cmd;
     play.type = AUDIO_COMMAND_PLAY;
     play.asset_id = set->sounds[sound_set_pick(set, &slot->play_state, &commands->rng)].asset_id;
     play.effect |= AUDIO_EFFECT_REPEAT;
     play.volume *= emitter->loop_volume;
-    play.pitch *= sound_set_random(&commands->rng, set->pitch_min, set->pitch_max);
+    play.pitch *= rand_fast(&commands->rng, set->pitch_min, set->pitch_max);
 
     audio_command_play(commands, &play);
 }
@@ -608,12 +608,12 @@ void audio_emitters_update(AudioCommandBuffer* const commands, uint64 time) NO_E
         if (!emitter->next_time) {
             // Random as well, otherwise emitters that are started together would start with a sound at the same time
             emitter->next_time = time
-                + (uint64) sound_set_random(&commands->rng, 0.0f, (f32) play.interval_max) * MILLI_MICRO;
+                + (uint64) rand_fast(&commands->rng, 0.0f, (f32) play.interval_max) * MILLI_MICRO;
             continue;
         }
 
         emitter->next_time = time
-            + (uint64) sound_set_random(&commands->rng, (f32) play.interval_min, (f32) play.interval_max) * MILLI_MICRO;
+            + (uint64) rand_fast(&commands->rng, (f32) play.interval_min, (f32) play.interval_max) * MILLI_MICRO;
 
         if (play.spread_max > 0.0f) {
             if (!play.is_positional) {
@@ -622,8 +622,8 @@ void audio_emitters_update(AudioCommandBuffer* const commands, uint64 time) NO_E
             }
 
             // Horizontal, the y axis points up
-            const f32 distance = sound_set_random(&commands->rng, play.spread_min, play.spread_max);
-            const f32 angle = sound_set_random(&commands->rng, 0.0f, OMS_TWO_PI_F32);
+            const f32 distance = rand_fast(&commands->rng, play.spread_min, play.spread_max);
+            const f32 angle = rand_fast(&commands->rng, 0.0f, OMS_TWO_PI_F32);
 
             f32 sin_angle;
             f32 cos_angle;

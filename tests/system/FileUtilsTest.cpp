@@ -295,6 +295,25 @@ static void test_file_utils_copy_move_delete() {
     file_test_buffer_free(&mem);
 }
 
+static void test_file_utils_path_to_absolute() {
+    TEST_TRUE(path_is_absolute("/var/db"));
+    TEST_TRUE(path_is_absolute("C:\\db"));
+    TEST_FALSE(path_is_absolute("db/file.db"));
+    TEST_FALSE(path_is_absolute(""));
+
+    char path[PATH_MAX_LENGTH] = "db/file.db";
+    path_to_absolute(path, "/server/", 8);
+    TEST_TRUE(strcmp(path, "/server/db/file.db") == 0);
+
+    // Already absolute
+    path_to_absolute(path, "/other/", 7);
+    TEST_TRUE(strcmp(path, "/server/db/file.db") == 0);
+
+    path[0] = '\0';
+    path_to_absolute(path, "/server/", 8);
+    TEST_TRUE(path[0] == '\0');
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -307,6 +326,7 @@ int main() {
 
     TEST_RUN(test_file_utils_path_parts);
     TEST_RUN(test_file_utils_self_path);
+    TEST_RUN(test_file_utils_path_to_absolute);
     TEST_RUN(test_file_utils_exists);
     TEST_RUN(test_file_utils_write_read);
     TEST_RUN(test_file_utils_copy_move_delete);

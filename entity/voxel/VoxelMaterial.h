@@ -267,17 +267,4 @@ const VoxelMaterial* voxel_material(uint32 type) NO_EXCEPT
     return &VOXEL_MATERIALS[type - VOXEL_MIRROR + VOXEL_MATERIAL_MIRROR];
 }
 
-/**
- * Checks if the background is visible through a material
- *
- * @param const VoxelMaterial* material Material
- *
- * @return bool
- */
-FORCE_INLINE
-bool voxel_material_is_transparent(const VoxelMaterial* const material) NO_EXCEPT
-{
-    return material->transmission > VOXEL_MATERIAL_TRANSMISSION_MIN;
-}
-
 #endif

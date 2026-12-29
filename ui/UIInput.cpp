@@ -69,6 +69,37 @@ char* ui_input_get_text(const UILayout* const __restrict layout, const UIInput* 
 }
 
 /**
+ * Returns the text as number
+ *
+ * @param const UILayout*   layout  UI layout
+ * @param const UIInput*    input   Input
+ * @param f32*              value   Output
+ *
+ * @return bool false = the text isn't a number
+ */
+inline
+bool ui_input_get_number(
+    const UILayout* const __restrict layout, const UIInput* const __restrict input, f32* const __restrict value
+) NO_EXCEPT
+{
+    const char* const typed = ui_input_get_text(layout, input);
+    char text[32];
+    int32 length = 0;
+    bool has_digit = false;
+    for (; typed[length] && length < (int32) sizeof(text) - 1; ++length) {
+        // Some keyboards only have a comma on the number pad
+        text[length] = typed[length] == ',' ? '.' : typed[length];
+        has_digit |= typed[length] >= '0' && typed[length] <= '9';
+    }
+    text[length] = '\0';
+
+    const char* end = text;
+    *value = str_to_float((const char *) text, &end);
+
+    return has_digit && !*end;
+}
+
+/**
  * Sets the text, the text is cut if it is longer than the reserved memory
  * The caret is placed at the end
  *

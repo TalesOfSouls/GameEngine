@@ -95,7 +95,7 @@ CONSTEXPR int32_t array_count_helper(const T (&)[N]) {
 #define OMS_FLAG_CHECK(flags, bit) ((flags) & (bit))
 #define OMS_FLAG_IS_SET(flags, bit) OMS_FLAG_CHECK(flags, bit)
 
-#define OMS_BIT_WORD_INDEX(pos) ((pos) / (8 * sizeof(size_t)))
+#define OMS_BIT_WORD_INDEX(pos) ((size_t) (pos) >> div_pow2(8 * sizeof(size_t)))
 #define OMS_BIT_INDEX(pos) ((pos) & ((8 * sizeof(size_t)) - 1))
 
 // Uses index/position to set
@@ -249,9 +249,6 @@ static inline To bitcast(From src)
 }
 #define BITCAST(x, new_type) bitcast<new_type>(x)
 
-// Modulo function when b is a power of 2
-#define MODULO_2(a, b) ((a) & ((b) - 1))
-
 // Simple iterator implementation
 #define iterator_start(start, end, obj) {   \
     int _i = start;                      \
@@ -265,7 +262,7 @@ static inline To bitcast(From src)
 // of that word that we don't want to visit (anymore).
 // INTERNAL: Not intended for use by any programmer
 #define bit_iterate_position_internal(_bit_start)                                                       \
-    _bf_index = (uint32) (_bit_start) / (uint32) (sizeof(size_t) * 8) - 1;                              \
+    _bf_index = ((uint32) (_bit_start) >> div_pow2(sizeof(size_t) * 8)) - 1;                            \
     _bf_mask = OMS_UINT_MAX << ((uint32) (_bit_start) & (uint32) (sizeof(size_t) * 8 - 1));             \
     _bf_word = 0
 

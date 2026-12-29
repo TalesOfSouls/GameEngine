@@ -31,7 +31,7 @@ void ring_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     size = ALIGN_UP(size, (size_t) alignment);
     ring->memory = (byte *) ALIGN_UP((uintptr_t) buf, (size_t) alignment);
@@ -48,7 +48,7 @@ void ring_alloc(RingMemory* const ring, size_t size, size_t max_size, int32 alig
 {
     ASSERT_TRUE(size);
     ASSERT_TRUE(max_size >= size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
     PROFILE_DEBUG(PROFILE_RING_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
 
     size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
@@ -69,7 +69,7 @@ void ring_alloc(
 {
     ASSERT_TRUE(size);
     ASSERT_TRUE(max_size >= size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     size = ALIGN_UP(size, (size_t) alignment);
     MemoryArena* const arena = mem_arena_add(mem, size, max_size, alignment);
@@ -85,7 +85,7 @@ void ring_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     size = ALIGN_UP(size, (size_t) alignment);
     byte* buffer = memory_get(buf, size, alignment);

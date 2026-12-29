@@ -305,7 +305,7 @@ uint32 winmm_buffer_delay(const WinMMSetting* __restrict api_setting) NO_EXCEPT
     const uint32 queued = (uint32) api_setting->frames_submitted - (uint32) time.u.sample;
 
     // At most all buffers are queued (the device format is 16 bit stereo = 4 bytes per frame)
-    return oms_min(queued, (uint32) (WINMM_BUFFER_COUNT * api_setting->chunk_size / 4));
+    return oms_min(queued, (uint32) ((WINMM_BUFFER_COUNT * api_setting->chunk_size) >> div_pow2(4)));
 }
 
 #endif

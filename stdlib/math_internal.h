@@ -198,6 +198,31 @@ T floor_div(T a, T b) NO_EXCEPT
     return q - (r < 0);
 }
 
+// Remainder of floor_div, never negative, IFF the divisor **is positive**
+// -7 % 3 = -1 but floor_mod(-7, 3) = 2, e.g. for the position in a repeating grid
+template <typename T>
+CONSTEXPR FORCE_INLINE
+T floor_mod(T a, T b) NO_EXCEPT
+{
+    const T r = a % b;
+    return r < 0 ? r + b : r;
+}
+
+// Next lower integer, much faster than floorf in debug builds
+CONSTEXPR FORCE_INLINE
+int32 floor_to_int32(f32 x) NO_EXCEPT
+{
+    const int32 xi = (int32) x;
+    return xi - (x < (f32) xi);
+}
+
+// Closest integer, x.5 is always rounded up (also -0.5 -> 0)
+CONSTEXPR FORCE_INLINE
+int32 round_to_int32(f32 x) NO_EXCEPT
+{
+    return floor_to_int32(x + 0.5f);
+}
+
 // Trig
 FORCE_INLINE
 CONSTEXPR

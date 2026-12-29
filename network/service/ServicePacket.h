@@ -16,6 +16,7 @@
 
 #include "../../stdlib/Stdlib.h"
 #include "../../utils/BitUtils.h"
+#include "../packet/NetPayload.h"
 #include "ServiceTypes.h"
 
 /**
@@ -65,7 +66,7 @@ struct ServiceHeartbeatResponse {
     uint32 total_services;
 };
 
-// Packet specific bit packing (the <packet>_write() / <packet>_read() functions below)
+// Packet specific bit packing, used by net_payload_write() / net_payload_read() (cOMS/network/packet/NetPayload.h)
 inline
 bool net_packet_write(BitWriter* const __restrict writer, const ServiceHandshakeRequest* const __restrict msg) NO_EXCEPT
 {
@@ -158,171 +159,6 @@ bool net_packet_read(BitReader* const __restrict reader, ServiceHeartbeatRespons
     msg->total_services = bit_read(reader, 32);
 
     return !reader->overflow;
-}
-
-// Packet functions (binary payload of a message <-> packet)
-/**
- * Bit packs a ServiceHandshakeRequest
- *
- * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
- */
-inline
-uint16 service_handshake_request_write(byte* const __restrict out, const ServiceHandshakeRequest* const __restrict packet) NO_EXCEPT
-{
-    BitWriter writer;
-    bit_writer_init(&writer, out, SERVICE_MAX_PAYLOAD_SIZE);
-
-    return net_packet_write(&writer, packet) ? (uint16) bit_writer_flush(&writer) : 0;
-}
-
-/**
- * Unpacks a ServiceHandshakeRequest from the binary payload of a message
- *
- * @return bool False if the payload is truncated, has invalid values or more data than the packet (packet zero filled)
- */
-inline
-bool service_handshake_request_read(const byte* const __restrict in, int32 size, ServiceHandshakeRequest* const __restrict packet) NO_EXCEPT
-{
-    memset(packet, 0, sizeof(*packet));
-
-    if (size < 0) {
-        return false;
-    }
-
-    BitReader reader;
-    bit_reader_init(&reader, in, (uint32) size);
-
-    // Only the padding of the last byte may remain
-    if (net_packet_read(&reader, packet) && bit_reader_remaining(&reader) < 8) {
-        return true;
-    }
-
-    memset(packet, 0, sizeof(*packet));
-
-    return false;
-}
-
-/**
- * Bit packs a ServiceHandshakeResponse
- *
- * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
- */
-inline
-uint16 service_handshake_response_write(byte* const __restrict out, const ServiceHandshakeResponse* const __restrict packet) NO_EXCEPT
-{
-    BitWriter writer;
-    bit_writer_init(&writer, out, SERVICE_MAX_PAYLOAD_SIZE);
-
-    return net_packet_write(&writer, packet) ? (uint16) bit_writer_flush(&writer) : 0;
-}
-
-/**
- * Unpacks a ServiceHandshakeResponse from the binary payload of a message
- *
- * @return bool False if the payload is truncated, has invalid values or more data than the packet (packet zero filled)
- */
-inline
-bool service_handshake_response_read(const byte* const __restrict in, int32 size, ServiceHandshakeResponse* const __restrict packet) NO_EXCEPT
-{
-    memset(packet, 0, sizeof(*packet));
-
-    if (size < 0) {
-        return false;
-    }
-
-    BitReader reader;
-    bit_reader_init(&reader, in, (uint32) size);
-
-    // Only the padding of the last byte may remain
-    if (net_packet_read(&reader, packet) && bit_reader_remaining(&reader) < 8) {
-        return true;
-    }
-
-    memset(packet, 0, sizeof(*packet));
-
-    return false;
-}
-
-/**
- * Bit packs a ServiceHeartbeatRequest
- *
- * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
- */
-inline
-uint16 service_heartbeat_request_write(byte* const __restrict out, const ServiceHeartbeatRequest* const __restrict packet) NO_EXCEPT
-{
-    BitWriter writer;
-    bit_writer_init(&writer, out, SERVICE_MAX_PAYLOAD_SIZE);
-
-    return net_packet_write(&writer, packet) ? (uint16) bit_writer_flush(&writer) : 0;
-}
-
-/**
- * Unpacks a ServiceHeartbeatRequest from the binary payload of a message
- *
- * @return bool False if the payload is truncated, has invalid values or more data than the packet (packet zero filled)
- */
-inline
-bool service_heartbeat_request_read(const byte* const __restrict in, int32 size, ServiceHeartbeatRequest* const __restrict packet) NO_EXCEPT
-{
-    memset(packet, 0, sizeof(*packet));
-
-    if (size < 0) {
-        return false;
-    }
-
-    BitReader reader;
-    bit_reader_init(&reader, in, (uint32) size);
-
-    // Only the padding of the last byte may remain
-    if (net_packet_read(&reader, packet) && bit_reader_remaining(&reader) < 8) {
-        return true;
-    }
-
-    memset(packet, 0, sizeof(*packet));
-
-    return false;
-}
-
-/**
- * Bit packs a ServiceHeartbeatResponse
- *
- * @return uint16 Packed size (SERVICE_MAX_PAYLOAD_SIZE bytes max.), 0 if it doesn't fit or has invalid values
- */
-inline
-uint16 service_heartbeat_response_write(byte* const __restrict out, const ServiceHeartbeatResponse* const __restrict packet) NO_EXCEPT
-{
-    BitWriter writer;
-    bit_writer_init(&writer, out, SERVICE_MAX_PAYLOAD_SIZE);
-
-    return net_packet_write(&writer, packet) ? (uint16) bit_writer_flush(&writer) : 0;
-}
-
-/**
- * Unpacks a ServiceHeartbeatResponse from the binary payload of a message
- *
- * @return bool False if the payload is truncated, has invalid values or more data than the packet (packet zero filled)
- */
-inline
-bool service_heartbeat_response_read(const byte* const __restrict in, int32 size, ServiceHeartbeatResponse* const __restrict packet) NO_EXCEPT
-{
-    memset(packet, 0, sizeof(*packet));
-
-    if (size < 0) {
-        return false;
-    }
-
-    BitReader reader;
-    bit_reader_init(&reader, in, (uint32) size);
-
-    // Only the padding of the last byte may remain
-    if (net_packet_read(&reader, packet) && bit_reader_remaining(&reader) < 8) {
-        return true;
-    }
-
-    memset(packet, 0, sizeof(*packet));
-
-    return false;
 }
 
 #endif

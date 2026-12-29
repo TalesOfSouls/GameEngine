@@ -227,8 +227,8 @@ size_t base64_decode_simd(const char* __restrict encoded_data, byte* __restrict 
         }
     }
 
-    size_t output_length = (encoded_length / 4) * 3 - padding;
-    size_t complete_blocks = (encoded_length - padding) / 4;
+    size_t output_length = (encoded_length >> div_pow2(4)) * 3 - padding;
+    size_t complete_blocks = (encoded_length - padding) >> div_pow2(4);
 
     steps = intrin_validate_steps((const byte*)encoded_data, steps);
     steps = intrin_validate_steps(data, steps);

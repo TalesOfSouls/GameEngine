@@ -49,6 +49,9 @@
     #define VOXEL_WORLD_CHUNKS_Y 1024
 #endif
 
+// Max. length of a map name incl. \0
+#define VOXEL_MAP_NAME_LENGTH 32
+
 // Default generator settings of a new map
 #ifndef VOXEL_WORLD_SEED
     #define VOXEL_WORLD_SEED 1337

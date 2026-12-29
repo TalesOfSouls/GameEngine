@@ -321,6 +321,21 @@ static void test_random_utils_setup()
     TEST_EQUALS(rand_fast_64(), next64);
 }
 
+static void test_random_utils_float_range() {
+    uint32 state = 12345;
+    bool is_valid = true;
+    f32 lowest = 10.0f;
+    f32 highest = -10.0f;
+    for (int32 i = 0; i < 10000; ++i) {
+        const f32 value = rand_fast(&state, -2.0f, 3.0f);
+        is_valid &= value >= -2.0f && value < 3.0f;
+        lowest = oms_min(lowest, value);
+        highest = oms_max(highest, value);
+    }
+    TEST_TRUE(is_valid);
+    TEST_TRUE(lowest < -1.9f && highest > 2.9f);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -333,6 +348,7 @@ int main() {
 
     TEST_RUN(test_random_utils_state_determinism);
     TEST_RUN(test_random_utils_range);
+    TEST_RUN(test_random_utils_float_range);
     TEST_RUN(test_random_utils_uniform01);
     TEST_RUN(test_random_utils_percent);
     TEST_RUN(test_random_utils_unique_permutation);

@@ -321,8 +321,8 @@ void voxel_world_map_image_paint(
     // Pixels whose voxel (min. corner) lies inside of the area
     const int32 px0 = oms_max((min_x - image->origin_x + step - 1) / step, 0);
     const int32 pz0 = oms_max((min_z - image->origin_z + step - 1) / step, 0);
-    const int32 px1 = oms_min(voxel_floor_div(min_x + width - 1 - image->origin_x, step) + 1, image->width);
-    const int32 pz1 = oms_min(voxel_floor_div(min_z + depth - 1 - image->origin_z, step) + 1, image->height);
+    const int32 px1 = oms_min(floor_div(min_x + width - 1 - image->origin_x, step) + 1, image->width);
+    const int32 pz1 = oms_min(floor_div(min_z + depth - 1 - image->origin_z, step) + 1, image->height);
 
     for (int32 pz = pz0; pz < pz1; ++pz) {
         const int32 z = image->origin_z + pz * step - min_z;

@@ -562,9 +562,15 @@ void asset_archive_load_finish(
     // However, that function would have to lock the ams during that entire time
     switch (load->element->type) {
         case ASSET_TYPE_GENERAL: {
-            byte* const raw_data = load->asset->self;
+            const int32 decoded = lz4_decode_safe(
+                load->file.content, (uint32) load->file.size,
+                load->asset->self, load->element->uncompressed
+            );
 
-            lz4_decode(load->file.content, load->file.size, raw_data);
+            if (decoded != (int32) load->element->uncompressed) {
+                LOG_1("[ERROR] General asset %d is invalid", load->id);
+                ASSERT_TRUE(false);
+            }
         } break;
         case ASSET_TYPE_TEXTURE_ATLAS: {
             TextureAtlas* const atlas = (TextureAtlas *) load->asset->self;
@@ -1476,7 +1482,16 @@ AssetArchiveReloadResult asset_archive_asset_reload(
 
     switch (element->type) {
         case ASSET_TYPE_GENERAL: {
-            lz4_decode(file.content, file.size, asset->self);
+            const int32 decoded = lz4_decode_safe(
+                file.content, (uint32) file.size,
+                asset->self, element->uncompressed
+            );
+
+            if (decoded != (int32) element->uncompressed) {
+                chunk_free_elements(mem, temp_element, temp_count);
+
+                return ASSET_ARCHIVE_RELOAD_FAILED;
+            }
         } break;
         case ASSET_TYPE_TEXTURE_ATLAS: {
             TextureAtlas* const atlas = (TextureAtlas *) asset->self;

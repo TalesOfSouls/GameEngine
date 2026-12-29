@@ -21,14 +21,14 @@
         uint32 a, b, c, d, e, temp;
         uint32 w[80];
 
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < 16; ++i) {
             w[i] = ((uint32)data[i * 4 + 0] << 24) |
                 ((uint32)data[i * 4 + 1] << 16) |
                 ((uint32)data[i * 4 + 2] <<  8) |
                 ((uint32)data[i * 4 + 3]);
         }
 
-        for (int i = 16; i < 80; i++) {
+        for (int i = 16; i < 80; ++i) {
             temp = w[i-3] ^ w[i-8] ^ w[i-14] ^ w[i-16];
             w[i] = (temp << 1) | (temp >> 31);
         }
@@ -41,7 +41,7 @@
 
         // Main compression loop - unrolled for better performance
         // Round 1 (0-19)
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 20; ++i) {
             temp = SHA1_ROTL32(a, 5) + SHA1_Ch(b, c, d) + e + K1 + w[i];
             e = d;
             d = c;
@@ -51,7 +51,7 @@
         }
 
         // Round 2 (20-39)
-        for (int i = 20; i < 40; i++) {
+        for (int i = 20; i < 40; ++i) {
             temp = SHA1_ROTL32(a, 5) + SHA1_Parity(b, c, d) + e + K2 + w[i];
             e = d;
             d = c;
@@ -61,7 +61,7 @@
         }
 
         // Round 3 (40-59)
-        for (int i = 40; i < 60; i++) {
+        for (int i = 40; i < 60; ++i) {
             temp = SHA1_ROTL32(a, 5) + SHA1_Maj(b, c, d) + e + K3 + w[i];
             e = d;
             d = c;
@@ -71,7 +71,7 @@
         }
 
         // Round 4 (60-79)
-        for (int i = 60; i < 80; i++) {
+        for (int i = 60; i < 80; ++i) {
             temp = SHA1_ROTL32(a, 5) + SHA1_Parity(b, c, d) + e + K4 + w[i];
             e = d;
             d = c;
@@ -130,7 +130,7 @@ void sha1_final(Sha1Context* const ctx, byte digest[20], int32 steps) NO_EXCEPT
     byte bits[8];
     uint32 index, pad_len;
 
-    for (int32 i = 0; i < 8; i++) {
+    for (int32 i = 0; i < 8; ++i) {
         bits[i] = (byte) ((ctx->count >> ((7 - i) * 8)) & 0xFF);
     }
 
@@ -143,7 +143,7 @@ void sha1_final(Sha1Context* const ctx, byte digest[20], int32 steps) NO_EXCEPT
 
     sha1_update(ctx, bits, 8, steps);
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 5; ++i) {
         digest[i * 4 + 0] = (byte) ((ctx->state[i] >> 24) & 0xFF);
         digest[i * 4 + 1] = (byte) ((ctx->state[i] >> 16) & 0xFF);
         digest[i * 4 + 2] = (byte) ((ctx->state[i] >>  8) & 0xFF);

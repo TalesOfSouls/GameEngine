@@ -178,4 +178,88 @@ int32 input_key_combination_name(const int16* const __restrict keys, int32 count
     return length;
 }
 
+/**
+ * Checks if a text is the name of a key
+ *
+ * Case insensitive, '_' = ' ', the text may stop before " /" of combined names (e.g. "Up" = "Up / Num 8")
+ *
+ * @param const char*           text    Text
+ * @param SimpleString<char>    name    Name of a key
+ *
+ * @return bool
+ */
+inline
+bool input_key_name_is_equal(const char* const text, SimpleString<char> name) NO_EXCEPT
+{
+    if (!name.str || !name.length) {
+        return false;
+    }
+
+    int32 i = 0;
+    for (; i < name.length; ++i) {
+        char c = text[i];
+        if (!c) {
+            return i + 1 < name.length && name.str[i] == ' ' && name.str[i + 1] == '/';
+        }
+
+        if (c == '_') {
+            c = ' ';
+        }
+
+        if (str_tolower(c) != str_tolower(name.str[i])) {
+            return false;
+        }
+    }
+
+    return text[i] == '\0';
+}
+
+/**
+ * Returns the key of a text: the name or the scan code (e.g. 0x11) of a keyboard key
+ *
+ * @param const char* text Text
+ *
+ * @return uint16 Scan code incl. the device prefix, 0 = unknown key
+ */
+inline
+uint16 input_key_parse(const char* const text) NO_EXCEPT
+{
+    // Keyboard scan code (0x11)
+    if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X') && text[2]) {
+        uint32 code = 0;
+        for (const char* it = text + 2; *it; ++it) {
+            const char c = str_tolower(*it);
+            if (c >= '0' && c <= '9') {
+                code = code * 16 + (uint32) (c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                code = code * 16 + (uint32) (c - 'a' + 10);
+            } else {
+                return 0;
+            }
+        }
+
+        return (code && code <= 0xFF) ? (uint16) (INPUT_KEYBOARD_PREFIX | code) : (uint16) 0;
+    }
+
+    for (int32 i = 1; i < (int32) ARRAY_COUNT(_input_keyboard_names); ++i) {
+        if (input_key_name_is_equal(text, _input_keyboard_names[i])) {
+            return (uint16) (INPUT_KEYBOARD_PREFIX | (uint32) i);
+        }
+    }
+
+    for (int32 i = 1; i < (int32) ARRAY_COUNT(_input_mouse_names); ++i) {
+        if (input_key_name_is_equal(text, _input_mouse_names[i])) {
+            return (uint16) (INPUT_MOUSE_PREFIX | (uint32) i);
+        }
+    }
+
+    for (int32 i = 0; i < (int32) ARRAY_COUNT(_input_controller_names); ++i) {
+        if (input_key_name_is_equal(text, _input_controller_names[i])) {
+            return (uint16) (INPUT_CONTROLLER_PREFIX | (uint32) i);
+        }
+    }
+
+    return 0;
+}
+
 #endif

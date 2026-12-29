@@ -20,7 +20,7 @@ void chunk_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     const size_t array_count = ceil_div_pow2<(int32) (sizeof(size_t) * 8)>(capacity);
     MAYBE_UNUSED const size_t size = capacity * sizeof(T)
@@ -55,7 +55,7 @@ void chunk_alloc(ThrdChunkMemoryT<T>* const buf, int32 capacity, int32 max_capac
     PROFILE_DEBUG(PROFILE_CHUNK_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating ChunkMemoryT");
 
@@ -88,7 +88,7 @@ void chunk_alloc(ThrdChunkMemoryT<T>* const buf, MemoryArena* const mem, int32 c
     PROFILE_DEBUG(PROFILE_CHUNK_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating ChunkMemoryT");
 
@@ -123,7 +123,7 @@ void chunk_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     const size_t array_count = ceil_div_pow2<(int32) (sizeof(size_t) * 8)>(capacity);
     const size_t size = capacity * sizeof(T)

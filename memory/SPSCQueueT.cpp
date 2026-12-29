@@ -31,7 +31,7 @@ void queue_alloc(SPSCQueueT<T>* const queue, int capacity, int max_capacity, int
     PROFILE_DEBUG(PROFILE_QUEUE_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating SPSCQueueT");
 

@@ -224,7 +224,7 @@ void particle_spell_dust(
             spell,
             vec3_cylindrical(
                 angle,
-                radius * particle_spell_ease(t) * particle_spell_random(h, 2, 0.75f, 1.0f),
+                radius * anim_ease_out_quad(t) * particle_spell_random(h, 2, 0.75f, 1.0f),
                 0.7f * own + 0.3f * t
             ),
             own,

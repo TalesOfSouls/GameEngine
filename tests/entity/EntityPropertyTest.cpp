@@ -69,6 +69,24 @@ static void test_entity_state_clamp() {
     TEST_EQUALS(state.size, 40.0f);
     TEST_EQUALS((int32) state.count, 12);
     TEST_EQUALS((int32) state.text[7], 0);
+
+    // Damaged stored bytes are already valid in the struct
+    EntityPropertyTestState stored = {};
+    stored.kind = 7;
+    stored.speed = NAN;
+    stored.size = 1000.0f;
+    stored.count = 200;
+    entity_state_get_clamped(
+        &ENTITY_PROPERTY_TEST_CLASS,
+        (const byte *) &stored,
+        sizeof(stored),
+        &state,
+        sizeof(state)
+    );
+    TEST_EQUALS((int32) state.kind, 0);
+    TEST_EQUALS(state.speed, 1.0f);
+    TEST_EQUALS(state.size, 40.0f);
+    TEST_EQUALS((int32) state.count, 12);
 }
 
 static void test_entity_property_rows() {

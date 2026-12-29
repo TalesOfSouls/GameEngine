@@ -90,7 +90,7 @@ void particle_shape_spawn(
     const f32 scale = oms_clamp(radius / state->spread, 0.25f, 2.0f);
     particle_shape_part_start(spell, &part, position, { 0.0f, 0.0f, 0.0f, 1.0f }, scale, age);
     particle_spell_skill(&part.spell);
-    particle_shape_part_end(spell, &part);
+    particle_shape_element_end(spell, &part.spell);
 }
 
 /**
@@ -139,7 +139,7 @@ void particle_shape_forward(
         spell, &part, vec3_cylindrical(yaw, start, 0.0f), quat_axis_angle({ 0.0f, 1.0f, 0.0f }, yaw), 1.0f, age
     );
     particle_spell_skill_own(&part.spell, false);
-    particle_shape_part_end(spell, &part);
+    particle_shape_element_end(spell, &part.spell);
 }
 
 /**
@@ -167,7 +167,7 @@ void particle_shape_circle(
     particle_spell_pen(spell, 0.7f, (spell->state->flags & PARTICLE_EMITTER_FLAG_GLOW) ? 1.0f : 0.5f);
     position.y += PARTICLE_SPELL_GROUND;
     particle_spell_ground(
-        spell, position, radius * (0.6f + 0.4f * particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.3f))),
+        spell, position, radius * (0.6f + 0.4f * anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.3f))),
         shape == PARTICLE_SPRITE_RUNES ? 0.5f * age : 0.0f, 0.0f, alpha, shape
     );
 }

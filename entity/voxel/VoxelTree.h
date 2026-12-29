@@ -145,19 +145,6 @@ void voxel_tree_set(VoxelTree* const tree, int32 x, int32 y, int32 z, byte part)
     }
 }
 
-FORCE_INLINE
-int32 voxel_tree_round(f32 value) NO_EXCEPT
-{
-    return (int32) floorf(value + 0.5f);
-}
-
-// Random value [min, max)
-FORCE_INLINE
-f32 voxel_tree_random(uint32* const state, f32 min, f32 max) NO_EXCEPT
-{
-    return min + (max - min) * rand_hash_percent(rand_fast(state));
-}
-
 // Random value [min, max]
 FORCE_INLINE
 int32 voxel_tree_random_int(uint32* const state, int32 min, int32 max) NO_EXCEPT
@@ -188,7 +175,7 @@ void voxel_tree_limb(VoxelTree* const tree, v3_f32 from, v3_f32 to, f32 r0, f32 
         const f32 radius = r0 + (r1 - r0) * t;
 
         // Thin parts are always at least one voxel
-        voxel_tree_set(tree, voxel_tree_round(p.x), voxel_tree_round(p.y), voxel_tree_round(p.z), VOXEL_TREE_PART_WOOD);
+        voxel_tree_set(tree, round_to_int32(p.x), round_to_int32(p.y), round_to_int32(p.z), VOXEL_TREE_PART_WOOD);
 
         for (int32 y = (int32) ceilf(p.y - radius); (f32) y <= p.y + radius; ++y)
         for (int32 z = (int32) ceilf(p.z - radius); (f32) z <= p.z + radius; ++z)
@@ -228,7 +215,7 @@ void voxel_tree_leaves(VoxelTree* const tree, v3_f32 center, f32 radius, f32 fla
         dy *= dy < 0.0f ? 1.4f : 1.0f;
 
         // Only the surface is irregular, the inside has no holes
-        const f32 limit = voxel_tree_random(state, 0.7f, 1.05f);
+        const f32 limit = rand_fast(state, 0.7f, 1.05f);
         if (dx * dx + dy * dy + dz * dz <= limit * limit) {
             voxel_tree_set(tree, x, y, z, VOXEL_TREE_PART_LEAVES);
         }
@@ -253,7 +240,7 @@ void voxel_tree_leaves_hang(VoxelTree* const tree, int32 length, uint32* const s
     for (int32 x = -VOXEL_TREE_RADIUS; x <= VOXEL_TREE_RADIUS; ++x) {
         if (voxel_tree_get(tree, x, y, z) != VOXEL_TREE_PART_LEAVES
             || voxel_tree_get(tree, x, y - 1, z) != VOXEL_TREE_PART_NONE
-            || voxel_tree_random(state, 0.0f, 1.0f) > 0.4f
+            || rand_fast(state, 0.0f, 1.0f) > 0.4f
         ) {
             continue;
         }
@@ -278,9 +265,9 @@ void voxel_tree_broadleaf(
     v3_f32 nodes[VOXEL_TREE_TRUNK_NODES] = {};
     for (int32 i = 1; i < VOXEL_TREE_TRUNK_NODES; ++i) {
         const f32 bend = params->lean * height / (f32) (VOXEL_TREE_TRUNK_NODES - 1);
-        nodes[i].x = nodes[i - 1].x + voxel_tree_random(state, -bend, bend);
+        nodes[i].x = nodes[i - 1].x + rand_fast(state, -bend, bend);
         nodes[i].y = height * (f32) i / (f32) (VOXEL_TREE_TRUNK_NODES - 1);
-        nodes[i].z = nodes[i - 1].z + voxel_tree_random(state, -bend, bend);
+        nodes[i].z = nodes[i - 1].z + rand_fast(state, -bend, bend);
 
         const f32 t0 = (f32) (i - 1) / (f32) (VOXEL_TREE_TRUNK_NODES - 1);
         const f32 t1 = (f32) i / (f32) (VOXEL_TREE_TRUNK_NODES - 1);
@@ -292,7 +279,7 @@ void voxel_tree_broadleaf(
     }
 
     const int32 branches = voxel_tree_random_int(state, params->branches_min, params->branches_max);
-    const f32 angle_start = voxel_tree_random(state, 0.0f, OMS_TWO_PI_F32);
+    const f32 angle_start = rand_fast(state, 0.0f, OMS_TWO_PI_F32);
 
     for (int32 i = 0; i < branches; ++i) {
         // Position in the crown, 0 = lowest branch
@@ -310,11 +297,11 @@ void voxel_tree_broadleaf(
 
         // The upper branches are younger -> shorter
         const f32 length = height * params->branch_length * (1.0f - 0.6f * crown)
-            * voxel_tree_random(state, 0.75f, 1.15f);
-        const f32 slope = params->branch_slope * voxel_tree_random(state, 0.7f, 1.3f);
+            * rand_fast(state, 0.75f, 1.15f);
+        const f32 slope = params->branch_slope * rand_fast(state, 0.7f, 1.3f);
         const f32 radius = oms_max((params->trunk_radius + (radius_top - params->trunk_radius) * t) * 0.55f, 0.5f);
 
-        f32 angle = angle_start + (f32) i * VOXEL_TREE_GOLDEN_ANGLE + voxel_tree_random(state, -0.35f, 0.35f);
+        f32 angle = angle_start + (f32) i * VOXEL_TREE_GOLDEN_ANGLE + rand_fast(state, -0.35f, 0.35f);
         const v3_f32 middle = {
             start.x + cosf(angle) * length * 0.5f,
             start.y + slope * length * 0.5f,
@@ -324,12 +311,12 @@ void voxel_tree_broadleaf(
 
         // Every branch splits into two twigs
         for (int32 j = 0; j < 2; ++j) {
-            angle += j ? voxel_tree_random(state, 0.8f, 1.2f) : voxel_tree_random(state, -0.6f, -0.3f);
+            angle += j ? rand_fast(state, 0.8f, 1.2f) : rand_fast(state, -0.6f, -0.3f);
 
             const f32 twig = length * (j ? 0.35f : 0.5f);
             const v3_f32 end = {
                 middle.x + cosf(angle) * twig,
-                middle.y + slope * twig * voxel_tree_random(state, 0.4f, 1.2f),
+                middle.y + slope * twig * rand_fast(state, 0.4f, 1.2f),
                 middle.z + sinf(angle) * twig
             };
             voxel_tree_limb(tree, middle, end, oms_max(radius * 0.6f, 0.5f), 0.5f);
@@ -337,7 +324,7 @@ void voxel_tree_broadleaf(
             if (params->leaf_radius > 0.0f) {
                 voxel_tree_leaves(
                     tree, end,
-                    params->leaf_radius * (j ? 0.75f : 1.0f) * voxel_tree_random(state, 0.85f, 1.15f),
+                    params->leaf_radius * (j ? 0.75f : 1.0f) * rand_fast(state, 0.85f, 1.15f),
                     params->leaf_flatness, state
                 );
             }
@@ -365,14 +352,14 @@ void voxel_tree_conifer(
     const int32 height = voxel_tree_random_int(state, params->height_min, params->height_max);
     const v3_f32 bottom = {};
     const v3_f32 top = {
-        voxel_tree_random(state, -params->lean, params->lean) * (f32) height,
+        rand_fast(state, -params->lean, params->lean) * (f32) height,
         (f32) height,
-        voxel_tree_random(state, -params->lean, params->lean) * (f32) height
+        rand_fast(state, -params->lean, params->lean) * (f32) height
     };
     voxel_tree_limb(tree, bottom, top, params->trunk_radius, 0.5f);
 
     const int32 start = (int32) ((f32) height * params->clear);
-    const f32 crown_radius = params->leaf_radius * voxel_tree_random(state, 0.85f, 1.15f);
+    const f32 crown_radius = params->leaf_radius * rand_fast(state, 0.85f, 1.15f);
 
     // Two voxels above the trunk = tip
     int32 tier = 0;
@@ -387,13 +374,13 @@ void voxel_tree_conifer(
         for (int32 x = (int32) ceilf(cx - radius); (f32) x <= cx + radius; ++x) {
             const f32 dx = (f32) x - cx;
             const f32 dz = (f32) z - cz;
-            const f32 limit = oms_max(radius - voxel_tree_random(state, 0.0f, 0.9f), 0.0f);
+            const f32 limit = oms_max(radius - rand_fast(state, 0.0f, 0.9f), 0.0f);
             if (dx * dx + dz * dz <= limit * limit) {
                 voxel_tree_set(tree, x, y, z, VOXEL_TREE_PART_LEAVES);
             }
         }
 
-        voxel_tree_set(tree, voxel_tree_round(cx), y, voxel_tree_round(cz), VOXEL_TREE_PART_LEAVES);
+        voxel_tree_set(tree, round_to_int32(cx), y, round_to_int32(cz), VOXEL_TREE_PART_LEAVES);
 
         if (++tier == tier_height) {
             tier = 0;
@@ -410,8 +397,8 @@ void voxel_tree_palm(
 ) NO_EXCEPT
 {
     const f32 height = (f32) voxel_tree_random_int(state, params->height_min, params->height_max);
-    const f32 lean = height * params->lean * voxel_tree_random(state, 0.3f, 1.0f);
-    const f32 lean_angle = voxel_tree_random(state, 0.0f, OMS_TWO_PI_F32);
+    const f32 lean = height * params->lean * rand_fast(state, 0.3f, 1.0f);
+    const f32 lean_angle = rand_fast(state, 0.0f, OMS_TWO_PI_F32);
 
     v3_f32 top = {};
     for (int32 i = 1; i <= 8; ++i) {
@@ -422,12 +409,12 @@ void voxel_tree_palm(
     }
 
     const int32 leaves = voxel_tree_random_int(state, params->branches_min, params->branches_max);
-    const f32 angle_start = voxel_tree_random(state, 0.0f, OMS_TWO_PI_F32);
+    const f32 angle_start = rand_fast(state, 0.0f, OMS_TWO_PI_F32);
 
     for (int32 i = 0; i < leaves; ++i) {
-        const f32 angle = angle_start + OMS_TWO_PI_F32 * (f32) i / (f32) leaves + voxel_tree_random(state, -0.2f, 0.2f);
-        const f32 length = height * params->branch_length * voxel_tree_random(state, 0.85f, 1.15f);
-        const f32 slope = params->branch_slope * voxel_tree_random(state, 0.7f, 1.3f);
+        const f32 angle = angle_start + OMS_TWO_PI_F32 * (f32) i / (f32) leaves + rand_fast(state, -0.2f, 0.2f);
+        const f32 length = height * params->branch_length * rand_fast(state, 0.85f, 1.15f);
+        const f32 slope = params->branch_slope * rand_fast(state, 0.7f, 1.3f);
         const f32 x = cosf(angle);
         const f32 z = sinf(angle);
 
@@ -442,24 +429,24 @@ void voxel_tree_palm(
 
             voxel_tree_set(
                 tree,
-                voxel_tree_round(px),
-                voxel_tree_round(py),
-                voxel_tree_round(pz),
+                round_to_int32(px),
+                round_to_int32(py),
+                round_to_int32(pz),
                 VOXEL_TREE_PART_LEAVES
             );
             if (t > 0.2f && t < 0.75f) {
                 voxel_tree_set(
                     tree,
-                    voxel_tree_round(px - z),
-                    voxel_tree_round(py),
-                    voxel_tree_round(pz + x),
+                    round_to_int32(px - z),
+                    round_to_int32(py),
+                    round_to_int32(pz + x),
                     VOXEL_TREE_PART_LEAVES
                 );
                 voxel_tree_set(
                     tree,
-                    voxel_tree_round(px + z),
-                    voxel_tree_round(py),
-                    voxel_tree_round(pz - x),
+                    round_to_int32(px + z),
+                    round_to_int32(py),
+                    round_to_int32(pz - x),
                     VOXEL_TREE_PART_LEAVES
                 );
             }

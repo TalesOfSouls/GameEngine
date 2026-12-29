@@ -359,7 +359,7 @@ uint32 soft_color_encode(const SoftRenderer* const r, f32 cr, f32 cg, f32 cb) NO
 }
 
 // Per item: covered tiles + 1 (most items only cover a few tiles)
-#define SOFT_OFFSET_CAPACITY(bin_capacity, item_capacity) ((uint32) (bin_capacity) / 2 + (uint32) (item_capacity) * 2)
+#define SOFT_OFFSET_CAPACITY(bin_capacity, item_capacity) (((uint32) (bin_capacity) >> div_pow2(2)) + (uint32) (item_capacity) * 2)
 
 /**
  * Memory of soft_init(): frame buffers + per frame arrays (cache line aligned parts)

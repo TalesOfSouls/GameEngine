@@ -105,7 +105,7 @@ inline
 void particle_skill_fire_wall(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 width = 2.0f * spell->radius * particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.12f));
+    const f32 width = 2.0f * spell->radius * anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.12f));
     const f32 fade = particle_skill_fade(cast, 0.82f);
     particle_skill_flames(spell, 1, state->rate, width, state->height, state->size_start, fade);
 
@@ -140,7 +140,7 @@ inline
 void particle_skill_fire_nova(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 way = particle_spell_ease(cast->t);
+    const f32 way = anim_ease_out_quad(cast->t);
     const int32 count = oms_min(particle_spell_amount(spell), 200);
 
     // Two waves of flames
@@ -154,7 +154,7 @@ void particle_skill_fire_nova(ParticleSpell* const spell, const ParticleSpellPar
         }
         const v3_f32 position = vec3_cylindrical(
             angle,
-            spell->radius * particle_spell_ease(t) * (1.0f - late),
+            spell->radius * anim_ease_out_quad(t) * (1.0f - late),
             0.12f + state->height * t * particle_random(h, 3)
         );
         particle_spell_pen(spell, t);
@@ -366,7 +366,7 @@ void particle_skill_flameblast(ParticleSpell* const spell, const ParticleSpellPa
         // The area grows with every stage
         const f32 grow = cast->age / charge;
         const f32 stage = oms_min(
-            floorf(grow * 5.0f) + particle_spell_ease(particle_spell_ramp(
+            floorf(grow * 5.0f) + anim_ease_out_quad(particle_spell_ramp(
                 grow * 5.0f - floorf(grow * 5.0f),
                 0.0f,
                 0.4f
@@ -415,7 +415,7 @@ void particle_skill_molten_shell(ParticleSpell* const spell, const ParticleSpell
         const f32 heat = particle_spell_ramp(cast->t, 0.55f, 0.8f);
         for (int32 i = 0; i < count; ++i) {
             const uint32 h = particle_spell_hash(cast->hash, i);
-            const f32 grow = particle_spell_ease(particle_spell_ramp(
+            const f32 grow = anim_ease_out_quad(particle_spell_ramp(
                 cast->age,
                 0.5f * particle_random(h, 1),
                 0.5f * particle_random(h, 1) + 0.4f

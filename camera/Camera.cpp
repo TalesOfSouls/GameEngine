@@ -343,7 +343,7 @@ void camera_movement(
     const f32 velocity = camera->speed * dt;
 
     if (relative_to_world) {
-        for (int32 i = 0; i < CAMERA_MAX_INPUTS; i++) {
+        for (int32 i = 0; i < CAMERA_MAX_INPUTS; ++i) {
             switch(movement[i]) {
                 case CAMERA_MOVEMENT_FORWARD: {
                         camera->location.z += velocity;
@@ -397,7 +397,7 @@ void camera_movement(
         const v3_f32 right = vec3_cross_normalized(forward, camera->world_up);
         const v3_f32 up = vec3_cross_normalized(right, forward);
 
-        for (int32 i = 0; i < CAMERA_MAX_INPUTS; i++) {
+        for (int32 i = 0; i < CAMERA_MAX_INPUTS; ++i) {
             switch(movement[i]) {
                 case CAMERA_MOVEMENT_NONE: {
                     return;
@@ -885,6 +885,41 @@ bool aabb_intersects_frustum(
     #define camera_ui_matrix(matrices, camera) camera_ui_matrix_rh_opengl((matrices), (camera))
     #define camera_view_matrix(matrices, camera) camera_view_matrix_rh_opengl((matrices), (camera))
     #define camera_translation_matrix_sparse(camera, translation) camera_translation_matrix_sparse_rh((camera), (translation))
+#endif
+
+#ifdef camera_projection_matrix
+    /**
+     * World space -> clip space of a camera
+     *
+     * @param const Camera*     camera      Camera
+     * @param CameraMatrices*   matrices    Output: projection + view matrix
+     * @param f32*              out         Output: projection * view
+     * @param int32             steps       SIMD step size
+     *
+     * @return void
+     */
+    inline
+    void camera_view_projection_matrix(
+        const Camera* const __restrict camera, CameraMatrices* const __restrict matrices, f32 out[16], int32 steps
+    ) NO_EXCEPT
+    {
+        camera_projection_matrix(matrices, camera);
+        camera_view_matrix(matrices, camera);
+
+        // f64: the view matrix contains the world position, f32 isn't precise enough
+        f64 projection[16];
+        f64 view[16];
+        for (int32 i = 0; i < 16; ++i) {
+            projection[i] = matrices->projection[i];
+            view[i] = matrices->view[i];
+        }
+
+        f64 view_projection[16];
+        mat4mat4_mult_f64(projection, view, view_projection, steps);
+        for (int32 i = 0; i < 16; ++i) {
+            out[i] = (f32) view_projection[i];
+        }
+    }
 #endif
 
 #endif

@@ -14,9 +14,11 @@
 #define COMS_ENTITY_VOXEL_VOXEL_WORLD_H
 
 #include "../../stdlib/Stdlib.h"
+#include "../../animation/Animation.h"
 #include "../../log/Log.h"
 #include "SparseChunk.h"
 #include "VoxelWorldConfig.h"
+#include "VoxelSpace.h"
 #include "VoxelTypes.h"
 #include "VoxelSurfaceGap.h"
 #include "VoxelLiquid.h"
@@ -275,24 +277,6 @@ static const int32 VOXEL_FACE_NORMAL[VOXEL_FACE_COUNT][3] = {
 #define VOXEL_WORLD_SLOPE_REACH_Y (2 * VOXEL_WORLD_SLOPE_SCAN)
 
 /**
- * Returns a smooth 0..1 transition between two edges
- *
- * @param f32   edge0   Lower edge
- * @param f32   edge1   Upper edge
- * @param f32   x       Value
- *
- * @return f32
- */
-FORCE_INLINE
-f32 voxel_world_smoothstep(f32 edge0, f32 edge1, f32 x) NO_EXCEPT
-{
-    f32 t = (x - edge0) / (edge1 - edge0);
-    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-
-    return t * t * (3.0f - 2.0f * t);
-}
-
-/**
  * Encodes a unit normal as 2 x 8 bit octahedral coordinates (same decoding in voxel.vs)
  * The axis normals are encoded exactly (127 = 0)
  *
@@ -371,16 +355,16 @@ uint32 voxel_world_shape_normal(int32 face, bool known, f32 hl, f32 hr, f32 hd, 
 
     // Only real terrain slopes: walls + cliffs (e.g. the edge of a building, tan > ~2) keep the face normal
     f32 weight = oms_lerp_fast(VOXEL_WORLD_SLOPE_LIGHT_SIDE, VOXEL_WORLD_SLOPE_LIGHT_TOP, ny)
-        * (1.0f - voxel_world_smoothstep(1.5f, 3.0f, slope_xz / oms_max(slope.y, 0.001f)));
+        * (1.0f - smoothstep(1.5f, 3.0f, slope_xz / oms_max(slope.y, 0.001f)));
 
     // A slope is a staircase of small steps (1 - 2 voxels per column), a wall/cliff is one large jump
-    weight *= 1.0f - voxel_world_smoothstep(VOXEL_WORLD_SLOPE_STEP_MIN, VOXEL_WORLD_SLOPE_STEP_MAX, jump);
+    weight *= 1.0f - smoothstep(VOXEL_WORLD_SLOPE_STEP_MIN, VOXEL_WORLD_SLOPE_STEP_MAX, jump);
 
     // Side faces: only steps of a slope that falls towards the face. A wall on flat ground has no slope
     // (the gradient around it is ~0 -> the normal points up), it would be lit like a top face.
     if (ny < 0.5f) {
         weight *= slope_xz > 0.0001f
-            ? voxel_world_smoothstep(0.05f, 0.25f, slope_xz) * oms_max((slope.x * nx + slope.z * nz) / slope_xz, 0.0f)
+            ? smoothstep(0.05f, 0.25f, slope_xz) * oms_max((slope.x * nx + slope.z * nz) / slope_xz, 0.0f)
             : 0.0f;
     }
 
@@ -627,21 +611,6 @@ int32 voxel_world_window_chunks(const byte* const lod_distance) NO_EXCEPT
 }
 
 /**
- * Floors a float to the next lower integer
- *
- * @param f32 v Value
- *
- * @return int32
- */
-FORCE_INLINE
-int32 voxel_world_floor(f32 v) NO_EXCEPT
-{
-    const int32 i = (int32) v;
-
-    return i - (v < (f32) i);
-}
-
-/**
  * Converts a world space position to a chunk coordinate
  *
  * @param f32 v World space position
@@ -651,7 +620,7 @@ int32 voxel_world_floor(f32 v) NO_EXCEPT
 FORCE_INLINE
 int32 voxel_world_chunk_coord(f32 v) NO_EXCEPT
 {
-    return voxel_world_floor(v / (CHUNK_SIZE * VOXEL_WORLD_SIZE));
+    return floor_to_int32(v / (CHUNK_SIZE * VOXEL_WORLD_SIZE));
 }
 
 /**
@@ -875,13 +844,13 @@ uint32 voxel_world_hash(int32 x, int32 z, uint32 seed) NO_EXCEPT
 static inline
 f32 voxel_world_value_noise(f32 x, f32 z, uint32 seed) NO_EXCEPT
 {
-    const int32 x0 = voxel_world_floor(x);
-    const int32 z0 = voxel_world_floor(z);
+    const int32 x0 = floor_to_int32(x);
+    const int32 z0 = floor_to_int32(z);
 
     const f32 tx = x - (f32) x0;
     const f32 tz = z - (f32) z0;
-    const f32 sx = tx * tx * (3.0f - 2.0f * tx);
-    const f32 sz = tz * tz * (3.0f - 2.0f * tz);
+    const f32 sx = smoothstep(tx);
+    const f32 sz = smoothstep(tz);
 
     const f32 v00 = (f32) (voxel_world_hash(x0, z0, seed) & 0xFFFF) / 65535.0f;
     const f32 v10 = (f32) (voxel_world_hash(x0 + 1, z0, seed) & 0xFFFF) / 65535.0f;
@@ -946,7 +915,7 @@ f32 voxel_world_height_sample(int32 gx, int32 gz) NO_EXCEPT
 
     // Very low frequency mask that defines where mountains are (0 = plains)
     const f32 mountain_mask = voxel_world_fractal_noise(wx / 512.0f, wz / 512.0f, 3, VOXEL_WORLD_SEED + 13);
-    const f32 mountain = voxel_world_smoothstep(0.52f, 0.72f, mountain_mask);
+    const f32 mountain = smoothstep(0.52f, 0.72f, mountain_mask);
 
     // Gentle plains
     const f32 plains = voxel_world_fractal_noise(wx / 160.0f, wz / 160.0f, 3, VOXEL_WORLD_SEED);
@@ -1008,8 +977,8 @@ int32 voxel_world_height_interpolate(
 static inline
 int32 voxel_world_height(int32 wx, int32 wz, int32 max_height) NO_EXCEPT
 {
-    const int32 gx = voxel_world_floor((f32) wx / (f32) VOXEL_WORLD_HEIGHT_GRID);
-    const int32 gz = voxel_world_floor((f32) wz / (f32) VOXEL_WORLD_HEIGHT_GRID);
+    const int32 gx = floor_to_int32((f32) wx / (f32) VOXEL_WORLD_HEIGHT_GRID);
+    const int32 gz = floor_to_int32((f32) wz / (f32) VOXEL_WORLD_HEIGHT_GRID);
 
     return voxel_world_height_interpolate(
         voxel_world_height_sample(gx, gz),
@@ -4927,6 +4896,57 @@ VoxelWorldMesh* voxel_world_static_build(
     }
 
     return world;
+}
+
+/**
+ * Surface of the liquid at a position (liquid map of the static world)
+ *
+ * @param const VoxelWorldMesh* world       World
+ * @param v3_f32                location    Position (world units)
+ * @param int32*                kind        VoxelLiquidKind (output)
+ *
+ * @return f32 y of the liquid surface in voxels, 0 = no liquid
+ */
+static inline
+f32 voxel_world_mesh_liquid(const VoxelWorldMesh* const world, v3_f32 location, int32* const kind) NO_EXCEPT
+{
+    *kind = VOXEL_LIQUID_NONE;
+
+    const int32 x = (voxel_coord(location.x) - world->surface_min_x) >> VOXEL_WORLD_SHADOW_LOD;
+    const int32 z = (voxel_coord(location.z) - world->surface_min_z) >> VOXEL_WORLD_SHADOW_LOD;
+    const int32 width = voxel_world_shadow_width(&world->window_size);
+    if (x < 0 || z < 0 || x >= width || z >= voxel_world_shadow_depth(&world->window_size)) {
+        return 0.0f;
+    }
+
+    const uint16* const liquid = &world->liquid[((size_t) z * width + x) * 2];
+    *kind = liquid[1];
+
+    return (f32) liquid[0];
+}
+
+/**
+ * Faces of a chunk that can face the camera, all others are only visible from behind
+ *
+ * @param bool*     visible Output, index = VOXEL_FACE_*
+ * @param v3_int32  chunk   Chunk coordinate
+ * @param v3_f32    camera  Camera in voxel space
+ *
+ * @return void
+ */
+static inline
+void voxel_chunk_faces_visible(bool* const visible, v3_int32 chunk, v3_f32 camera) NO_EXCEPT
+{
+    const f32 x0 = (f32) (chunk.x * CHUNK_SIZE);
+    const f32 y0 = (f32) (chunk.y * CHUNK_SIZE);
+    const f32 z0 = (f32) (chunk.z * CHUNK_SIZE);
+
+    visible[VOXEL_FACE_POS_Y] = camera.y > y0;
+    visible[VOXEL_FACE_NEG_Y] = camera.y < y0 + CHUNK_SIZE;
+    visible[VOXEL_FACE_POS_X] = camera.x > x0;
+    visible[VOXEL_FACE_NEG_X] = camera.x < x0 + CHUNK_SIZE;
+    visible[VOXEL_FACE_POS_Z] = camera.z > z0;
+    visible[VOXEL_FACE_NEG_Z] = camera.z < z0 + CHUNK_SIZE;
 }
 
 #endif

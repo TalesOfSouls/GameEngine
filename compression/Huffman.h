@@ -284,7 +284,7 @@ int64 huffman_decode(const Huffman* const __restrict hf, const byte* const __res
     int32 node = 0;
 
     for (uint64 pos = 0; pos < bit_length; ++pos) {
-        const int32 bit = (in[pos / 8] >> (7 - (pos & 7))) & 1;
+        const int32 bit = (in[pos >> div_pow2(8)] >> (7 - (pos & 7))) & 1;
         node = hf->tree[node][bit];
 
         if (node < 0) {

@@ -193,7 +193,7 @@ static void test_asset_archive_load_into_buffer() {
     byte* const raw = (byte *) memory_get(&mem, required + 1, alignof(size_t));
     byte* const buffer = raw + 1;
 
-    const Asset* const asset = asset_archive_asset_load(&archive, 0, buffer, required, &temp);
+    Asset* const asset = asset_archive_asset_load(&archive, 0, buffer, required, &temp);
     TEST_NOT_EQUALS(asset, NULL);
     TEST_TRUE((byte *) asset >= buffer);
     TEST_EQUALS((uintptr_t) asset % alignof(Asset), 0);
@@ -201,6 +201,18 @@ static void test_asset_archive_load_into_buffer() {
     TEST_EQUALS(asset->data_size, (int32) payload_size);
     TEST_TRUE(asset->state & ASSET_MEMORY_STATE_IN_RAM);
     TEST_MEMORY_EQUALS(asset->self, payload, payload_size);
+
+    // Reload into the same memory
+    asset->official_id = 0;
+    memset(asset->self, 0, payload_size);
+    TEST_EQUALS(asset_archive_asset_reload(&archive, asset, &temp, GPU_API_TYPE_SOFTWARE), ASSET_ARCHIVE_RELOAD_OK);
+    TEST_MEMORY_EQUALS(asset->self, payload, payload_size);
+
+    // The data is longer than the header claims
+    archive.header.asset_element[0].uncompressed = payload_size - 1;
+    asset->self[payload_size - 1] = 0xCD;
+    TEST_EQUALS(asset_archive_asset_reload(&archive, asset, &temp, GPU_API_TYPE_SOFTWARE), ASSET_ARCHIVE_RELOAD_FAILED);
+    TEST_EQUALS(asset->self[payload_size - 1], 0xCD);
 
     // The temporary read memory is released again
     TEST_EQUALS(chunk_reserve(&temp, 8), 0);

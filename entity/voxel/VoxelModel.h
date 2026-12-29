@@ -34,7 +34,7 @@ uint32 voxel_model(uint32 type) NO_EXCEPT
 {
     ASSERT_TRUE(voxel_is_model(type) && voxel_type_is_valid(type));
 
-    return (type - VOXEL_MODEL_FIRST) / VOXEL_MODEL_ROTATIONS;
+    return (type - VOXEL_MODEL_FIRST) >> div_pow2(VOXEL_MODEL_ROTATIONS);
 }
 
 /**
@@ -80,7 +80,7 @@ void voxel_model_object(
         (f32) voxel.z * VOXEL_WORLD_SIZE
     };
 
-    const f32 yaw = (f32) ((type - VOXEL_MODEL_FIRST) % VOXEL_MODEL_ROTATIONS) * OMS_PI_OVER_TWO_F32;
+    const f32 yaw = (f32) MODULO_2(type - VOXEL_MODEL_FIRST, VOXEL_MODEL_ROTATIONS) * OMS_PI_OVER_TWO_F32;
     map_object_init(object, model_objects[voxel_model(type)], position, yaw);
 }
 
@@ -149,9 +149,9 @@ const char* voxel_model_from_object(
     f32 lo[3];
     f32 hi[3];
     object_box(bounds, object->position, object->rotation, object->scale, lo, hi);
-    voxel->x = voxel_world_floor((lo[0] + hi[0]) * 0.5f / VOXEL_WORLD_SIZE + 0.5f);
-    voxel->y = voxel_world_floor((lo[1] + hi[1]) * 0.5f / VOXEL_WORLD_SIZE + 0.5f);
-    voxel->z = voxel_world_floor((lo[2] + hi[2]) * 0.5f / VOXEL_WORLD_SIZE + 0.5f);
+    voxel->x = voxel_coord((lo[0] + hi[0]) * 0.5f);
+    voxel->y = voxel_coord((lo[1] + hi[1]) * 0.5f);
+    voxel->z = voxel_coord((lo[2] + hi[2]) * 0.5f);
     *type = (uint8) (VOXEL_MODEL_FIRST + model * VOXEL_MODEL_ROTATIONS + rotation);
 
     // The snapped object has to stay inside of its voxel

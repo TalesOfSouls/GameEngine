@@ -39,6 +39,11 @@
  *      payload                 encrypted (if NET_FLAG_ENCRYPTED)
  *      tag (16 bytes)          only if NET_FLAG_ENCRYPTED
  *
+ * The tag is the Poly1305 authentication code of the header + the encrypted payload. Only the two sides that know
+ * the key of the connection can create it. The receiver calculates it again and drops the packet if it differs,
+ * which means that the packet was modified, damaged or sent by someone else. Encryption alone only hides the content,
+ * without the tag an attacker could still flip bits of the payload unnoticed.
+ *
  * Sequence reconstruction: the full sequence is the value with these low 16 bits
  * that is closest to the highest received sequence (the replay window is much
  * smaller than 2^15). The full sequence is used for the nonce, a wrong

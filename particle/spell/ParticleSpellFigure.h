@@ -93,7 +93,7 @@ void particle_spell_level_up(ParticleSpell* const spell) NO_EXCEPT
 
     // The pillar shoots up + gets thinner
     const f32 pillar = 1.0f - particle_spell_ramp(cast.t, 0.25f, 0.75f);
-    const f32 height = state->height * particle_spell_ease(particle_spell_ramp(cast.t, 0.0f, 0.1f));
+    const f32 height = state->height * anim_ease_out_quad(particle_spell_ramp(cast.t, 0.0f, 0.1f));
     particle_spell_pen(spell, 1.0f);
     particle_spell_segment(
         spell,
@@ -179,7 +179,7 @@ void particle_spell_teleport(ParticleSpell* const spell) NO_EXCEPT
             0.55f + 0.12f * level,
             0.75f + 0.12f * level + 0.05f * particle_random(h, 2)
         );
-        const f32 away = t < 0.5f ? leave : 1.0f - particle_spell_ease(arrive);
+        const f32 away = t < 0.5f ? leave : 1.0f - anim_ease_out_quad(arrive);
         const f32 alpha = (1.0f - away) * particle_spell_ramp(t, 0.0f, 0.05f)
             * (1.0f - particle_spell_ramp(t, 0.92f, 1.0f));
         if (alpha <= 0.0f) {
@@ -450,7 +450,7 @@ void particle_spell_gathering(ParticleSpell* const spell) NO_EXCEPT
     particle_spell_pen_lit(spell, is_wood ? 0xD0B080 : 0xC0D080);
     for (int32 i = 0; i < 6 && cast.t < 0.7f; ++i) {
         const v3_f32 direction = particle_random_direction(particle_spell_hash(cast.hash, i + 60), -1.0f);
-        const f32 way = 0.25f * particle_spell_ease(cast.t / 0.7f);
+        const f32 way = 0.25f * anim_ease_out_quad(cast.t / 0.7f);
         particle_spell_put(
             spell, vec3_fma(point, direction, way),
             0.1f + 0.1f * cast.t, 0.35f * (1.0f - cast.t / 0.7f)
@@ -472,7 +472,7 @@ void particle_spell_summon(ParticleSpell* const spell) NO_EXCEPT
     const f32 end = 1.0f - particle_spell_ramp(cast.t, FLASH, 1.0f);
     CONSTEXPR int32 CIRCLES = 4;
     for (int32 i = 0; i < CIRCLES; ++i) {
-        const f32 appear = particle_spell_ease(particle_spell_ramp(cast.t, 0.13f * (f32) i, 0.13f * (f32) i + 0.18f));
+        const f32 appear = anim_ease_out_quad(particle_spell_ramp(cast.t, 0.13f * (f32) i, 0.13f * (f32) i + 0.18f));
         if (appear <= 0.0f) {
             continue;
         }

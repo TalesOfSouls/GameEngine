@@ -23,7 +23,7 @@ struct MatchResult {
 static
 void regex_skip_whitespace(SimplifiedRegexParser *parser) {
     while (parser->pattern[parser->pos] == ' ') {
-        parser->pos++;
+        ++parser->pos;
     }
 }
 
@@ -37,28 +37,28 @@ MatchResult regex_match_char(SimplifiedRegexParser *parser, const char *text) {
 
     if (parser->pattern[parser->pos] == '\\') {
         // Handle escape sequences
-        parser->pos++;
+        ++parser->pos;
         if (parser->pattern[parser->pos] == 'd') {
             if (__internal_isdigit(*text)) {
                 result.matched = true;
                 result.length = 1;
-                parser->pos++;
+                ++parser->pos;
             }
         } else if (parser->pattern[parser->pos] == *text) {
             result.matched = true;
             result.length = 1;
-            parser->pos++;
+            ++parser->pos;
         }
     } else if (parser->pattern[parser->pos] == '.') {
         // Match any character
         result.matched = true;
         result.length = 1;
-        parser->pos++;
+        ++parser->pos;
     } else if (parser->pattern[parser->pos] == *text) {
         // Match literal character
         result.matched = true;
         result.length = 1;
-        parser->pos++;
+        ++parser->pos;
     } else if (parser->pattern[parser->pos] == 'a' &&
                parser->pattern[parser->pos+1] == '-' &&
                parser->pattern[parser->pos+2] == 'z') {
@@ -95,7 +95,7 @@ int regex_parse_number(SimplifiedRegexParser *parser) {
     int32 num = 0;
     while (__internal_isdigit(parser->pattern[parser->pos])) {
         num = num * 10 + (parser->pattern[parser->pos] - '0');
-        parser->pos++;
+        ++parser->pos;
     }
     return num;
 }
@@ -108,10 +108,10 @@ MatchResult regex_match_atom(SimplifiedRegexParser *parser, const char *text) {
     if (parser->pattern[parser->pos] == '(') {
         // Handle group
         int32 saved_pos = parser->pos;
-        parser->pos++;
+        ++parser->pos;
         result = regex_match_pattern(parser, text);
         if (parser->pattern[parser->pos] == ')') {
-            parser->pos++;
+            ++parser->pos;
         } else {
             // Group not properly closed, backtrack
             parser->pos = saved_pos;
@@ -128,7 +128,7 @@ MatchResult regex_match_atom(SimplifiedRegexParser *parser, const char *text) {
 MatchResult regex_match_repetition(SimplifiedRegexParser *parser, const char *text, MAYBE_UNUSED MatchResult atom_result) {
     MatchResult result = {false, 0};
 
-    parser->pos++; // Skip '{'
+    ++parser->pos; // Skip '{'
     regex_skip_whitespace(parser);
 
     int32 min = regex_parse_number(parser);
@@ -136,7 +136,7 @@ MatchResult regex_match_repetition(SimplifiedRegexParser *parser, const char *te
 
     int32 max = min;
     if (parser->pattern[parser->pos] == ',') {
-        parser->pos++;
+        ++parser->pos;
         regex_skip_whitespace(parser);
         if (parser->pattern[parser->pos] == '}') {
             // {x,} means x or more (no max)
@@ -151,7 +151,7 @@ MatchResult regex_match_repetition(SimplifiedRegexParser *parser, const char *te
         // Invalid repetition syntax
         return result;
     }
-    parser->pos++; // Skip '}'
+    ++parser->pos; // Skip '}'
 
     if (min < 0 || (max != -1 && max < min)) {
         // Invalid range
@@ -169,7 +169,7 @@ MatchResult regex_match_repetition(SimplifiedRegexParser *parser, const char *te
         MatchResult next_result = regex_match_atom(parser, current_text);
         if (!next_result.matched) break;
 
-        count++;
+        ++count;
         total_length += next_result.length;
         current_text += next_result.length;
     }
@@ -194,7 +194,7 @@ MatchResult regex_match_element(SimplifiedRegexParser *parser, const char *text)
 
     if (quantifier == '*') {
         // Zero or more
-        parser->pos++;
+        ++parser->pos;
         int32 consumed = atom_result.length;
         const char *remaining_text = text + consumed;
         MatchResult star_result = {true, consumed};
@@ -210,7 +210,7 @@ MatchResult regex_match_element(SimplifiedRegexParser *parser, const char *text)
         return star_result;
     } else if (quantifier == '+') {
         // One or more
-        parser->pos++;
+        ++parser->pos;
         int32 consumed = atom_result.length;
         const char *remaining_text = text + consumed;
         MatchResult plus_result = {true, consumed};
@@ -226,7 +226,7 @@ MatchResult regex_match_element(SimplifiedRegexParser *parser, const char *text)
         return plus_result;
     } else if (quantifier == '?') {
         // Zero or one
-        parser->pos++;
+        ++parser->pos;
         return atom_result;
     } else if (quantifier == '{') {
         // Min/max repetition {x,y}
@@ -242,7 +242,7 @@ MatchResult regex_match_pattern(SimplifiedRegexParser *parser, const char *text)
 
     regex_skip_whitespace(parser);
     if (parser->pattern[parser->pos] == '|') {
-        parser->pos++;
+        ++parser->pos;
         MatchResult alternative = regex_match_pattern(parser, text);
         if (alternative.matched) {
             return alternative;
@@ -260,14 +260,14 @@ bool regex_simplified_validate(const char* __restrict pattern, const char* __res
     // Check for ^ and $ anchors
     if (parser.pattern[parser.pos] == '^') {
         starts_with = true;
-        parser.pos++;
+        ++parser.pos;
     }
 
     MatchResult result = regex_match_pattern(&parser, text);
 
     if (parser.pattern[parser.pos] == '$') {
         ends_with = true;
-        parser.pos++;
+        ++parser.pos;
     }
 
     // Check if we consumed the entire pattern

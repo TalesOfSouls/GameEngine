@@ -123,7 +123,7 @@ template <typename C>
 FORCE_INLINE
 SimpleStringInline<C>* simple_string_inline_init(void* const memory, int32 max_length) NO_EXCEPT
 {
-    ASSERT_TRUE(((uintptr_t) memory % alignof(SimpleStringInline<C>)) == 0);
+    ASSERT_TRUE(MODULO_2((uintptr_t) memory, alignof(SimpleStringInline<C>)) == 0);
 
     SimpleStringInline<C>* const str = (SimpleStringInline<C> *) memory;
     str->length = 0;
@@ -256,7 +256,7 @@ const char* utf8_string_inline_str(const Utf8StringInline* const str) NO_EXCEPT
 FORCE_INLINE
 Utf8StringInline* utf8_string_inline_init(void* const memory, int32 max_length) NO_EXCEPT
 {
-    ASSERT_TRUE(((uintptr_t) memory % alignof(Utf8StringInline)) == 0);
+    ASSERT_TRUE(MODULO_2((uintptr_t) memory, alignof(Utf8StringInline)) == 0);
 
     Utf8StringInline* const str = (Utf8StringInline *) memory;
     str->length = 0;

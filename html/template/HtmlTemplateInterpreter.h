@@ -55,7 +55,7 @@ HtmlTemplateVariable symbol_table[MAX_VARIABLES];
 int32 symbol_table_size = 0;
 
 HtmlTemplateValue html_template_variable_get(const char* __restrict name, HtmlTemplateContextStack* __restrict) {
-    for (int32 i = 0; i < symbol_table_size; i++) {
+    for (int32 i = 0; i < symbol_table_size; ++i) {
         if (str_compare(symbol_table[i].name, name) == 0) {
             HtmlTemplateValue result;
             switch (symbol_table[i].type) {
@@ -89,7 +89,7 @@ HtmlTemplateValue html_template_variable_get(const char* __restrict name, HtmlTe
 }
 
 void html_template_variable_set(const char* __restrict name, HtmlTemplateValue value, HtmlTemplateContextStack* __restrict) {
-    for (int32 i = 0; i < symbol_table_size; i++) {
+    for (int32 i = 0; i < symbol_table_size; ++i) {
         if (str_compare(symbol_table[i].name, name) == 0) {
             switch (value.type) {
                 case VALUE_BOOL: {

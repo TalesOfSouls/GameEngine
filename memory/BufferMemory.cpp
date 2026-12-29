@@ -27,7 +27,7 @@ void buffer_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     buf->memory = (byte *) ALIGN_UP((uintptr_t) data, start_alignment);
 
@@ -51,7 +51,7 @@ void buffer_alloc(
     PROFILE_DEBUG(PROFILE_BUFFER_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(size);
     ASSERT_TRUE(max_size >= size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
     max_size = ALIGN_UP(max_size, ASSUMED_CACHE_LINE_SIZE);
@@ -89,7 +89,7 @@ void buffer_alloc(
     PROFILE_DEBUG(PROFILE_BUFFER_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(size);
     ASSERT_TRUE(max_size >= size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     size = ALIGN_UP(size, ASSUMED_CACHE_LINE_SIZE);
     max_size = ALIGN_UP(max_size, ASSUMED_CACHE_LINE_SIZE);
@@ -344,7 +344,7 @@ void buffer_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(size);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     buf->memory = memory_get(data, size, start_alignment);
 

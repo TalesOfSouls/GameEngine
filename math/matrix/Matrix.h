@@ -1905,6 +1905,26 @@ void mat4_rotation(f32 matrix[16], f32 x, f32 y, f32 z, f32 angle) NO_EXCEPT
 }
 
 /**
+ * Rotation around an axis through a point
+ *
+ * @param f32*      matrix  Result
+ * @param v3_f32    pivot   Point
+ * @param v3_f32    axis    Axis (normalized)
+ * @param f32       angle   Angle in rad
+ *
+ * @return void
+ */
+inline
+void mat4_rotation(f32 matrix[16], v3_f32 pivot, v3_f32 axis, f32 angle) NO_EXCEPT
+{
+    mat4_rotation(matrix, axis.x, axis.y, axis.z, angle);
+    for (int32 i = 0; i < 3; ++i) {
+        matrix[12 + i] = pivot.vec[i]
+            - matrix[i] * pivot.x - matrix[4 + i] * pivot.y - matrix[8 + i] * pivot.z;
+    }
+}
+
+/**
  * Rotation from euler angles (rad)
  *
  * @param f32*  matrix  Result

@@ -186,7 +186,7 @@ void particle_spell_shockwave(ParticleSpell* const spell) NO_EXCEPT
     }
 
     const f32 wave = particle_spell_ramp(cast.t, 0.0f, 0.5f);
-    const f32 distance = spell->radius * particle_spell_ease(wave);
+    const f32 distance = spell->radius * anim_ease_out_quad(wave);
     particle_spell_pen(spell, 0.0f);
     particle_spell_circle(spell, PARTICLE_SPELL_GROUND, distance + 0.1f, 0.0f, 0.0f, 1.0f - wave, PARTICLE_SPRITE_RING);
     particle_spell_pen(spell, 0.0f, 1.4f);
@@ -318,7 +318,7 @@ void particle_spell_spikes(ParticleSpell* const spell) NO_EXCEPT
     particle_spell_circle(
         spell,
         PARTICLE_SPELL_GROUND,
-        1.05f * spell->radius * particle_spell_ease(particle_spell_ramp(cast.age, 0.0f, 0.4f)),
+        1.05f * spell->radius * anim_ease_out_quad(particle_spell_ramp(cast.age, 0.0f, 0.4f)),
         particle_random(cast.hash, 1),
         1.0f,
         (is_glowing ? 0.8f : 0.0f) * (1.0f - particle_spell_ramp(cast.t, 0.8f, 1.0f)),
@@ -420,7 +420,7 @@ void particle_spell_meteor(ParticleSpell* const spell) NO_EXCEPT
     particle_spell_circle(
         spell,
         2.0f * PARTICLE_SPELL_GROUND,
-        0.1f + 1.8f * spell->radius * particle_spell_ease(wave),
+        0.1f + 1.8f * spell->radius * anim_ease_out_quad(wave),
         0.0f,
         0.0f,
         1.0f - wave,
@@ -489,7 +489,7 @@ void particle_spell_arrow_rain(ParticleSpell* const spell) NO_EXCEPT
                 particle_spell_ground(
                     spell,
                     target,
-                    0.2f + 0.7f * particle_spell_ease(burn),
+                    0.2f + 0.7f * anim_ease_out_quad(burn),
                     0.0f,
                     0.0f,
                     1.0f - burn,
@@ -600,7 +600,7 @@ void particle_spell_hit(ParticleSpell* const spell) NO_EXCEPT
     particle_spell_glow(spell, point, 0.35f, 1.0f - flash);
 
     // Two rings, one of them is always visible
-    const f32 size = 0.15f + 0.75f * particle_spell_ease(ring);
+    const f32 size = 0.15f + 0.75f * anim_ease_out_quad(ring);
     particle_spell_plane(
         spell,
         point,
@@ -678,7 +678,7 @@ void particle_spell_smite(ParticleSpell* const spell) NO_EXCEPT
             particle_spell_circle(
                 spell,
                 (2.0f + (f32) i) * PARTICLE_SPELL_GROUND,
-                0.1f + 1.6f * spell->radius * particle_spell_ease(wave),
+                0.1f + 1.6f * spell->radius * anim_ease_out_quad(wave),
                 0.0f,
                 0.0f,
                 1.0f - wave,

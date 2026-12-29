@@ -319,10 +319,10 @@ void voxel_map_create_regions(
     int32* const __restrict r1x, int32* const __restrict r1z
 ) NO_EXCEPT
 {
-    *r0x = voxel_floor_div(header->origin[0] + VOXEL_REGION_SIZE - 1, VOXEL_REGION_SIZE);
-    *r0z = voxel_floor_div(header->origin[2] + VOXEL_REGION_SIZE - 1, VOXEL_REGION_SIZE);
-    *r1x = oms_max(voxel_floor_div(header->origin[0] + header->chunks[0], VOXEL_REGION_SIZE), *r0x);
-    *r1z = oms_max(voxel_floor_div(header->origin[2] + header->chunks[2], VOXEL_REGION_SIZE), *r0z);
+    *r0x = floor_div(header->origin[0] + VOXEL_REGION_SIZE - 1, VOXEL_REGION_SIZE);
+    *r0z = floor_div(header->origin[2] + VOXEL_REGION_SIZE - 1, VOXEL_REGION_SIZE);
+    *r1x = oms_max(floor_div(header->origin[0] + header->chunks[0], VOXEL_REGION_SIZE), *r0x);
+    *r1z = oms_max(floor_div(header->origin[2] + header->chunks[2], VOXEL_REGION_SIZE), *r0z);
 }
 
 /**

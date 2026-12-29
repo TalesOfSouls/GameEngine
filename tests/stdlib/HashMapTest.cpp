@@ -427,7 +427,7 @@ static HashEntryStd* open_test_insert(HashMapStd* map, const char* key, int32 va
     const uint64 hash = hashmap_int_hash(key[0]);
     const uint32 index = (uint32) (hash % map->capacity);
 
-    for (uint32 i = 0; i < map->capacity; i++) {
+    for (uint32 i = 0; i < map->capacity; ++i) {
         const uint32 probe = (index + i) % map->capacity;
         HashEntryStd* entry = &map->entries[probe];
 
@@ -449,7 +449,7 @@ static HashEntryStd* hashmap_test_get(HashMapStd* map, const char* key) {
     const uint64 hash = hashmap_int_hash(key[0]);
     const uint32 index = (uint32) (hash % map->capacity);
 
-    for (uint32 i = 0; i < map->capacity; i++) {
+    for (uint32 i = 0; i < map->capacity; ++i) {
         const uint32 probe = (index + i) % map->capacity;
         HashEntryStd* entry = &map->entries[probe];
 

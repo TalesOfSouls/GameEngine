@@ -404,7 +404,7 @@ uint64 voxel_foliage_map_blocks_update(
 {
     CONSTEXPR int32 BLOCK_PATCHES = VOXEL_FOLIAGE_MAP_BLOCK / VOXEL_FOLIAGE_MAP_PATCH;
 
-    const int32 tz0 = voxel_mod(z0, VOXEL_FOLIAGE_MAP_DIM);
+    const int32 tz0 = floor_mod(z0, VOXEL_FOLIAGE_MAP_DIM);
 
     uint64 changed = 0;
     uint8 patch_flags[BLOCK_PATCHES][VOXEL_FOLIAGE_MAP_PATCHES] = {};
@@ -418,7 +418,7 @@ uint64 voxel_foliage_map_blocks_update(
 
         for (int32 bx = 0; bx < VOXEL_FOLIAGE_MAP_BLOCKS; ++bx) {
             const int32 x0 = origin_x + bx * VOXEL_FOLIAGE_MAP_BLOCK;
-            const int32 tx0 = voxel_mod(x0, VOXEL_FOLIAGE_MAP_DIM);
+            const int32 tx0 = floor_mod(x0, VOXEL_FOLIAGE_MAP_DIM);
             const int32 sx0 = x0 - base_x;
 
             uint32* const row = texels + tx0;
@@ -520,11 +520,11 @@ void voxel_foliage_map_update(
             || cam_z - origin_z < VOXEL_FOLIAGE_MAP_MARGIN
             || origin_z + VOXEL_FOLIAGE_MAP_DIM - cam_z <= VOXEL_FOLIAGE_MAP_MARGIN
         ) {
-            origin_x = (voxel_floor_div(
+            origin_x = (floor_div(
                 cam_x,
                 VOXEL_FOLIAGE_MAP_BLOCK
             ) - VOXEL_FOLIAGE_MAP_BLOCKS / 2) * VOXEL_FOLIAGE_MAP_BLOCK;
-            origin_z = (voxel_floor_div(
+            origin_z = (floor_div(
                 cam_z,
                 VOXEL_FOLIAGE_MAP_BLOCK
             ) - VOXEL_FOLIAGE_MAP_BLOCKS / 2) * VOXEL_FOLIAGE_MAP_BLOCK;
@@ -578,7 +578,7 @@ void voxel_foliage_map_update(
             blocks = ~0ULL >> (64 - VOXEL_FOLIAGE_MAP_BLOCKS);
         }
 
-        foliage->dirty[voxel_mod(z0, VOXEL_FOLIAGE_MAP_DIM) / VOXEL_FOLIAGE_MAP_BLOCK] |= blocks;
+        foliage->dirty[floor_mod(z0, VOXEL_FOLIAGE_MAP_DIM) / VOXEL_FOLIAGE_MAP_BLOCK] |= blocks;
         foliage->compare_changed |= blocks != 0;
     }
 

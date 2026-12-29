@@ -771,7 +771,7 @@ uint32 qoa_decode_frames(
     // p is the position in the compressed data -> it must be bound by data_size
     // The output must be bound by out_size, otherwise we write past the audio data
     while (data_size - p >= limit && written < out_size) {
-        ASSERT_TRUE(p % 4 == 0);
+        ASSERT_TRUE(MODULO_2(p, 4) == 0);
 
         uint32 frame_samples;
         memcpy(&frame_samples, data + p, sizeof(frame_samples));

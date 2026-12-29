@@ -160,6 +160,13 @@ f32 rand_hash_percent(uint32 hash) NO_EXCEPT
     return (f32) (hash >> 8) * (1.0f / 16777216.0f);
 }
 
+// Random value [min, max)
+FORCE_INLINE
+f32 rand_fast(uint32* state, f32 min, f32 max) NO_EXCEPT
+{
+    return min + (max - min) * rand_hash_percent(rand_fast(state));
+}
+
 /**
  * Random direction on the unit sphere (uniformly distributed)
  *

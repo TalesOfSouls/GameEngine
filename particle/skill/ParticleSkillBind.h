@@ -47,7 +47,7 @@ void particle_skill_entangle(ParticleSpell* const spell, const ParticleSpellPart
             const f32 climb = particle_spell_ramp(t, 0.35f, 1.0f);
             points[k] = vec3_cylindrical(
                 angle + turn * climb + 0.4f * sinf(5.0f * creep + (f32) i),
-                spell->radius + (0.34f - spell->radius) * particle_spell_ease(creep),
+                spell->radius + (0.34f - spell->radius) * anim_ease_out_quad(creep),
                 0.03f + 0.10f * sinf(creep * OMS_PI_F32) + top * climb
             );
         }
@@ -105,7 +105,7 @@ void particle_skill_ensnare(ParticleSpell* const spell, const ParticleSpellPart*
         return;
     }
 
-    const f32 pull = particle_spell_ease(particle_spell_ramp(cast->age, 0.35f, 0.6f));
+    const f32 pull = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.35f, 0.6f));
     const f32 struggle = 0.02f * particle_wave(spell->time, 4.0f, 0.0f) * particle_spell_ramp(cast->age, 0.6f, 0.8f);
 
     // Loops around the body
@@ -164,7 +164,7 @@ void particle_skill_web(ParticleSpell* const spell, const ParticleSpellPart* con
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 fade = particle_skill_fade(cast, 0.85f);
-    const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.35f));
+    const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.35f));
     particle_spell_pen(spell, 0.0f);
     particle_spell_ground(spell, {}, spell->radius, 0.3f, 1.08f * grow, fade, PARTICLE_SPRITE_WEB);
     particle_spell_pen(spell, 1.0f);
@@ -225,7 +225,7 @@ inline
 void particle_skill_tentacles(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.12f)) * particle_skill_fade(cast, 0.9f);
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.12f)) * particle_skill_fade(cast, 0.9f);
     particle_spell_pen_lit(spell, 0x120A1C, 0.7f);
     particle_spell_ground(spell, {}, 1.15f * spell->radius * open, 0.8f * cast->age, 0.0f, 1.0f, PARTICLE_SPRITE_SWIRL);
     particle_spell_pen(spell, 1.0f);
@@ -244,7 +244,7 @@ void particle_skill_tentacles(ParticleSpell* const spell, const ParticleSpellPar
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.08f + 0.1f * particle_random(h, 1);
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->t, start, start + 0.15f))
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->t, start, start + 0.15f))
             * (1.0f - particle_spell_ramp(cast->t, 0.82f, 0.95f));
         if (grow <= 0.0f) {
             continue;
@@ -305,7 +305,7 @@ void particle_skill_lash(ParticleSpell* const spell, const ParticleSpellPart* co
 
     // The arm swings from one side to the other, it points at the target when the whip cracks
     // The loop runs above the head, its plane is only a bit tilted to the side of the hand
-    const f32 swing = 0.1f - 0.9f * (1.0f - stroke) + 0.8f * particle_spell_ease(slack);
+    const f32 swing = 0.1f - 0.9f * (1.0f - stroke) + 0.8f * anim_ease_out_quad(slack);
     const v3_f32 forward = vec3_cylindrical(swing, 0.98f, -0.17f);
     const v3_f32 back = vec3_cylindrical(swing - 0.5f * OMS_PI_F32, 0.35f, 0.94f);
 
@@ -364,7 +364,7 @@ void particle_skill_chains(ParticleSpell* const spell, const ParticleSpellPart* 
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.25f * particle_random(h, 1);
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.25f));
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.25f));
         const f32 angle = ((f32) i + 0.3f * particle_random(h, 2)) / (f32) count * OMS_TWO_PI_F32;
         const v3_f32 from = vec3_cylindrical(angle, spell->radius, 0.0f);
         const v3_f32 to = vec3_cylindrical(angle, 0.28f, state->height * particle_spell_random(h, 3, 0.35f, 0.8f));
@@ -485,7 +485,7 @@ void particle_skill_hands(ParticleSpell* const spell, const ParticleSpellPart* c
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.25f * particle_random(h, 1);
-        const f32 rise = particle_spell_ease(particle_spell_ramp(cast->t, start, start + 0.12f))
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->t, start, start + 0.12f))
             * (1.0f - particle_spell_ramp(cast->t, 0.8f, 0.95f));
         if (rise <= 0.0f) {
             continue;
@@ -605,7 +605,7 @@ void particle_skill_bone_prison(ParticleSpell* const spell, const ParticleSpellP
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.4f * (f32) i / (f32) count;
-        const f32 rise = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.18f));
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.18f));
         if (rise <= 0.0f) {
             continue;
         }
@@ -633,7 +633,7 @@ void particle_skill_death_grip(ParticleSpell* const spell, const ParticleSpellPa
     const ParticleEmitterState* const state = spell->state;
 
     // A large hand flies to the target, closes + comes back
-    const f32 out = particle_spell_ease(particle_spell_ramp(cast->t, 0.05f, 0.35f));
+    const f32 out = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.05f, 0.35f));
     const f32 back = particle_spell_ramp(cast->t, 0.48f, 0.8f);
     const f32 way = state->height * out * (1.0f - 0.85f * back * back);
     const f32 fade = particle_spell_bell(cast->t, 0.05f, 0.12f);

@@ -208,10 +208,10 @@ void voxel_far_terrain_level_build(
     const int32 dim = voxel_base_coarse_dim(index);
 
     // First sample, snapped (the grid of a level only moves in steps of VOXEL_FAR_TERRAIN_SNAP samples)
-    int32 sx0 = voxel_floor_div(center_x, spacing) - VOXEL_FAR_TERRAIN_DIM / 2;
-    int32 sz0 = voxel_floor_div(center_z, spacing) - VOXEL_FAR_TERRAIN_DIM / 2;
-    sx0 = voxel_floor_div(sx0, VOXEL_FAR_TERRAIN_SNAP) * VOXEL_FAR_TERRAIN_SNAP;
-    sz0 = voxel_floor_div(sz0, VOXEL_FAR_TERRAIN_SNAP) * VOXEL_FAR_TERRAIN_SNAP;
+    int32 sx0 = floor_div(center_x, spacing) - VOXEL_FAR_TERRAIN_DIM / 2;
+    int32 sz0 = floor_div(center_z, spacing) - VOXEL_FAR_TERRAIN_DIM / 2;
+    sx0 = floor_div(sx0, VOXEL_FAR_TERRAIN_SNAP) * VOXEL_FAR_TERRAIN_SNAP;
+    sz0 = floor_div(sz0, VOXEL_FAR_TERRAIN_SNAP) * VOXEL_FAR_TERRAIN_SNAP;
 
     level->origin_x = sx0 * spacing;
     level->origin_z = sz0 * spacing;
@@ -219,10 +219,10 @@ void voxel_far_terrain_level_build(
 
     // Region by region: sample s belongs to region floor(s / dim), its coarse sample s - region * dim
     VoxelBaseCoarseSample coarse[VOXEL_BASE_COARSE_DIM_0 * VOXEL_BASE_COARSE_DIM_0];
-    const int32 ax0 = voxel_floor_div(sx0, dim);
-    const int32 az0 = voxel_floor_div(sz0, dim);
-    const int32 ax1 = voxel_floor_div(sx0 + VOXEL_FAR_TERRAIN_DIM - 1, dim);
-    const int32 az1 = voxel_floor_div(sz0 + VOXEL_FAR_TERRAIN_DIM - 1, dim);
+    const int32 ax0 = floor_div(sx0, dim);
+    const int32 az0 = floor_div(sz0, dim);
+    const int32 ax1 = floor_div(sx0 + VOXEL_FAR_TERRAIN_DIM - 1, dim);
+    const int32 az1 = floor_div(sz0 + VOXEL_FAR_TERRAIN_DIM - 1, dim);
 
     for (int32 az = az0; az <= az1; ++az) {
         for (int32 ax = ax0; ax <= ax1; ++ax) {

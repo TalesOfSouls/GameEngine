@@ -10,6 +10,7 @@
 #include "../stdlib/Stdlib.h"
 #include "../animation/Animation.h"
 #include "../math/matrix/Matrix.h"
+#include "../math/matrix/Quaternion.h"
 #include "Model.h"
 
 // Animations target bones by name hash. Before an animation can be played on a skeleton it needs to be bound once:
@@ -110,7 +111,7 @@ void model_channel_sample(const ModelFile* file, const ModelChannel* ch, f32 tim
     uint32 low = 0;
     uint32 high = ch->key_count - 1;
     while (high - low > 1) {
-        const uint32 mid = (low + high) / 2;
+        const uint32 mid = (low + high) >> div_pow2(2);
         if (keys[mid].time <= time) {
             low = mid;
         } else {
@@ -132,20 +133,22 @@ void model_channel_sample(const ModelFile* file, const ModelChannel* ch, f32 tim
     }
 }
 
+// f64: a loop can run since the start of the application, f32 isn't precise enough for that
 FORCE_INLINE
-f32 model_animation_wrap_time(const ModelAnimation* anim, f32 time) NO_EXCEPT
+f32 model_animation_wrap_time(const ModelAnimation* anim, f64 time) NO_EXCEPT
 {
     if (anim->duration <= 0.0f) {
         return 0.0f;
     }
 
+    const f64 duration = (f64) anim->duration;
     if (anim->flags & MODEL_ANIMATION_LOOP) {
-        time = fmodf(time, anim->duration);
+        time = fmod(time, duration);
 
-        return time < 0.0f ? time + anim->duration : time;
+        return (f32) (time < 0.0 ? time + duration : time);
     }
 
-    return time < 0.0f ? 0.0f : (time > anim->duration ? anim->duration : time);
+    return (f32) oms_clamp(time, 0.0, duration);
 }
 
 // Writes the sampled animation into pose (pose must contain a valid pose, e.g. model_pose_from_bind())
@@ -156,12 +159,12 @@ void model_animation_sample(
     const ModelFile* skel_file,
     const ModelSkeleton* skeleton,
     const uint16* channel_to_bone,
-    f32 time,
+    f64 animation_time,
     f32 translation_scale,
     ModelTransform* pose
 ) NO_EXCEPT
 {
-    time = model_animation_wrap_time(anim, time);
+    const f32 time = model_animation_wrap_time(anim, animation_time);
 
     const ModelChannel* channels = model_animation_channels(anim_file, anim);
     const ModelBone* bones = model_skeleton_bones(skel_file, skeleton);
@@ -290,7 +293,8 @@ void model_mat4_from_transform(const ModelTransform* __restrict t, f32* __restri
 
 // Local pose -> model space matrices (out = bone_count * 16 floats)
 // Works in a single loop since parents are always defined before their children
-CONSTEXPR void model_pose_to_model_space(
+inline
+void model_pose_to_model_space(
     const ModelFile* skel_file,
     const ModelSkeleton* skeleton,
     const ModelTransform* pose,
@@ -305,7 +309,7 @@ CONSTEXPR void model_pose_to_model_space(
             model_mat4_from_transform(&pose[i], out + i * 16);
         } else {
             model_mat4_from_transform(&pose[i], local);
-            mat4mat4_mult(out + bones[i].parent * 16, local, out + i * 16);
+            mat4mat4_mult_simd(out + bones[i].parent * 16, local, out + i * 16);
         }
     }
 }
@@ -345,9 +349,62 @@ void model_skin_matrices(
 {
     f32 temp[16];
     for (uint32 i = 0; i < skeleton->bone_count; ++i) {
-        mat4mat4_mult(model_space + i * 16, inverse_bind + i * 16, temp);
+        mat4mat4_mult_simd(model_space + i * 16, inverse_bind + i * 16, temp);
         memcpy(model_space + i * 16, temp, sizeof(temp));
     }
+}
+
+/**
+ * Rest position of a bone or moving part relative to its model
+ *
+ * @param const ModelFile*  model       Model with its own skeleton
+ * @param uint32            bone        Name hash
+ * @param v3_f32*           position    Output
+ * @param quaternion*       rotation    Output
+ *
+ * @return bool false = the bone doesn't exist
+ */
+inline
+bool model_bone_rest(
+    const ModelFile* const __restrict model,
+    uint32 bone,
+    v3_f32* const __restrict position,
+    quaternion* const __restrict rotation
+) NO_EXCEPT
+{
+    *position = {};
+    *rotation = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+    // The rest position of a moving part is the model itself
+    for (uint32 i = 0; i < model->part_count; ++i) {
+        if (model->parts[i].name == bone) {
+            return true;
+        }
+    }
+
+    if (!model->skeleton_count) {
+        return false;
+    }
+
+    const ModelSkeleton* const skeleton = &model->skeletons[0];
+    const uint16 index = model_skeleton_find_bone(model, skeleton, bone);
+    if (index == MODEL_INVALID_BONE) {
+        return false;
+    }
+
+    const ModelBone* const bones = model_skeleton_bones(model, skeleton);
+    for (uint16 i = index; i != MODEL_INVALID_BONE; i = bones[i].parent) {
+        const v3_f32 scaled = {
+            position->x * bones[i].scale.x, position->y * bones[i].scale.y, position->z * bones[i].scale.z
+        };
+        const v3_f32 rotated = quat_rotate_vec3(bones[i].rotation, scaled);
+        *position = {
+            rotated.x + bones[i].position.x, rotated.y + bones[i].position.y, rotated.z + bones[i].position.z
+        };
+        *rotation = quat_mul(bones[i].rotation, *rotation);
+    }
+
+    return true;
 }
 
 #endif

@@ -43,7 +43,7 @@ void queue_alloc(MPMCQueueT<T>* const queue, int capacity, int max_capacity, int
     ASSERT_TRUE(max_capacity >= capacity);
     ASSERT_TRUE((capacity & (capacity - 1)) == 0);
     ASSERT_TRUE((max_capacity & (max_capacity - 1)) == 0);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating MPMCQueueT");
 

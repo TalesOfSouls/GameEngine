@@ -36,7 +36,7 @@ void particle_skill_frost_nova(ParticleSpell* const spell, const ParticleSpellPa
     particle_spell_ground(
         spell,
         {},
-        1.05f * spell->radius * particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.45f)),
+        1.05f * spell->radius * anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.45f)),
         0.7f,
         1.0f,
         0.9f * fade,
@@ -47,7 +47,7 @@ void particle_skill_frost_nova(ParticleSpell* const spell, const ParticleSpellPa
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 place = particle_spell_random(h, 1, 0.35f, 1.0f);
         const f32 start = 0.35f * place;
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.15f)) * fade;
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.15f)) * fade;
         const f32 angle = (f32) i * 2.39996f;
         const f32 length = state->height * particle_spell_random(h, 2, 0.4f, 1.0f) * place * grow;
         particle_spell_pen(spell, 0.3f + 0.5f * particle_random(h, 3), 0.45f);
@@ -88,7 +88,7 @@ void particle_skill_ice_wall(ParticleSpell* const spell, const ParticleSpellPart
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 place = 2.0f * ((f32) i + 0.5f) / (f32) count - 1.0f;
         const f32 start = 0.4f * fabsf(place);
-        const f32 rise = particle_spell_ease(particle_spell_ramp(cast->age, start, start + 0.2f));
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->age, start, start + 0.2f));
         const f32 length = state->height * particle_spell_random(h, 1, 0.7f, 1.1f)
             * (1.0f - 0.25f * place * place) * rise;
         const v3_f32 base = { place * spell->radius, -0.05f, i & 1 ? 0.16f : -0.10f };
@@ -299,7 +299,7 @@ void particle_skill_frost_bomb(ParticleSpell* const spell, const ParticleSpellPa
     const f32 age = cast->age - end;
     const v3_f32 center = { 0.0f, 1.0f, 0.0f };
     if (age < 0.0f) {
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.4f));
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.4f));
         const f32 beat = cast->age * (1.0f + cast->t);
         const f32 pulse = 1.0f - (beat - floorf(beat));
         const int32 count = oms_clamp(particle_spell_amount(spell), 4, 40);
@@ -367,7 +367,7 @@ void particle_skill_ice_block(ParticleSpell* const spell, const ParticleSpellPar
     const f32 end = 0.82f * state->life;
     const f32 age = cast->age - end;
     if (age < 0.0f) {
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.3f));
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.3f));
         const f32 edge = 0.62f * state->height;
         particle_spell_pen(spell, 0.7f, 0.7f);
         spell->pen_flags = PARTICLE_FLAG_LIT;
@@ -430,7 +430,7 @@ void particle_skill_ring_of_frost(ParticleSpell* const spell, const ParticleSpel
         // The spikes grow one after the other along the ring
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 place = (f32) i / (f32) count;
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.8f * place, 0.8f * place + 0.25f));
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.8f * place, 0.8f * place + 0.25f));
         const f32 angle = place * OMS_TWO_PI_F32;
         const f32 r = spell->radius * particle_spell_random(h, 1, 0.92f, 1.04f);
         const f32 length = state->height * particle_spell_random(h, 2, 0.45f, 1.0f) * grow;

@@ -85,6 +85,22 @@ void srgb_color_to_linear(f32* const color) NO_EXCEPT
 }
 
 /**
+ * Converts a sRGB 0xRRGGBB color to a linear rgb color
+ *
+ * @param uint32    color   sRGB color
+ * @param f32*      result  Linear color (3 values)
+ *
+ * @return void
+ */
+FORCE_INLINE
+void srgb_color_to_linear_rgb(uint32 color, f32 result[3]) NO_EXCEPT
+{
+    result[0] = srgb_to_linear((f32) ((color >> 16) & 0xFF) / 255.0f);
+    result[1] = srgb_to_linear((f32) ((color >> 8) & 0xFF) / 255.0f);
+    result[2] = srgb_to_linear((f32) (color & 0xFF) / 255.0f);
+}
+
+/**
  * Converts a sRGB 0xRRGGBB color to a linear rgba color (alpha = 1)
  *
  * @param uint32    color   sRGB color
@@ -95,10 +111,37 @@ void srgb_color_to_linear(f32* const color) NO_EXCEPT
 FORCE_INLINE
 void srgb_color_to_linear(uint32 color, f32 result[4]) NO_EXCEPT
 {
-    result[0] = srgb_to_linear((f32) ((color >> 16) & 0xFF) / 255.0f);
-    result[1] = srgb_to_linear((f32) ((color >> 8) & 0xFF) / 255.0f);
-    result[2] = srgb_to_linear((f32) (color & 0xFF) / 255.0f);
+    srgb_color_to_linear_rgb(color, result);
     result[3] = 1.0f;
+}
+
+/**
+ * Multiplies two sRGB colors (in linear space)
+ *
+ * @param uint32 color  sRGB 0xRRGGBB
+ * @param uint32 tint   sRGB 0xRRGGBB
+ *
+ * @return uint32 sRGB 0xRRGGBB
+ */
+inline
+uint32 srgb_color_tint(uint32 color, uint32 tint) NO_EXCEPT
+{
+    if ((tint & 0xFFFFFF) == 0xFFFFFF) {
+        return color;
+    }
+
+    f32 a[3];
+    f32 b[3];
+    srgb_color_to_linear_rgb(color, a);
+    srgb_color_to_linear_rgb(tint, b);
+
+    uint32 out = 0;
+    for (int32 i = 0; i < 3; ++i) {
+        const f32 srgb = linear_to_srgb(a[i] * b[i]);
+        out = (out << 8) | (uint32) (oms_clamp(srgb, 0.0f, 1.0f) * 255.0f + 0.5f);
+    }
+
+    return out;
 }
 
 #endif

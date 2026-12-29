@@ -63,7 +63,7 @@ void image_flip_vertical_scalar(Image* const image) NO_EXCEPT
 
     const size_t stride = image->width * (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
 
-    for (uint32 y = 0; y < image->height / 2; ++y) {
+    for (uint32 y = 0; y < (image->height >> div_pow2(2)); ++y) {
         byte* top = image->pixels + y * stride;
         byte* bottom = image->pixels + (image->height - 1 - y) * stride;
 
@@ -90,7 +90,7 @@ void image_flip_vertical_sse(Image* const image)
     const int32 pixel_size = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
     const size_t stride = image->width * pixel_size;
 
-    for (uint32 y = 0; y < image->height / 2; ++y) {
+    for (uint32 y = 0; y < (image->height >> div_pow2(2)); ++y) {
         byte* top = image->pixels + y * stride;
         byte* bottom = image->pixels + (image->height - 1 - y) * stride;
 
@@ -128,7 +128,7 @@ void image_flip_vertical_avx2(Image* const image)
     const int32 pixel_size = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
     const size_t stride = image->width * pixel_size;
 
-    for (uint32 y = 0; y < image->height / 2; ++y) {
+    for (uint32 y = 0; y < (image->height >> div_pow2(2)); ++y) {
         byte* top = image->pixels + y * stride;
         byte* bottom = image->pixels + (image->height - 1 - y) * stride;
 
@@ -166,7 +166,7 @@ void image_flip_vertical_avx512(Image* const image)
     const int32 pixel_size = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
     const size_t stride = image->width * pixel_size;
 
-    for (uint32 y = 0; y < image->height / 2; ++y) {
+    for (uint32 y = 0; y < (image->height >> div_pow2(2)); ++y) {
         byte* top = image->pixels + y * stride;
         byte* bottom = image->pixels + (image->height - 1 - y) * stride;
 
@@ -204,7 +204,7 @@ void image_flip_vertical_neon(Image* const image)
     const int32 pixel_size = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
     const size_t stride = image->width * pixel_size;
 
-    for (uint32 y = 0; y < image->height / 2; ++y) {
+    for (uint32 y = 0; y < (image->height >> div_pow2(2)); ++y) {
         byte* top = image->pixels + y * stride;
         byte* bottom = image->pixels + (image->height - 1 - y) * stride;
 
@@ -233,7 +233,7 @@ void image_flip_vertical_sve(Image* const image, int32 steps = 8)
     const int32 pixel_size = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
     const size_t stride = image->width * pixel_size;
 
-    for (uint32 y = 0; y < image->height / 2; ++y) {
+    for (uint32 y = 0; y < (image->height >> div_pow2(2)); ++y) {
         byte* top = image->pixels + y * stride;
         byte* bottom = image->pixels + (image->height - 1 - y) * stride;
 

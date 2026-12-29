@@ -535,7 +535,7 @@ void simd_div(const f32* __restrict a, f32 b, __m256* __restrict result, int32 c
     int32 diff = count - i;
     alignas(32) f32 temp[8];
 
-    for (int32 k = 0; k < diff; k++) {
+    for (int32 k = 0; k < diff; ++k) {
         temp[k] = a[i + k] / b;
     }
 

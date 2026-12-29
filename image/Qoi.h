@@ -26,6 +26,9 @@
 
 #define QOI_MASK_2 0b11000000
 
+// Header of a qoi file: magic number, width, height, channels, color space
+#define QOI_FILE_HEADER_SIZE 14
+
 static const CONSTEXPR byte qoi_padding[8] = {0,0,0,0,0,0,0,1};
 
 /**
@@ -91,7 +94,7 @@ int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
 	v4_byte index[64];
 	memset(index, 0, sizeof(index));
 
-	ASSERT_STRICT(((uintptr_t) image->pixels) % 4 == 0);
+	ASSERT_STRICT(MODULO_2((uintptr_t) image->pixels, 4) == 0);
 
     int32 run = 0;
 	for (int32 px_pos = 0; px_pos < px_len; px_pos += channels) {
@@ -169,6 +172,74 @@ int32 qoi_encode(const Image* const image, byte* data) NO_EXCEPT
 }
 
 /**
+ * Max. size of the output of qoi_file_encode()
+ *
+ * @param uint32 width  Width
+ * @param uint32 height Height
+ *
+ * @return size_t
+ */
+FORCE_INLINE CONSTEXPR
+size_t qoi_file_encode_size(uint32 width, uint32 height) NO_EXCEPT
+{
+    // An opaque pixel needs at most 4 bytes (QOI_OP_RGB)
+    return QOI_FILE_HEADER_SIZE + (size_t) width * height * 4 + sizeof(qoi_padding);
+}
+
+/**
+ * Creates a qoi file (8 bit rgb, the alpha channel is dropped) that can be opened by image viewers
+ *
+ * @param Image*    image   Image with 4 channels (1 byte each, 4 byte aligned), IMAGE_SETTING_PIXEL_BGR +
+ *                          IMAGE_SETTING_BOTTOM_TO_TOP are supported.
+ *                          The pixels are converted in place (opaque rgba, first row = top)
+ * @param byte*     data    Output (qoi_file_encode_size() bytes)
+ *
+ * @return size_t Size of the file, 0 if the image is empty or has a different pixel format
+ */
+inline
+size_t qoi_file_encode(Image* const __restrict image, byte* const __restrict data) NO_EXCEPT
+{
+    if (!image->width || !image->height
+        || (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT) != 4
+        || (image->image_settings & IMAGE_SETTING_CHANNEL_4_SIZE)
+    ) {
+        return 0;
+    }
+
+    if (image->image_settings & IMAGE_SETTING_BOTTOM_TO_TOP) {
+        image_flip_vertical(image);
+    }
+
+    // The alpha channel of a rendered frame is undefined, a changing alpha would also need more memory per pixel
+    const bool bgr = (image->image_settings & IMAGE_SETTING_PIXEL_BGR) != 0;
+    const size_t pixel_count = (size_t) image->width * image->height;
+    uint32* const pixels = (uint32 *) image->pixels;
+    for (size_t i = 0; i < pixel_count; ++i) {
+        uint32 px = SWAP_ENDIAN_LITTLE(pixels[i]);
+        if (bgr) {
+            px = (px & 0x0000FF00U) | ((px >> 16) & 0xFFU) | ((px & 0xFFU) << 16);
+        }
+
+        px |= 0xFF000000U;
+        pixels[i] = SWAP_ENDIAN_LITTLE(px);
+    }
+
+    image->image_settings &= (byte) ~(IMAGE_SETTING_PIXEL_BGR | IMAGE_SETTING_BOTTOM_TO_TOP);
+
+    const uint32 width = SWAP_ENDIAN_BIG(image->width);
+    const uint32 height = SWAP_ENDIAN_BIG(image->height);
+    memcpy(data, "qoif", 4);
+    memcpy(data + 4, &width, sizeof(width));
+    memcpy(data + 8, &height, sizeof(height));
+
+    // Channels (rgb) + color space (0 = srgb)
+    data[12] = 3;
+    data[13] = 0;
+
+    return QOI_FILE_HEADER_SIZE + (size_t) qoi_encode(image, data + QOI_FILE_HEADER_SIZE);
+}
+
+/**
  * Decodes a QOI stream into image->pixels
  *
  * The image settings (channels) + size have to be set, the pixel memory has to be large enough (4 byte aligned).
@@ -191,7 +262,7 @@ int32 qoi_decode(const byte* const data, int32 size, Image* const image) NO_EXCE
 	LOG_3("[INFO] QOI decode image");
 	const int32 channels = (image->image_settings & IMAGE_SETTING_CHANNEL_COUNT);
 	ASSERT_TRUE(channels == 3 || channels == 4);
-	ASSERT_STRICT(((uintptr_t) image->pixels) % 4 == 0);
+	ASSERT_STRICT(MODULO_2((uintptr_t) image->pixels, 4) == 0);
 
 	uint32 px = 0xFF000000U;
 

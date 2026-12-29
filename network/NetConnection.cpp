@@ -90,9 +90,9 @@ bool net_window_has(const NetConnection* const conn, uint32 sequence) NO_EXCEPT
         return false;
     }
 
-    const uint32 bit = (uint32) (sequence % (8 * sizeof(conn->received_bits)));
+    const uint32 bit = (uint32) MODULO_2(sequence, 8 * sizeof(conn->received_bits));
 
-    return (conn->received_bits[bit / (8 * sizeof(conn->received_bits[0]))] >> (bit % (8 * sizeof(conn->received_bits[0])))) & 1;
+    return (conn->received_bits[bit >> div_pow2(8 * sizeof(conn->received_bits[0]))] >> MODULO_2(bit, 8 * sizeof(conn->received_bits[0]))) & 1;
 }
 
 /**
@@ -120,16 +120,19 @@ void net_window_set(NetConnection* const conn, uint32 sequence) NO_EXCEPT
             memset(conn->received_bits, 0, sizeof(conn->received_bits));
         } else {
             for (uint32 s = conn->remote_sequence + 1; s < sequence; ++s) {
-                const uint32 bit = (uint32) (s % (8 * sizeof(conn->received_bits)));
-                conn->received_bits[bit / (8 * sizeof(conn->received_bits[0]))] &= ~((uint64) 1 << (bit % (8 * sizeof(conn->received_bits[0]))));
+                const uint32 bit = (uint32) MODULO_2(s, 8 * sizeof(conn->received_bits));
+                conn->received_bits[bit >> div_pow2(8 * sizeof(conn->received_bits[0]))] &= ~(
+                    (uint64) 1 << MODULO_2(bit, 8 * sizeof(conn->received_bits[0]))
+                );
             }
         }
 
         conn->remote_sequence = sequence;
     }
 
-    const uint32 bit = (uint32) (sequence % (8 * sizeof(conn->received_bits)));
-    conn->received_bits[bit / (8 * sizeof(conn->received_bits[0]))] |= (uint64) 1 << (bit % (8 * sizeof(conn->received_bits[0])));
+    const uint32 bit = (uint32) MODULO_2(sequence, 8 * sizeof(conn->received_bits));
+    conn->received_bits[bit >> div_pow2(8 * sizeof(conn->received_bits[0]))]
+        |= (uint64) 1 << MODULO_2(bit, 8 * sizeof(conn->received_bits[0]));
 }
 
 /**
@@ -231,7 +234,7 @@ void net_connection_process_ack(
         // Only unambiguous samples (not re-sent) update the round trip time
         if (slot->attempts == 1 && now_us >= slot->sent_us) {
             const uint32 sample = (uint32) oms_min(now_us - slot->sent_us, (uint64) (10 * SEC_MICRO));
-            conn->rtt_us = (conn->rtt_us * 7 + sample) / 8;
+            conn->rtt_us = (conn->rtt_us * 7 + sample) >> div_pow2(8);
         }
 
         net_resend_pool_release(pool, slot->buffer);

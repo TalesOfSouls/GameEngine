@@ -28,7 +28,7 @@ void particle_skill_consecration(ParticleSpell* const spell, const ParticleSpell
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 alpha = particle_spell_bell(cast->t, 0.06f, 0.15f);
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.4f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.4f));
     const f32 pulse = 0.85f + 0.15f * particle_wave(spell->time, 1.0f, 0.0f);
     particle_spell_pen(spell, 0.7f, 0.9f * pulse);
     particle_spell_ground(spell, {}, spell->radius * open, 0.0f, 1.0f, alpha, PARTICLE_SPRITE_CRACKS);
@@ -205,7 +205,7 @@ void particle_skill_angel_wings(ParticleSpell* const spell, const ParticleSpellP
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 alpha = particle_spell_bell(cast->t, 0.08f, 0.15f);
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.05f, 0.25f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.05f, 0.25f));
     particle_skill_wings(
         spell,
         { 0.0f, 0.72f * state->height, 0.0f },
@@ -325,7 +325,7 @@ void particle_skill_sanctuary(ParticleSpell* const spell, const ParticleSpellPar
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 alpha = particle_spell_bell(cast->t, 0.08f, 0.12f);
-    const f32 size = spell->radius * particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.1f));
+    const f32 size = spell->radius * anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.1f));
     const f32 hit = cast->age * 0.9f;
     particle_spell_pen(spell, 0.7f, 0.9f);
     Particle* const dome = particle_spell_put(
@@ -372,7 +372,7 @@ inline
 void particle_skill_holy_nova(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 way = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.55f));
+    const f32 way = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.55f));
     const f32 fade = particle_skill_fade(cast, 0.4f);
     const int32 count = oms_clamp(particle_spell_amount(spell), 8, 80);
     for (int32 i = 0; i < count; ++i) {
@@ -423,7 +423,7 @@ inline
 void particle_skill_solar_beam(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.15f))
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.15f))
         * (1.0f - particle_spell_ramp(cast->t, 0.85f, 1.0f));
     const v3_f32 sun = { 0.0f, state->height, 0.0f };
 

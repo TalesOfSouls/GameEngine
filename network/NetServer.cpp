@@ -18,6 +18,7 @@
 #include "NetConnection.cpp"
 #include "NetServer.h"
 #include "Socket.cpp"
+#include "../memory/BufferMemory.cpp"
 
 /**
  * @param NetServer*            server      Server
@@ -122,6 +123,103 @@ bool net_server_init(
 
     server->pending_timeout_us = NET_PENDING_TIMEOUT_US;
     server->idle_timeout_us = NET_IDLE_TIMEOUT_US;
+
+    return true;
+}
+
+/**
+ * Memory net_server_create() takes from its buffer (e.g. for the size of a fixed memory block)
+ *
+ * @param uint32 connections    Max. amount of connections
+ * @param uint32 resend_buffers Amount of resend buffers
+ * @param uint32 shard_count    Amount of shards
+ *
+ * @return size_t Size in bytes, incl. the alignment of all elements
+ */
+static CONSTEXPR
+size_t net_server_memory_size(uint32 connections, uint32 resend_buffers, uint32 shard_count) NO_EXCEPT
+{
+    // Every memory_get() of net_server_create() can need the padding of a cache line
+    return sizeof(NetConnection) * connections
+        + net_server_index_memory_size(connections)
+        + net_resend_memory_size(resend_buffers)
+        + net_server_shard_memory_size(shard_count)
+        + 6 * ASSUMED_CACHE_LINE_SIZE;
+}
+
+/**
+ * Creates the connection table of a socket
+ *
+ * @param NetServer*         server         Server
+ * @param BufferMemory*      memory         Memory of the table, net_server_memory_size() returns the size
+ * @param uint32             connections    Max. amount of connections
+ * @param uint32             resend_buffers Amount of resend buffers
+ * @param uint32             shard_count    Amount of shards, one per worker of the socket
+ * @param const NetSecurity* security       Own static private key and/or pre shared key
+ *
+ * @todo Pay per use: net_server_init() writes every slot (free list), so the whole table is resident right after the
+ *      start (~343 MB for MAX_AUTH_CONNECTIONS of the AuthServer incl. the login challenges, ~500 MB for the idle
+ *      server). Initialize the slots lazily instead (index of the next never used slot + free list of the released
+ *      ones), then the OS only maps the pages of the slots that were used and the memory grows with the peak of the
+ *      connections. Same for the login challenges and the rate limit buckets if they are written at the start.
+ *      Afterwards MAX_AUTH_CONNECTIONS can be a generous upper limit, a runtime setting (e.g. max_connections <=
+ *      MAX_AUTH_CONNECTIONS, a limit for new handshakes) decides how many connections are accepted.
+ *
+ * @return bool False if the memory is too small or no random numbers are available
+ */
+inline
+bool net_server_create(
+    NetServer* const __restrict server,
+    BufferMemory* const __restrict memory,
+    uint32 connections,
+    uint32 resend_buffers,
+    uint32 shard_count,
+    const NetSecurity* const __restrict security
+) NO_EXCEPT
+{
+    NetServerMemory table = {};
+    table.capacity = connections;
+    table.resend_count = resend_buffers;
+    table.shard_count = shard_count;
+
+    table.connections = (NetConnection *) memory_get(
+        memory, sizeof(NetConnection) * connections, (int32) alignof(NetConnection)
+    );
+
+    table.active_slots = (uint32 *) memory_get(
+        memory, sizeof(uint32) * connections, (int32) alignof(uint32)
+    );
+
+    table.pending_buckets = (int32 *) memory_get(
+        memory, sizeof(int32) * net_server_bucket_count(connections), (int32) alignof(int32)
+    );
+
+    table.resend_buffers = (NetResendBuffer *) memory_get(
+        memory, sizeof(NetResendBuffer) * resend_buffers, (int32) alignof(NetResendBuffer)
+    );
+
+    table.resend_next = (int32 *) memory_get(
+        memory, sizeof(int32) * resend_buffers, (int32) alignof(int32)
+    );
+
+    table.shards = (NetServerShard *) memory_get(
+        memory, sizeof(NetServerShard) * shard_count, (int32) alignof(NetServerShard)
+    );
+
+    if (!table.connections || !table.active_slots || !table.pending_buckets
+        || !table.resend_buffers || !table.resend_next || !table.shards
+    ) {
+        LOG_1("[ERROR] The memory is too small for the connection table");
+
+        return false;
+    }
+
+    // @todo Check if security is available or the following call fails
+    if (!net_server_init(server, &table, security)) {
+        LOG_1("[ERROR] Could not initialize the connection table");
+
+        return false;
+    }
 
     return true;
 }
@@ -1025,9 +1123,9 @@ uint16 net_server_steering_program(const NetServer* const __restrict server, Net
         // 1: shorter than a header -> 9
         {NET_BPF_JMP_JGE_K, 0, 7, NET_HEADER_SIZE},
         // 2: A = byte with the handshake flag
-        {NET_BPF_LD_B_ABS, 0, 0, handshake_stream_bit / 8},
+        {NET_BPF_LD_B_ABS, 0, 0, handshake_stream_bit >> div_pow2(8)},
         // 3: handshake -> 9
-        {NET_BPF_JMP_JSET_K, 5, 0, 0x80U >> (handshake_stream_bit % 8)},
+        {NET_BPF_JMP_JSET_K, 5, 0, 0x80U >> MODULO_2(handshake_stream_bit, 8)},
         // 4: A = 32 bits that end with the connection id
         {NET_BPF_LD_W_ABS, 0, 0, word_byte},
         // 5-6: A = slot

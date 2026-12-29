@@ -134,12 +134,6 @@ struct ModelInstanceLayout {
     uint32 size;             // total bytes per instance
 };
 
-CONSTEXPR FORCE_INLINE
-uint32 model_align_instance(uint32 offset, uint32 alignment) NO_EXCEPT
-{
-    return (offset + alignment - 1) & ~(alignment - 1);
-}
-
 // Returns false if a referenced skeleton is not in the library (-> load the dependency first)
 bool model_instance_layout(const ModelFile* model, const ModelLibrary* lib, ModelInstanceLayout* layout) NO_EXCEPT
 {
@@ -160,20 +154,20 @@ bool model_instance_layout(const ModelFile* model, const ModelLibrary* lib, Mode
     layout->layers_offset = offset;
     offset += sizeof(ModelAnimationLayer) * layout->layer_count;
 
-    offset = model_align_instance(offset, 16);
+    offset = ALIGN_UP(offset, 16);
     layout->pose_offset = offset;
     offset += sizeof(ModelTransform) * layout->bone_count;
 
-    offset = model_align_instance(offset, 64);
+    offset = ALIGN_UP(offset, 64);
     layout->matrices_offset = offset;
     offset += sizeof(f32) * 16 * layout->bone_count;
 
-    offset = model_align_instance(offset, 16);
+    offset = ALIGN_UP(offset, 16);
     layout->state_offset = offset;
     offset += model->state_size;
 
     // Instances are often stored in arrays -> keep every instance cache line aligned
-    layout->size = model_align_instance(offset, 64);
+    layout->size = ALIGN_UP(offset, 64);
 
     return true;
 }

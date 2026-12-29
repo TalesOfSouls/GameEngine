@@ -217,7 +217,7 @@ void particle_spell_status(ParticleSpell* const spell) NO_EXCEPT
                 for (int32 i = 0; particle_spell_stream(spell, 1, 0.8f * state->rate, 1.5f, i, &part); ++i) {
                     v3_f32 position = particle_spell_body(part.hash, height);
                     position = { 1.4f * position.x, 0.5f * position.y + 0.8f * part.age, 1.8f * position.z };
-                    if (part.number % 4 == 0) {
+                    if (MODULO_2(part.number, 4) == 0) {
                         particle_spell_pen(spell, part.t, 1.2f);
                         particle_spell_glow(spell, position, 0.06f, particle_spell_bell(part.t, 0.2f, 0.5f));
                     } else {
@@ -310,7 +310,7 @@ void particle_spell_status(ParticleSpell* const spell) NO_EXCEPT
                     v3_f32 points[POINTS];
                     for (int32 k = 0; k < POINTS; ++k) {
                         const f32 t = (f32) k / (f32) (POINTS - 1);
-                        const f32 away = 1.0f - particle_spell_ease(particle_spell_ramp(t, 0.0f, 0.5f));
+                        const f32 away = 1.0f - anim_ease_out_quad(particle_spell_ramp(t, 0.0f, 0.5f));
                         points[k] = vec3_cylindrical(
                             angle + (i & 1 ? 3.6f : -3.6f) * t, radius * (0.55f + 1.1f * away),
                             0.04f + 0.10f * sinf(6.0f * t) * away

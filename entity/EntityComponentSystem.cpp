@@ -35,24 +35,6 @@ void ecs_create(
     );
 }
 
-inline
-void ecs_entity_type_create(ChunkMemory* ec, BufferMemory* const buf, int32 chunk_size, int32 count)
-{
-    ASSERT_TRUE(chunk_size);
-
-    chunk_init(ec, buf, count, chunk_size, ASSUMED_CACHE_LINE_SIZE);
-    //mutex_init(&ec->mtx, NULL);
-}
-
-inline
-void ecs_component_type_create(ChunkMemory* ec, BufferMemory* const buf, int32 chunk_size, int32 count)
-{
-    ASSERT_TRUE(chunk_size);
-
-    chunk_init(ec, buf, count, chunk_size, ASSUMED_CACHE_LINE_SIZE);
-    //mutex_init(&ec->mtx, NULL);
-}
-
 // @bug using 64 as fixed value might be wrong
 Entity* ecs_get_entity(EntityComponentSystem* ecs, int32 entity_id)
 {

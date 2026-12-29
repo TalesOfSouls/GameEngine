@@ -178,7 +178,7 @@ inline
 void particle_skill_whirlpool(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.12f))
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.12f))
         * (1.0f - particle_spell_ramp(cast->t, 0.88f, 1.0f));
     for (int32 i = 0; i < 3; ++i) {
         particle_spell_pen(spell, 1.0f - 0.4f * (f32) i, 0.6f);
@@ -229,7 +229,7 @@ inline
 void particle_skill_water_prison(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.4f));
+    const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.4f));
     const f32 burst = 0.86f * state->life;
     const v3_f32 center = { 0.0f, 0.55f * state->height + 0.04f * particle_wave(spell->time, 0.5f, 0.0f), 0.0f };
     if (cast->age < burst) {

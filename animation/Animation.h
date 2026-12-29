@@ -20,6 +20,13 @@ f32 smoothstep(f32 t) NO_EXCEPT
     return t * t * (3 - 2 * t);
 }
 
+// Smooth transition from 0 (x <= edge0) to 1 (x >= edge1)
+CONSTEXPR FORCE_INLINE
+f32 smoothstep(f32 edge0, f32 edge1, f32 x) NO_EXCEPT
+{
+    return smoothstep(oms_clamp(oms_inverse_lerp(edge0, edge1, x), 0.0f, 1.0f));
+}
+
 CONSTEXPR FORCE_INLINE
 f32 anim_discrete(f32 t) NO_EXCEPT
 {

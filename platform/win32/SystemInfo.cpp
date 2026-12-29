@@ -694,7 +694,7 @@ void ram_info_get(RamInfo* const info) {
     MEMORYSTATUSEX statex;
     statex.dwLength = sizeof(statex);
     GlobalMemoryStatusEx(&statex);
-    info->memory = (uint32) (statex.ullTotalPhys / (1024 * 1024));
+    info->memory = (uint32) (statex.ullTotalPhys >> div_pow2(MEGABYTE));
 }
 
 /**
@@ -893,7 +893,7 @@ int32 gpu_info_get(GpuInfo*const  info, int32 limit = 3) {
             adapter_description.Description,
             (int32) ARRAY_COUNT(info[i].name) - 1
         );
-        info[i].vram = (uint32) (adapter_description.DedicatedVideoMemory / (1024 * 1024));
+        info[i].vram = (uint32) (adapter_description.DedicatedVideoMemory >> div_pow2(MEGABYTE));
 
         adapter->Release();
         ++i;

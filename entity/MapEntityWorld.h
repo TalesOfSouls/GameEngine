@@ -164,7 +164,7 @@ void map_entity_world_init(
 ) NO_EXCEPT
 {
     const size_t slot_size = ALIGN_UP(sizeof(int32) * slot_count, 64);
-    ASSERT_TRUE(size > slot_size && (size - slot_size) / 2 < UINT32_MAX);
+    ASSERT_TRUE(size > slot_size && ((size - slot_size) >> div_pow2(2)) < UINT32_MAX);
 
     *world = {};
     world->of_slot = (int32 *) memory;
@@ -173,7 +173,7 @@ void map_entity_world_init(
         world->of_slot[i] = -1;
     }
 
-    world->buffer_size = (uint32) ((size - slot_size) / 2) & ~63U;
+    world->buffer_size = (uint32) ((size - slot_size) >> div_pow2(2)) & ~63U;
     world->buffers[0] = memory + slot_size;
     world->buffers[1] = world->buffers[0] + world->buffer_size;
     world->entities = (MapEntity *) world->buffers[0];

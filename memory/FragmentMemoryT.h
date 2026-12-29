@@ -50,7 +50,7 @@ void fragment_alloc(
     PROFILE_DEBUG(PROFILE_FRAGMENT_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating FragmentMemoryT");
 
@@ -87,7 +87,7 @@ void fragment_alloc(
     PROFILE_DEBUG(PROFILE_FRAGMENT_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating FragmentMemoryT");
 

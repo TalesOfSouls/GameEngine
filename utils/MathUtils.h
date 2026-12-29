@@ -121,4 +121,46 @@ f64 rsqrt_approx(f64 a) NO_EXCEPT
     return x;
 }
 
+/**
+ * Closest value of a grid
+ *
+ * @param f32 value     Value
+ * @param f32 step      Distance between two values of the grid
+ * @param f32 offset    Offset of the grid
+ *
+ * @return f32
+ */
+FORCE_INLINE
+f32 grid_snap(f32 value, f32 step, f32 offset = 0.0f) NO_EXCEPT
+{
+    return (f32) round_to_int32((value - offset) / step) * step + offset;
+}
+
+/**
+ * Grows a rectangle by another one (x0, y0, x1, y1 exclusive, empty = x0 >= x1 or y0 >= y1)
+ *
+ * @param int32*        rect    Rectangle
+ * @param const int32*  add     Added rectangle
+ *
+ * @return void
+ */
+inline
+void rect_union(int32* const __restrict rect, const int32* const __restrict add) NO_EXCEPT
+{
+    if (add[0] >= add[2] || add[1] >= add[3]) {
+        return;
+    }
+
+    if (rect[0] >= rect[2] || rect[1] >= rect[3]) {
+        memcpy(rect, add, 4 * sizeof(int32));
+
+        return;
+    }
+
+    rect[0] = oms_min(rect[0], add[0]);
+    rect[1] = oms_min(rect[1], add[1]);
+    rect[2] = oms_max(rect[2], add[2]);
+    rect[3] = oms_max(rect[3], add[3]);
+}
+
 #endif

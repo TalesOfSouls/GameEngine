@@ -205,7 +205,7 @@ void particle_shape_ground_area(
     particle_spell_ground(
         spell,
         { 0.0f, 2.0f * PARTICLE_SPELL_GROUND, distance },
-        1.1f * state->spread * particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.35f)),
+        1.1f * state->spread * anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.35f)),
         6.0f * particle_random(cast->hash, 1),
         1.0f,
         0.9f * fade,
@@ -244,7 +244,7 @@ inline
 void particle_shape_shield(ParticleSpell* const spell, const ParticleSpellPart* const cast, int32 element) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.45f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.45f));
     const f32 fade = particle_skill_fade(cast, 0.88f);
     const f32 radius = state->spread;
     const v3_f32 center = { 0.0f, 0.75f * radius, 0.0f };
@@ -259,7 +259,7 @@ void particle_shape_shield(ParticleSpell* const spell, const ParticleSpellPart* 
         sphere->opacity *= fade;
         particle_shape_part_start(spell, &part, {}, { 0.0f, 0.0f, 0.0f, 1.0f }, 1.0f, cast->age);
         particle_spell_shield(&part.spell);
-        particle_shape_part_end(spell, &part);
+        particle_shape_element_end(spell, &part.spell);
     }
 
     // Rings of pieces around the body, the middle one turns into the other direction

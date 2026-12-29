@@ -91,7 +91,7 @@ uint64 hash_polynomial_rolling(const char* str) NO_EXCEPT
     while (*str) {
         hash = (hash + (*str - 'a' + 1) * p_pow) % m;
         p_pow = (p_pow * p) % m;
-        str++;
+        ++str;
     }
 
     return hash;
@@ -107,7 +107,7 @@ uint64 hash_fnv1a(const char* str) NO_EXCEPT
     while (*str) {
         hash ^= (byte) *str;
         hash *= FNV_PRIME;
-        str++;
+        ++str;
     }
 
     return hash;
@@ -140,6 +140,23 @@ uint32 hash_fnv1a_32(const char* str) NO_EXCEPT
     }
 
     return hash;
+}
+
+// Same as above but never 0, for ids where 0 is reserved (no name, empty slot). The hash 0 is mapped to 1
+CONSTEXPR inline
+uint32 hash_fnv1a_32_nonzero(const char* str, int32 length) NO_EXCEPT
+{
+    const uint32 hash = hash_fnv1a_32(str, length);
+
+    return hash ? hash : 1;
+}
+
+CONSTEXPR inline
+uint32 hash_fnv1a_32_nonzero(const char* str) NO_EXCEPT
+{
+    const uint32 hash = hash_fnv1a_32(str);
+
+    return hash ? hash : 1;
 }
 
 // Same as above for binary data
@@ -195,7 +212,7 @@ uint32 hash_murmur3_32(const byte* key, size_t len, uint32 seed = 0) NO_EXCEPT
     uint32 k;
 
     // Process 32-bit blocks (4 bytes at a time)
-    for (size_t i = 0; i < len / 4; ++i) {
+    for (size_t i = 0; i < (len >> div_pow2(4)); ++i) {
         // Get 4 bytes from the key
         k = *(uint32 *) (key + i * 4);
 
@@ -213,13 +230,13 @@ uint32 hash_murmur3_32(const byte* key, size_t len, uint32 seed = 0) NO_EXCEPT
     k = 0;
     switch (len & 3) {
         case 3:
-            k ^= key[len / 4 * 4 + 2] << 16;
+            k ^= key[(len >> div_pow2(4)) * 4 + 2] << 16;
             FALLTHROUGH;
         case 2:
-            k ^= key[len / 4 * 4 + 1] << 8;
+            k ^= key[(len >> div_pow2(4)) * 4 + 1] << 8;
             FALLTHROUGH;
         case 1:
-            k ^= key[len / 4 * 4];
+            k ^= key[(len >> div_pow2(4)) * 4];
             k *= 0xcc9e2d51;
             k = ROTL32(k, 15);
             k *= 0x1b873593;
@@ -244,7 +261,7 @@ uint64 hash_murmur3_64(const void* key, size_t len, uint64 seed = 0) NO_EXCEPT
     const uint64 c2 = 0x4cf5ad432745937fULL;
 
     const byte* data = (const byte*) key;
-    const size_t nblocks = len / 16;
+    const size_t nblocks = len >> div_pow2(16);
 
     uint64 h1 = seed;
     uint64 h2 = seed;
@@ -416,7 +433,7 @@ uint64 hash_polynomial_rolling_seeded(const char* str, int32 seed) NO_EXCEPT
     while (*str) {
         hash = (hash + (*str - 'a' + 1) * p_pow) % m;
         p_pow = (p_pow * p) % m;
-        str++;
+        ++str;
     }
 
     return hash ^ HASH_SEED_MIX(seed);
@@ -432,7 +449,7 @@ uint64 hash_fnv1a_seeded(const char* str, int32 seed) NO_EXCEPT
     while (*str) {
         hash ^= (byte) *str;
         hash *= FNV_PRIME;
-        str++;
+        ++str;
     }
 
     return hash ^ HASH_SEED_MIX(seed);

@@ -833,6 +833,73 @@ void gpuapi_renderbuffer_delete(uint32* const rbo) NO_EXCEPT
     *rbo = 0;
 }
 
+/**
+ * Attaches a depth buffer to a framebuffer
+ *
+ * @param uint32    fbo     Framebuffer id
+ * @param uint32*   rbo     Renderbuffer id (value gets updated)
+ * @param v2_int32  dim     Buffer/screen dimensions
+ * @param int32     samples MSAA sample count (0 or 1 for no MSAA)
+ *
+ * @return void
+ */
+inline
+void gpuapi_framebuffer_attach_depth(uint32 fbo, uint32* rbo, v2_int32 dim, int32 samples) NO_EXCEPT
+{
+    if (!*rbo) {
+        *rbo = gpuapi_renderbuffer_generate();
+    }
+
+    if (samples > 1) {
+        glNamedRenderbufferStorageMultisample(*rbo, samples, GL_DEPTH24_STENCIL8, dim.width, dim.height);
+    } else {
+        glNamedRenderbufferStorage(*rbo, GL_DEPTH24_STENCIL8, dim.width, dim.height);
+    }
+
+    glNamedFramebufferRenderbuffer(fbo, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, *rbo);
+}
+
+// Deletes the render target of a full screen pass
+inline
+void gpuapi_post_target_delete(OpenGLFramebufferData* const target) NO_EXCEPT
+{
+    gpuapi_framebuffer_delete(&target->fbo);
+    gpuapi_texture_delete(&target->color_textures[0]);
+    gpuapi_renderbuffer_delete(&target->rbo);
+
+    ZERO_PTR(target);
+}
+
+/**
+ * (Re-)creates the render target of a full screen pass
+ * Linear RGBA16F: the passes work in linear light, 8 bit linear would show banding in dark areas
+ *
+ * @param OpenGLFramebufferData*    target  Render target
+ * @param v2_f32                    dim     Size in pixels
+ * @param const char*               name    Debug label
+ *
+ * @return void
+ */
+inline
+void gpuapi_post_target_create(
+    OpenGLFramebufferData* const target, v2_f32 dim, MAYBE_UNUSED const char* const name
+) NO_EXCEPT
+{
+    gpuapi_post_target_delete(target);
+
+    target->color_attachment_count = 1;
+    target->width = (int32) dim.width;
+    target->height = (int32) dim.height;
+    target->color_textures[0] = gpuapi_texture_create_2d(
+        GL_RGBA16F, target->width, target->height, GL_LINEAR, GL_CLAMP_TO_EDGE
+    );
+    target->fbo = gpuapi_framebuffer_generate(target->color_textures[0]);
+
+    LABEL_GPU_API(target->fbo, GL_FRAMEBUFFER, name);
+    LABEL_GPU_API(target->color_textures[0], GL_TEXTURE, name);
+    ASSERT_GPU_API();
+}
+
 FORCE_INLINE
 void gpuapi_buffer_update_legacy(uint32 vbo, int32 size, const void* data) NO_EXCEPT
 {
@@ -988,6 +1055,46 @@ void gpuapi_binds_restore(int fbo, int* viewport) NO_EXCEPT
 {
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint) fbo);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+}
+
+/**
+ * Sets up an attribute of the first vertex buffer of a vertex array
+ *
+ * @param uint32    vao             Vertex array
+ * @param uint32    location        Attribute location
+ * @param int32     offset          Byte offset in the vertex, -1 = the layout doesn't contain the attribute
+ * @param int32     component_count Components of the attribute (1 - 4)
+ * @param GLenum    type            Component type
+ * @param bool      normalized      Normalized integer
+ * @param bool      integer         Integer attribute (no conversion to float)
+ *
+ * @return void
+ */
+inline
+void gpuapi_vertex_array_attribute(
+    uint32 vao, uint32 location, int32 offset,
+    int32 component_count, GLenum type, bool normalized, bool integer
+) NO_EXCEPT
+{
+    if (offset < 0) {
+        return;
+    }
+
+    glEnableVertexArrayAttrib(vao, location);
+    if (integer) {
+        glVertexArrayAttribIFormat(vao, location, component_count, type, (GLuint) offset);
+    } else {
+        glVertexArrayAttribFormat(
+            vao,
+            location,
+            component_count,
+            type,
+            normalized ? GL_TRUE : GL_FALSE,
+            (GLuint) offset
+        );
+    }
+
+    glVertexArrayAttribBinding(vao, location, 0);
 }
 
 #endif

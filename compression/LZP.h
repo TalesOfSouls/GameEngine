@@ -182,7 +182,7 @@ uint32 lzp3_decode(const byte* __restrict in, size_t length, byte* __restrict ou
             const int32 match_position = in[i + 1];
             const int32 match_length = in[i + 2];
 
-            for (int32 j = 0; j < match_length; j++) {
+            for (int32 j = 0; j < match_length; ++j) {
                 out[out_size++] = window[MODULO_2(match_position + j, 4096)];
             }
 

@@ -54,7 +54,7 @@ void crc32_table_fill(uint32* table) NO_EXCEPT
 
     do {
         table[index] = index;
-        for(z = 8; z; z--) {
+        for(z = 8; z; --z) {
             table[index] = (table[index] & 1)
                 ? (table[index] >> 1) ^ 0xEDB88320
                 : table[index] >> 1;

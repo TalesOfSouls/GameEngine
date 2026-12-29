@@ -375,7 +375,7 @@ struct ModelSocket {
 struct ModelEmitter {
     uint32 name;
 
-    // Name hash of the kind of emitter (e.g. model_hash("light")), defined by the app
+    // Name hash of the kind of emitter (e.g. hash_fnv1a_32_nonzero("light")), defined by the app
     uint32 type;
 
     // Bone name hash, 0 = model origin
@@ -578,27 +578,6 @@ struct ModelFile {
     v3_f32 bounds_min;
     v3_f32 bounds_max;
 };
-
-/////////////////////////////////////////////////////////////
-// Hash
-/////////////////////////////////////////////////////////////
-
-// FNV-1a 32 bit, 0 is reserved for "no name" -> mapped to 1
-CONSTEXPR FORCE_INLINE
-uint32 model_hash(const char* str, int32 length) NO_EXCEPT
-{
-    const uint32 hash = hash_fnv1a_32(str, length);
-
-    return hash ? hash : 1;
-}
-
-CONSTEXPR FORCE_INLINE
-uint32 model_hash(const char* str) NO_EXCEPT
-{
-    const uint32 hash = hash_fnv1a_32(str);
-
-    return hash ? hash : 1;
-}
 
 /////////////////////////////////////////////////////////////
 // Lookup helpers
@@ -884,7 +863,9 @@ bool model_from_archive_data(const byte* data, uint64 size, uint64 uncompressed,
     }
 
     byte* const memory = file->data;
-    if (!memory || lz4_decode(data, size, memory) != uncompressed) {
+    if (!memory
+        || lz4_decode_safe(data, (uint32) size, memory, (uint32) uncompressed) != (int64) uncompressed
+    ) {
         return false;
     }
 

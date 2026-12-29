@@ -148,7 +148,7 @@ void gpuapi_info_get(GpuInfo* info, VkPhysicalDevice device) {
             totalVRAM += memProps.memoryHeaps[i].size;
         }
     }
-    info->vram = (uint32) (totalVRAM / (1024 * 1024));
+    info->vram = (uint32) (totalVRAM >> div_pow2(MEGABYTE));
 
     info->alignment = (uint32) props.limits.minUniformBufferOffsetAlignment;
 

@@ -88,7 +88,7 @@ void particle_shape_beam(
         );
         part.spell.size = scale;
         particle_spell_beam(&part.spell);
-        particle_shape_part_end(spell, &part);
+        particle_shape_element_end(spell, &part.spell);
 
         // A thick beam has round ends + a soft border
         if (scale >= PARTICLE_SHAPE_ORB_SIZE && variant != PARTICLE_BEAM_LIGHTNING) {
@@ -334,7 +334,7 @@ void particle_shape_wall(
         const f32 x = -half + ((f32) i + 0.5f) * step;
 
         // It grows from the middle to both sides
-        const f32 up = particle_spell_ease(particle_spell_ramp(
+        const f32 up = anim_ease_out_quad(particle_spell_ramp(
             cast->age,
             0.5f * fabsf(x) / half,
             0.5f * fabsf(x) / half + 0.3f

@@ -39,9 +39,16 @@
  */
 #include "tests/math/EvaluatorTest.cpp"
 #include "tests/math/MatrixTest.cpp"
+#include "tests/math/RayTest.cpp"
+#include "tests/input/KeyNamesTest.cpp"
+#include "tests/color/ColorSpaceTest.cpp"
+#include "tests/entity/voxel/VoxelSpaceTest.cpp"
+#include "tests/noise/HashNoiseTest.cpp"
 #include "tests/hash/HashTest.cpp"
+#include "tests/sort/SortTest.cpp"
 #include "tests/video/VideoTest.cpp"
 #include "tests/compression/HuffmanTest.cpp"
+#include "tests/compression/LZ4Test.cpp"
 #include "tests/encoding/HexTest.cpp"
 #include "tests/encryption/EncryptionTest.cpp"
 #include "tests/network/NetTest.cpp"
@@ -104,6 +111,7 @@
 
 // Particles
 #include "tests/light/LightLimitTest.cpp"
+#include "tests/light/DynamicLightTest.cpp"
 #include "tests/particle/ParticleEmitterTest.cpp"
 
 // Entities + collision
@@ -153,12 +161,21 @@ int main() {
     // Math
     MathEvaluatorTest();
     MathMatrixTest();
+    MathRayTest();
+    InputKeyNamesTest();
+    ColorSpaceTest();
+    VoxelSpaceTest();
+    HashNoiseTest();
+
+    // Sort
+    SortSortTest();
 
     // Hash
     HashUtilsTest();
 
     // Compression
     CompressionHuffmanTest();
+    CompressionLZ4Test();
 
     // Encoding
     EncodingHexTest();
@@ -224,6 +241,7 @@ int main() {
     // Pathfinding
     PathfindingJpsTest();
     LightLimitTest();
+    DynamicLightTest();
     ParticleEmitterTest();
     MapObjectTest();
     ListPoolTest();

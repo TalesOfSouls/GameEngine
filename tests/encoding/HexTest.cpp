@@ -66,6 +66,21 @@ static void test_hex_color()
     TEST_EQUALS_WITH_DELTA(color.a, 1.0f, 0.0001);
 }
 
+static void test_hex_decode_exact() {
+    byte out[4] = {};
+    const byte expected[4] = {0x01, 0xAB, 0xFF, 0x20};
+
+    TEST_TRUE(hex_decode_exact("01abFF20", out, sizeof(out)));
+    TEST_MEMORY_EQUALS(out, expected, sizeof(out));
+
+    // Too short, too long, empty and invalid
+    TEST_FALSE(hex_decode_exact("01abFF", out, sizeof(out)));
+    TEST_FALSE(hex_decode_exact("01abFF2", out, sizeof(out)));
+    TEST_FALSE(hex_decode_exact("01abFF2030", out, sizeof(out)));
+    TEST_FALSE(hex_decode_exact("", out, sizeof(out)));
+    TEST_FALSE(hex_decode_exact("01abFFxx", out, sizeof(out)));
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -77,6 +92,7 @@ int main() {
     TEST_INIT(64);
 
     TEST_RUN(test_hex_encode_decode);
+    TEST_RUN(test_hex_decode_exact);
     TEST_RUN(test_hex_int);
     TEST_RUN(test_hex_color);
 

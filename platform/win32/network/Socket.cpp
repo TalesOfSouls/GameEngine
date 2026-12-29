@@ -220,7 +220,7 @@ bool network_has_ipv6_default_route() NO_EXCEPT
 
     bool found = false;
 
-    for (ULONG i = 0; i < table->NumEntries; i++) {
+    for (ULONG i = 0; i < table->NumEntries; ++i) {
         const MIB_IPFORWARD_ROW2* row = &table->Table[i];
 
         // DestinationPrefix = ::

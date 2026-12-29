@@ -75,7 +75,7 @@ void fragment_alloc(
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(count);
     ASSERT_TRUE(max_count >= count);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating FragmentMemory");
 
@@ -115,7 +115,7 @@ void fragment_alloc(
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(count);
     ASSERT_TRUE(max_count >= count);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating FragmentMemory");
 

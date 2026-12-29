@@ -124,7 +124,7 @@ void gpuapi_info_get(GpuInfo* __restrict info, ID3D12Device* __restrict device) 
 
                 //sprintf_fast(info->vendor, sizeof(info->vendor) - 1, "%04X", desc.VendorId);
 
-                info->vram = (uint32) (desc.DedicatedVideoMemory / (1024 * 1024));
+                info->vram = (uint32) (desc.DedicatedVideoMemory >> div_pow2(MEGABYTE));
             }
 
             adapter->Release();

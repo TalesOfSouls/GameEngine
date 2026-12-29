@@ -130,4 +130,28 @@ void ui_window_cache(
     }
 }
 
+/**
+ * Shows/hides a window, a shown window is drawn in front of the other elements (the cursor stays in front)
+ *
+ * @param UILayout* layout  UI layout
+ * @param int32     window  Window offset
+ * @param bool      visible Visibility
+ *
+ * @return void
+ */
+inline
+void ui_window_show(UILayout* const layout, int32 window, bool visible) NO_EXCEPT
+{
+    if (ui_element_visibility_set(layout, window, visible) && visible) {
+        ui_element_move_to_front(layout, ui_element_get(layout, window));
+    }
+}
+
+// Offset 0 = no window
+FORCE_INLINE
+bool ui_window_is_visible(const UILayout* const layout, int32 window) NO_EXCEPT
+{
+    return window && !(ui_element_get(layout, window)->state & UI_STATE_HIDDEN);
+}
+
 #endif

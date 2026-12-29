@@ -12,7 +12,7 @@
 CONSTEXPR inline
 void encrypt_xor(char* input, char key) NO_EXCEPT
 {
-    for (int32 i = 0; input[i] != '\0'; i++) {
+    for (int32 i = 0; input[i] != '\0'; ++i) {
         input[i] ^= key;
     }
 }
@@ -20,7 +20,7 @@ void encrypt_xor(char* input, char key) NO_EXCEPT
 CONSTEXPR inline
 void decrypt_xor(char* input, char key) NO_EXCEPT
 {
-    for (int32 i = 0; input[i] != '\0'; i++) {
+    for (int32 i = 0; input[i] != '\0'; ++i) {
         input[i] ^= key;
     }
 }

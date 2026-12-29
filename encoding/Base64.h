@@ -147,11 +147,11 @@ size_t base64_decode(const wchar_t* __restrict encoded_data, wchar_t* __restrict
     int padding = 0;
 
     if (encoded_length >= 1 && encoded_data[encoded_length - 1] == L'=') {
-        padding++;
-        output_length--;
+        ++padding;
+        --output_length;
         if (encoded_length >= 2 && encoded_data[encoded_length - 2] == L'=') {
-            padding++;
-            output_length--;
+            ++padding;
+            --output_length;
         }
     }
 

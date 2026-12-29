@@ -158,7 +158,7 @@ void particle_skill_claws(ParticleSpell* const spell, const ParticleSpellPart* c
         particle_spell_sprite(
             spell,
             center,
-            1.15f * spell->radius * (0.7f + 0.4f * particle_spell_ease(t)),
+            1.15f * spell->radius * (0.7f + 0.4f * anim_ease_out_quad(t)),
             turn,
             0.6f * (1.0f - t),
             PARTICLE_SPRITE_CLAW
@@ -167,7 +167,7 @@ void particle_skill_claws(ParticleSpell* const spell, const ParticleSpellPart* c
         particle_spell_sprite(
             spell,
             center,
-            spell->radius * (0.7f + 0.4f * particle_spell_ease(t)),
+            spell->radius * (0.7f + 0.4f * anim_ease_out_quad(t)),
             turn,
             1.0f - t * t,
             PARTICLE_SPRITE_CLAW
@@ -241,7 +241,7 @@ inline
 void particle_skill_dash(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 way = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.35f));
+    const f32 way = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.35f));
     const f32 fade = particle_skill_fade(cast, 0.35f);
 
     // Copies of the figure along the way
@@ -307,7 +307,7 @@ void particle_skill_war_cry(ParticleSpell* const spell, const ParticleSpellPart*
         }
 
         // Sound waves out of the mouth + along the ground
-        const f32 way = particle_spell_ease(t);
+        const f32 way = anim_ease_out_quad(t);
         particle_spell_pen(spell, t, 1.2f);
         particle_spell_plane(
             spell,
@@ -472,7 +472,7 @@ inline
 void particle_skill_ballista(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 rise = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.08f));
+    const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.08f));
     const f32 fade = particle_skill_fade(cast, 0.92f);
     const f32 beat = oms_max(cast->age - 0.6f, 0.0f) * 1.25f;
     const f32 t = beat - floorf(beat);
@@ -694,7 +694,7 @@ void particle_skill_keg_smash(ParticleSpell* const spell, const ParticleSpellPar
     particle_spell_ground(
         spell,
         { 0.0f, 0.0f, target.z },
-        spell->radius * particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.4f)) + 0.01f,
+        spell->radius * anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.4f)) + 0.01f,
         0.3f,
         0.0f,
         0.9f * fade,

@@ -103,8 +103,8 @@ void service_client_close(ServiceClient* const __restrict client) NO_EXCEPT
 /**
  * Send one request and wait for the response (lock must be held)
  *
- * Works on binary payloads: the caller packs the request (<packet>_write()) and unpacks the response
- * (<packet>_read()).
+ * Works on binary payloads: the caller packs the request (net_payload_write()) and unpacks the response
+ * (net_payload_read()).
  *
  * @param ServiceClient*    client          Client
  * @param uint8             operation       Operation of the host's internal socket (e.g. ServiceOperation)
@@ -200,7 +200,7 @@ bool service_client_handshake_locked(
     client->ready = false;
 
     byte packet[SERVICE_MAX_PAYLOAD_SIZE];
-    const uint16 packet_size = service_handshake_request_write(packet, request);
+    const uint16 packet_size = net_payload_write(packet, request);
 
     byte reply[SERVICE_MAX_PAYLOAD_SIZE];
     int32 reply_size = 0;
@@ -209,7 +209,7 @@ bool service_client_handshake_locked(
     if (!packet_size
         || !service_client_request_locked(client, SERVICE_OP_HANDSHAKE, packet, packet_size, reply, &reply_size, &status)
         || status != SERVICE_STATUS_OK
-        || !service_handshake_response_read(reply, reply_size, response)
+        || !net_payload_read(reply, reply_size, response)
     ) {
         return false;
     }
@@ -244,7 +244,7 @@ bool service_client_heartbeat_locked(
     request.state = state;
 
     byte packet[SERVICE_MAX_PAYLOAD_SIZE];
-    const uint16 packet_size = service_heartbeat_request_write(packet, &request);
+    const uint16 packet_size = net_payload_write(packet, &request);
 
     byte reply[SERVICE_MAX_PAYLOAD_SIZE];
     int32 reply_size = 0;
@@ -254,7 +254,7 @@ bool service_client_heartbeat_locked(
     if (!packet_size
         || !service_client_request_locked(client, SERVICE_OP_HEARTBEAT, packet, packet_size, reply, &reply_size, &status)
         || status != SERVICE_STATUS_OK
-        || !service_heartbeat_response_read(reply, reply_size, &response)
+        || !net_payload_read(reply, reply_size, &response)
     ) {
         client->ready = false;
 

@@ -6,6 +6,7 @@
 #include "../gpuapi/RenderUtils.h"
 #include "../camera/Camera.cpp"
 #include "../utils/SimpleStringUtils.h"
+#include "../utils/StringUtils.h"
 #include "attribute/UIAttributeDimension.cpp"
 #include "attribute/UIAttributeBorder.cpp"
 #include "UIAlignment.h"
@@ -113,37 +114,6 @@ const char* ui_select_search_text(const UILayout* const __restrict layout, const
         : "";
 }
 
-// Case insensitive (ascii) "contains"
-CONSTEXPR static inline
-bool ui_text_contains_case_insensitive(const char* __restrict text, const char* const __restrict search) NO_EXCEPT
-{
-    if (!*search) {
-        return true;
-    }
-
-    for (; *text; ++text) {
-        const char* a = text;
-        const char* b = search;
-
-        while (*a && *b) {
-            const char ca = (*a >= 'A' && *a <= 'Z') ? (char) (*a + 32) : *a;
-            const char cb = (*b >= 'A' && *b <= 'Z') ? (char) (*b + 32) : *b;
-            if (ca != cb) {
-                break;
-            }
-
-            ++a;
-            ++b;
-        }
-
-        if (!*b) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 /**
  * Index of the option in the n-th row of the filtered list
  *
@@ -158,7 +128,7 @@ int32 ui_select_filtered_option(const UILayout* const __restrict layout, const U
 
     const char* const search = ui_select_search_text(layout, select);
     for (int32 i = 0; i < select->option_count; ++i) {
-        if (ui_text_contains_case_insensitive(ui_select_option_string(layout, select, i).str, search) && row-- == 0) {
+        if (str_contains_caseless(ui_select_option_string(layout, select, i).str, search) && row-- == 0) {
             return i;
         }
     }
@@ -180,7 +150,7 @@ int32 ui_select_filtered_count(const UILayout* const __restrict layout, const UI
 
     int32 count = 0;
     for (int32 i = 0; i < select->option_count; ++i) {
-        count += ui_text_contains_case_insensitive(ui_select_option_string(layout, select, i).str, search);
+        count += str_contains_caseless(ui_select_option_string(layout, select, i).str, search);
     }
 
     return count;
@@ -547,7 +517,7 @@ void ui_option_list_cache(
     int32 row = 0;
     for (int32 option = 0; select->options && option < select->option_count && row <= last_row; ++option) {
         const char* const text = ui_select_option_string(layout, select, option).str;
-        if (!ui_text_contains_case_insensitive(text, search) || row++ < first_row) {
+        if (!str_contains_caseless(text, search) || row++ < first_row) {
             continue;
         }
 

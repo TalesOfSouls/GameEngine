@@ -509,6 +509,23 @@ static void test_types_rounding_and_div() {
     TEST_EQUALS(floor_div(-7, 3), -3);
     TEST_EQUALS(floor_div(7, -3), -2);
     TEST_EQUALS(floor_div(-6, 3), -2);
+
+    // The remainder belongs to floor_div and is never negative
+    bool is_valid = true;
+    for (int32 i = -100; i <= 100; ++i) {
+        const int32 mod = floor_mod(i, 16);
+        is_valid &= mod >= 0 && mod < 16 && floor_div(i, 16) * 16 + mod == i;
+    }
+    TEST_TRUE(is_valid);
+    TEST_EQUALS(floor_mod(-7, 3), 2);
+
+    for (f32 value = -20.0f; value <= 20.0f; value += 0.125f) {
+        is_valid &= floor_to_int32(value) == (int32) floorf(value);
+        is_valid &= round_to_int32(value) == (int32) floorf(value + 0.5f);
+    }
+    TEST_TRUE(is_valid);
+    TEST_EQUALS(floor_to_int32(-0.001f), -1);
+    TEST_EQUALS(round_to_int32(-0.5f), 0);
 }
 
 static void test_types_game_math() {

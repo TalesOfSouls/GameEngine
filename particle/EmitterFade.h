@@ -10,6 +10,7 @@
 #define COMS_PARTICLE_EMITTER_FADE_H
 
 #include "../stdlib/Stdlib.h"
+#include "../animation/Animation.h"
 #include <math.h>
 #include "ParticleConfig.h"
 
@@ -29,8 +30,7 @@ f32 particle_fade(f32 rest, f32 distance) NO_EXCEPT
 {
     const f32 length = oms_min(oms_max(distance * EMITTER_FADE, EMITTER_FADE_LENGTH_MIN), distance * EMITTER_FADE_MAX);
 
-    const f32 t = oms_clamp(rest / length, 0.0f, 1.0f);
-    const f32 smooth = t * t * (3.0f - 2.0f * t);
+    const f32 smooth = smoothstep(oms_clamp(rest / length, 0.0f, 1.0f));
 
     return smooth * smooth;
 }

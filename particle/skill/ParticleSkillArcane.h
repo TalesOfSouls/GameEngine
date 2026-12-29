@@ -28,10 +28,10 @@ void particle_skill_time_stop(ParticleSpell* const spell, const ParticleSpellPar
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 alpha = particle_spell_bell(cast->t, 0.08f, 0.12f);
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.35f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.35f));
 
     // The hands get slower + stop
-    const f32 hands = 0.35f * particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.5f));
+    const f32 hands = 0.35f * anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.5f));
     particle_spell_pen(spell, 0.6f, 1.1f);
     particle_spell_ground(spell, {}, spell->radius * open, 0.0f, hands, alpha, PARTICLE_SPRITE_CLOCK);
     particle_spell_pen(spell, 0.3f, 0.9f);
@@ -49,7 +49,7 @@ void particle_skill_time_stop(ParticleSpell* const spell, const ParticleSpellPar
 
     // Everything hangs in the air
     const int32 count = oms_min(particle_spell_amount(spell), 200);
-    const f32 way = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.3f));
+    const f32 way = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.3f));
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const v3_f32 position = particle_spell_in_area(
@@ -133,7 +133,7 @@ void particle_skill_levitate(ParticleSpell* const spell, const ParticleSpellPart
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 start = 0.25f * particle_random(h, 1);
-        const f32 rise = particle_spell_ease(particle_spell_ramp(cast->t, start, start + 0.3f)) * (1.0f - fall * fall);
+        const f32 rise = anim_ease_out_quad(particle_spell_ramp(cast->t, start, start + 0.3f)) * (1.0f - fall * fall);
         const f32 size = state->size_start * particle_spell_random(h, 2, 0.4f, 1.4f);
         v3_f32 position = particle_spell_in_area(
             spell,
@@ -211,7 +211,7 @@ void particle_skill_sigil(ParticleSpell* const spell, const ParticleSpellPart* c
     );
     if (age >= 0.0f) {
         const int32 count = oms_clamp(particle_spell_amount(spell), 1, 60);
-        const f32 open = particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.2f));
+        const f32 open = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.2f));
         for (int32 i = 0; i < count; ++i) {
             const uint32 h = particle_spell_hash(cast->hash, i);
             const v3_f32 foot = i & 1
@@ -238,7 +238,7 @@ inline
 void particle_skill_portal(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.12f))
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.12f))
         * (1.0f - particle_spell_ramp(cast->t, 0.92f, 1.0f));
     const v3_f32 center = { 0.0f, 0.55f * state->height, 0.0f };
     const v3_f32 front = { 0.0f, 0.0f, 1.0f };
@@ -295,7 +295,7 @@ void particle_skill_mirror_image(ParticleSpell* const spell, const ParticleSpell
 {
     const ParticleEmitterState* const state = spell->state;
     const f32 fade = particle_spell_bell(cast->t, 0.05f, 0.12f);
-    const f32 way = particle_spell_ease(particle_spell_ramp(cast->age, 0.0f, 0.5f));
+    const f32 way = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.0f, 0.5f));
     CONSTEXPR int32 IMAGES = 4;
     const int32 points = oms_clamp(particle_spell_amount(spell), 20, 160);
     for (int32 i = 0; i < IMAGES; ++i) {

@@ -95,32 +95,4 @@ int32 net_message_read(const byte* const __restrict in, int32 size, NetMessageHe
     return size - NET_MESSAGE_HEADER_SIZE;
 }
 
-/**
- * Copies a fixed size message payload
- *
- * Shorter payloads are zero filled (an older peer may send a shorter struct),
- * longer ones are truncated.
- *
- * @return bool False if the payload is smaller than min_size
- */
-inline
-bool net_message_payload(
-    const byte* const __restrict message,
-    int32 available,
-    void* const __restrict out,
-    uint16 size,
-    uint16 min_size
-) NO_EXCEPT
-{
-    if (available < (int32) min_size) {
-        return false;
-    }
-
-    const int32 copy = available < (int32) size ? available : (int32) size;
-    memset(out, 0, size);
-    memcpy(out, message + NET_MESSAGE_HEADER_SIZE, copy);
-
-    return true;
-}
-
 #endif

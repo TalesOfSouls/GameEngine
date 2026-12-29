@@ -9,7 +9,7 @@ void main() {
     vec4 info = texture2D(water, coord);
 
     /* make water look more "peaked" */
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 5; ++i) {
         coord += info.ba * 0.005;
         info = texture2D(water, coord);
     }

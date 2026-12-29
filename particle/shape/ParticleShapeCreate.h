@@ -310,7 +310,7 @@ void particle_spell_skill_cast(ParticleSpell* const spell) NO_EXCEPT
                     own->rate = oms_max(own->rate * detail, 1.0f);
                     particle_spell_skill_own(&part.spell);
                 }
-                particle_shape_part_end(spell, &part);
+                particle_shape_element_end(spell, &part.spell);
             }
         }
     }

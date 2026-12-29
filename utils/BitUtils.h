@@ -610,7 +610,7 @@ bool bit_write_bytes(BitWriter* const __restrict writer, const byte* const __res
         return !writer->overflow;
     }
 
-    if (bit_writer_bits(writer) / 8 + size > writer->capacity) {
+    if ((bit_writer_bits(writer) >> div_pow2(8)) + size > writer->capacity) {
         writer->overflow = true;
 
         return false;

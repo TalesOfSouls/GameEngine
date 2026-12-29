@@ -287,7 +287,7 @@ void particle_spell_skill_own(ParticleSpell* const spell, bool has_affinity = tr
     if (has_affinity) {
         particle_spell_skill_affinity(&part.spell);
     }
-    particle_shape_part_end(spell, &part);
+    particle_shape_element_end(spell, &part.spell);
 }
 
 #endif

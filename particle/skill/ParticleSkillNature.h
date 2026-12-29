@@ -54,7 +54,7 @@ void particle_skill_bloom(ParticleSpell* const spell, const ParticleSpellPart* c
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i);
         const f32 place = sqrtf(((f32) i + 0.5f) / (f32) count);
-        const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, 0.5f * place, 0.5f * place + 0.35f)) * fade;
+        const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, 0.5f * place, 0.5f * place + 0.35f)) * fade;
         const v3_f32 base = vec3_cylindrical((f32) i * 2.39996f, spell->radius * place, 0.0f);
         const f32 level = 0.32f * grow * particle_spell_random(h, 1, 0.5f, 1.0f);
         const v3_f32 top = { base.x + 0.05f * particle_wave(spell->time, 0.4f, particle_random(h, 2)), level, base.z };
@@ -223,7 +223,7 @@ void particle_skill_gust(ParticleSpell* const spell, const ParticleSpellPart* co
         const v3_f32 position = {
             particle_spell_random(h, 2, -1.0f, 1.0f) * spell->radius * (1.0f + 0.6f * t),
             0.15f + 1.3f * particle_random(h, 3) * t + 0.1f * sinf(9.0f * t),
-            state->height * particle_spell_ease(t)
+            state->height * anim_ease_out_quad(t)
         };
         const f32 alpha = particle_spell_bell(t, 0.1f, 0.4f);
         if (i % 3 == 0) {
@@ -253,7 +253,7 @@ void particle_skill_toxic_pods(ParticleSpell* const spell, const ParticleSpellPa
         const f32 age = cast->age - end;
         if (age < 0.0f) {
             // A pod swells until it bursts, its roots lie around it
-            const f32 grow = particle_spell_ease(particle_spell_ramp(cast->age, start, end));
+            const f32 grow = anim_ease_out_quad(particle_spell_ramp(cast->age, start, end));
             const f32 size = state->size_start * grow * (1.0f + 0.07f * particle_wave(
                 spell->time,
                 1.0f + 3.0f * grow,
@@ -286,7 +286,7 @@ void particle_skill_toxic_pods(ParticleSpell* const spell, const ParticleSpellPa
                 const f32 t = particle_spell_ramp(age, 0.0f, 1.3f);
                 const v3_f32 side = vec3_cylindrical(
                     particle_random(cloud, 1) * OMS_TWO_PI_F32,
-                    0.7f * particle_spell_ease(t),
+                    0.7f * anim_ease_out_quad(t),
                     0.3f + 0.4f * t
                 );
                 particle_spell_pen(spell, 0.7f, 0.6f);

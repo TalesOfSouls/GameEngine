@@ -90,7 +90,7 @@ void slot_animator_tick(SlotAnimator* const animator, f32 dt) NO_EXCEPT
 
 // Animation state of a visible object, input of the renderer
 struct SlotAnimationState {
-    // Slot name hash (e.g. model_hash("walk")), 0 = not driven: the idle slot is played with the frame time
+    // Slot name hash (e.g. hash_fnv1a_32_nonzero("walk")), 0 = not driven: the idle slot is played with the frame time
     uint32 slot;
 
     // Time in the animation [s] (the renderer wraps looping animations)

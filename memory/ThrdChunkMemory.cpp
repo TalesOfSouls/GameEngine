@@ -46,7 +46,7 @@ void chunk_init(
 {
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     element_size = (int32) thrd_chunk_size_element(element_size, alignment);
 
@@ -85,7 +85,7 @@ void chunk_alloc(ThrdChunkMemory* const buf, int32 capacity, int32 max_capacity,
     PROFILE_DEBUG(PROFILE_CHUNK_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating ChunkMemoryT");
 
@@ -119,7 +119,7 @@ void chunk_alloc(ThrdChunkMemory* const buf, MemoryArena* const mem, int32 capac
     PROFILE_DEBUG(PROFILE_CHUNK_ALLOC, (char *) NULL, PROFILE_FLAG_SHOULD_LOG);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating ChunkMemoryT");
 
@@ -156,7 +156,7 @@ void chunk_init(
 ) NO_EXCEPT
 {
     ASSERT_TRUE(capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     element_size = (int32) thrd_chunk_size_element(element_size, alignment);
 
@@ -215,7 +215,7 @@ void chunk_clear_bit_range(atomic<size_t>* free_words, int32 element, int32 elem
 
     while (remaining > 0) {
         const int32 free_index = pos >> div_pow2(sizeof(size_t) * 8);
-        const int32 bit_index = pos % (sizeof(size_t) * 8);
+        const int32 bit_index = MODULO_2(pos, sizeof(size_t) * 8);
         const int32 bits_here = oms_min((int32) (sizeof(size_t) * 8) - bit_index, remaining);
         const size_t mask = chunk_range_mask(bit_index, bits_here);
 
@@ -234,7 +234,7 @@ bool chunk_try_claim_range(atomic<size_t>* free_words, int32 element, int32 elem
 
     while (claimed < element_count) {
         const int32 free_index = pos >> div_pow2(sizeof(size_t) * 8);
-        const int32 bit_index = pos % (sizeof(size_t) * 8);
+        const int32 bit_index = MODULO_2(pos, sizeof(size_t) * 8);
         const int32 bits_here = oms_min((int32) (sizeof(size_t) * 8) - bit_index, element_count - claimed);
         const size_t mask = chunk_range_mask(bit_index, bits_here);
 
@@ -320,8 +320,8 @@ byte* chunk_element_get(const ThrdChunkMemory* const buf, int32 element) NO_EXCE
 FORCE_INLINE
 bool chunk_is_free(const ThrdChunkMemory* const buf, uint32 element) NO_EXCEPT
 {
-    const uint32 free_index = element / (uint32) (sizeof(size_t) * 8);
-    const uint32 bit_index = element % (uint32) (sizeof(size_t) * 8);
+    const uint32 free_index = element >> div_pow2(sizeof(size_t) * 8);
+    const uint32 bit_index = MODULO_2(element, (uint32) (sizeof(size_t) * 8));
 
     return !(buf->free[free_index].load(memory_order_relaxed) & (OMS_UINT_ONE << bit_index));
 }
@@ -445,8 +445,8 @@ void chunk_free_element(ThrdChunkMemory* const buf, size_t free_index, int32 bit
 FORCE_INLINE
 void chunk_free_element(ThrdChunkMemory* const buf, uint32 element) NO_EXCEPT
 {
-    const uint32 free_index = element / (uint32) (sizeof(size_t) * 8);
-    const uint32 bit_index = element % (uint32) (sizeof(size_t) * 8);
+    const uint32 free_index = element >> div_pow2(sizeof(size_t) * 8);
+    const uint32 bit_index = MODULO_2(element, (uint32) (sizeof(size_t) * 8));
 
     buf->completeness[free_index].fetch_and(~(OMS_UINT_ONE << bit_index), memory_order_acq_rel);
     buf->free[free_index].fetch_and(~(OMS_UINT_ONE << bit_index), memory_order_acq_rel);
@@ -482,8 +482,8 @@ void chunk_free_elements(ThrdChunkMemory* const buf, byte* data, uint32 element_
 FORCE_INLINE
 void chunk_mark_complete(ThrdChunkMemory* const buf, uint32 element) NO_EXCEPT
 {
-    const uint32 free_index = element / (uint32) (sizeof(size_t) * 8);
-    const uint32 bit_index = element % (uint32) (sizeof(size_t) * 8);
+    const uint32 free_index = element >> div_pow2(sizeof(size_t) * 8);
+    const uint32 bit_index = MODULO_2(element, (uint32) (sizeof(size_t) * 8));
 
     buf->completeness[free_index].fetch_or(OMS_UINT_ONE << bit_index, memory_order_release);
 }
@@ -498,8 +498,8 @@ void chunk_mark_complete(ThrdChunkMemory* const buf, void* data) NO_EXCEPT
 FORCE_INLINE
 void chunk_clear_complete(ThrdChunkMemory* const buf, uint32 element) NO_EXCEPT
 {
-    const uint32 free_index = element / (uint32) (sizeof(size_t) * 8);
-    const uint32 bit_index = element % (uint32) (sizeof(size_t) * 8);
+    const uint32 free_index = element >> div_pow2(sizeof(size_t) * 8);
+    const uint32 bit_index = MODULO_2(element, (uint32) (sizeof(size_t) * 8));
 
     buf->completeness[free_index].fetch_and(~(OMS_UINT_ONE << bit_index), memory_order_relaxed);
 }
@@ -507,8 +507,8 @@ void chunk_clear_complete(ThrdChunkMemory* const buf, uint32 element) NO_EXCEPT
 FORCE_INLINE
 bool chunk_is_complete(const ThrdChunkMemory* const buf, uint32 element) NO_EXCEPT
 {
-    const uint32 free_index = element / (uint32) (sizeof(size_t) * 8);
-    const uint32 bit_index = element % (uint32) (sizeof(size_t) * 8);
+    const uint32 free_index = element >> div_pow2(sizeof(size_t) * 8);
+    const uint32 bit_index = MODULO_2(element, (uint32) (sizeof(size_t) * 8));
 
     return (buf->completeness[free_index].load(memory_order_acquire) & (OMS_UINT_ONE << bit_index)) != 0;
 }

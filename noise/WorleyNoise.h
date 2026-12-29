@@ -58,7 +58,7 @@ float worley_noise_2d(v2_f32* points, int feature_points, float x, float y, int 
                 continue;
             }
 
-            for (int p = 0; p < feature_points; p++) {
+            for (int p = 0; p < feature_points; ++p) {
                 v2_f32 fp = points[(neighbor_y * rows + neighbor_x) * cols + p];
                 float dist_squared = distance_squared_2d(x, y, fp.x, fp.y);
 
@@ -82,9 +82,9 @@ float worley_noise_3d(v3_f32* points, int feature_points, float x, float y, floa
     float min_dist_squared = INFINITY;
 
     // Check the surrounding cells and the current cell
-    for (int i = -1; i <= 1; i++) {
-        for (int j = -1; j <= 1; j++) {
-            for (int k = -1; k <= 1; k++) {
+    for (int i = -1; i <= 1; ++i) {
+        for (int j = -1; j <= 1; ++j) {
+            for (int k = -1; k <= 1; ++k) {
                 int neighbor_x = cell_x + i;
                 int neighbor_y = cell_y + j;
                 int neighbor_z = cell_z + k;

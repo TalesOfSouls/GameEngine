@@ -393,7 +393,7 @@ bool model_read_name(ModelParser* p, uint32* out) NO_EXCEPT
         return model_error(p, "Expected name");
     }
 
-    *out = (tok.length == 1 && *tok.str == '-') ? 0 : model_hash(tok.str, tok.length);
+    *out = (tok.length == 1 && *tok.str == '-') ? 0 : hash_fnv1a_32_nonzero(tok.str, tok.length);
 
     return true;
 }
@@ -482,43 +482,37 @@ bool model_read_ease(ModelParser* p, AnimationEaseType* out) NO_EXCEPT
 // Memory
 /////////////////////////////////////////////////////////////
 
-CONSTEXPR FORCE_INLINE
-uint64 model_align(uint64 size) NO_EXCEPT
-{
-    return (size + (MODEL_MEMORY_ALIGNMENT - 1)) & ~((uint64) MODEL_MEMORY_ALIGNMENT - 1);
-}
-
 // Memory required for the parsed file (call after model_measure)
 CONSTEXPR uint64 model_memory_size(const ModelFile* file) NO_EXCEPT
 {
-    return model_align(sizeof(ModelAsset) * file->asset_count)
-        + model_align(file->string_size)
-        + model_align(sizeof(ModelMaterial) * file->material_count)
-        + model_align(sizeof(ModelSkeleton) * file->skeleton_count)
-        + model_align(sizeof(ModelBone) * file->bone_count)
-        + model_align(sizeof(ModelAnimation) * file->animation_count)
-        + model_align(sizeof(ModelChannel) * file->channel_count)
-        + model_align(sizeof(ModelKeyframe) * file->key_count)
-        + model_align(sizeof(ModelEvent) * file->event_count)
-        + model_align(sizeof(ModelHitbox) * file->hitbox_count)
-        + model_align(sizeof(ModelShape) * file->shape_count)
-        + model_align((uint64) file->vertex_stride * file->vertex_count)
-        + model_align(sizeof(uint32) * file->index_count)
-        + model_align(sizeof(ModelMesh) * file->mesh_count)
-        + model_align(sizeof(ModelAnimationSlot) * file->slot_count)
-        + model_align(sizeof(ModelSocket) * file->socket_count)
-        + model_align(sizeof(ModelEmitter) * file->emitter_count)
-        + model_align(sizeof(ModelEmitterSetting) * file->emitter_setting_count)
-        + model_align(sizeof(ModelStateField) * file->state_field_count)
-        + model_align(sizeof(ModelSection) * file->section_count)
-        + model_align(sizeof(ModelPart) * file->part_count);
+    return ALIGN_UP(sizeof(ModelAsset) * file->asset_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP((uint64) file->string_size, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelMaterial) * file->material_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelSkeleton) * file->skeleton_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelBone) * file->bone_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelAnimation) * file->animation_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelChannel) * file->channel_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelKeyframe) * file->key_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelEvent) * file->event_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelHitbox) * file->hitbox_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelShape) * file->shape_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP((uint64) file->vertex_stride * file->vertex_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(uint32) * file->index_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelMesh) * file->mesh_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelAnimationSlot) * file->slot_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelSocket) * file->socket_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelEmitter) * file->emitter_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelEmitterSetting) * file->emitter_setting_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelStateField) * file->state_field_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelSection) * file->section_count, MODEL_MEMORY_ALIGNMENT)
+        + ALIGN_UP(sizeof(ModelPart) * file->part_count, MODEL_MEMORY_ALIGNMENT);
 }
 
 CONSTEXPR static
 byte* model_carve(byte** pos, uint64 size) NO_EXCEPT
 {
     byte* ptr = *pos;
-    *pos += model_align(size);
+    *pos += ALIGN_UP(size, MODEL_MEMORY_ALIGNMENT);
 
     return size ? ptr : NULL;
 }
@@ -1129,7 +1123,7 @@ bool model_line_emitter_setting(ModelParser* p, const ModelToken* name) NO_EXCEP
 
     ModelEmitterSetting* setting = &file->emitter_settings[file->emitter_setting_count++];
     ++file->emitters[file->emitter_count - 1].setting_count;
-    setting->name = model_hash(name->str, name->length);
+    setting->name = hash_fnv1a_32_nonzero(name->str, name->length);
     setting->type = MODEL_SETTING_NUMBER;
     setting->value = 0;
 
@@ -1143,7 +1137,7 @@ bool model_line_emitter_setting(ModelParser* p, const ModelToken* name) NO_EXCEP
         setting->value = setting->number > 0.0f && setting->number < 4294967040.0f ? (uint32) setting->number : 0;
     } else {
         setting->type = MODEL_SETTING_WORD;
-        setting->value = model_hash(tok.str, tok.length);
+        setting->value = hash_fnv1a_32_nonzero(tok.str, tok.length);
         setting->number = 0.0f;
     }
 
@@ -1219,7 +1213,7 @@ bool model_line_section(ModelParser* p) NO_EXCEPT
     }
 
     ModelSection* section = &file->sections[file->section_count++];
-    section->name = model_hash(name.str, name.length);
+    section->name = hash_fnv1a_32_nonzero(name.str, name.length);
     section->name_offset = file->string_size;
     if (!model_token_to_hex(p, &color, &section->color)) {
         return false;

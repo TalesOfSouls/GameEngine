@@ -724,6 +724,14 @@ static void test_str_count_and_contains()
     TEST_TRUE(str_contains(haystack, "hello"));
     TEST_TRUE(str_contains("", "x") == false);
 
+    TEST_TRUE(str_contains_caseless(haystack, "WORLD"));
+    TEST_TRUE(str_contains_caseless("Hello World", "lo wo"));
+    TEST_TRUE(str_contains_caseless(haystack, ""));
+    TEST_TRUE(str_contains_caseless("", ""));
+    TEST_FALSE(str_contains_caseless("", "x"));
+    TEST_FALSE(str_contains_caseless(haystack, "worlds"));
+    TEST_FALSE(str_contains_caseless("a[", "a{"));
+
     // The length limited variant does not perform word wise scanning
     TEST_TRUE(str_contains(haystack, "ell", 5));
     TEST_TRUE(str_contains(haystack, "ell", 4));
@@ -1252,6 +1260,17 @@ static void test_str_line_and_skip_helpers()
     TEST_TRUE(strcmp(small_line_buffer, "abcdefg") == 0);
 }
 
+static void test_format_bytes()
+{
+    char out[32];
+    format_bytes(out, sizeof(out), 512);
+    TEST_TRUE(str_compare(out, "512 B") == 0);
+    format_bytes(out, sizeof(out), 64 * KILOBYTE);
+    TEST_TRUE(str_compare(out, "64 KB") == 0);
+    format_bytes(out, sizeof(out), (int64) 6 * GIGABYTE);
+    TEST_TRUE(str_compare(out, "6144 MB") == 0);
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -1296,6 +1315,7 @@ int main() {
     TEST_RUN(test_str_toupper_tolower_and_pad);
     TEST_RUN(test_str_to_float_and_float_to_str);
     TEST_RUN(test_format_time_helpers);
+    TEST_RUN(test_format_bytes);
     TEST_RUN(test_sprintf_fast_and_iter);
     TEST_RUN(test_utf8_and_wchar_conversions);
     TEST_RUN(test_str_line_and_skip_helpers);

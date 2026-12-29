@@ -140,7 +140,7 @@ void particle_shape_explosion(
     particle_spell_ground(
         spell,
         { ground.x, ground.y + PARTICLE_SPELL_GROUND, ground.z },
-        0.9f * radius * particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.2f)),
+        0.9f * radius * anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.2f)),
         6.0f * particle_random(hash, 1),
         1.0f,
         0.8f * (1.0f - particle_spell_ramp(t, 0.5f, 1.0f)),
@@ -152,7 +152,7 @@ void particle_shape_explosion(
     for (int32 i = 0; i < clouds; ++i) {
         const uint32 h = particle_spell_hash(hash, i + 20);
         const v3_f32 way = particle_random_direction(h, 0.0f);
-        const f32 distance = radius * 0.6f * particle_spell_ease(t) * particle_spell_random(h, 1, 0.5f, 1.0f);
+        const f32 distance = radius * 0.6f * anim_ease_out_quad(t) * particle_spell_random(h, 1, 0.5f, 1.0f);
         const v3_f32 position = vec3_fma(center, way, distance);
         const f32 cloud = radius * (0.16f + 0.24f * t) * particle_spell_random(h, 2, 0.7f, 1.2f);
         if (is_matter) {
@@ -248,7 +248,7 @@ void particle_shape_push(
         particle_spell_pen(spell, 0.3f + 0.2f * (f32) i, 1.1f);
         particle_spell_ground(
             spell, { ground.x, ground.y + 0.04f + 0.02f * (f32) i, ground.z },
-            oms_max(radius * (is_pull ? 1.0f - own * own : particle_spell_ease(own)), 0.1f), 0.0f, 0.0f,
+            oms_max(radius * (is_pull ? 1.0f - own * own : anim_ease_out_quad(own)), 0.1f), 0.0f, 0.0f,
             particle_spell_bell(own, 0.2f, 0.4f), PARTICLE_SPRITE_RING
         );
     }
@@ -265,7 +265,7 @@ void particle_shape_push(
         v3_f32 ends[2];
         for (int32 k = 0; k < 2; ++k) {
             const f32 at = oms_max(own - 0.09f * (f32) k, 0.0f);
-            const f32 way = is_pull ? 1.0f - at * at : particle_spell_ease(at);
+            const f32 way = is_pull ? 1.0f - at * at : anim_ease_out_quad(at);
             const v3_f32 side = vec3_cylindrical(
                 OMS_TWO_PI_F32 * particle_random(h, 2) + (is_pull ? 2.6f : 1.1f) * at,
                 radius * (0.08f + 0.92f * way),
@@ -342,7 +342,7 @@ void particle_shape_ground_effect(
 
     const v3_f32 ground = { hit->position.x, hit->ground, hit->position.z };
     const uint32 hash = particle_spell_hash(hit->hash, 830);
-    const f32 open = particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.4f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.4f));
     const f32 fade = open * (1.0f - particle_spell_ramp(age, life - oms_min(0.8f, 0.4f * life), life));
     const bool is_matter = particle_element_is_matter(element);
     particle_spell_pen(spell, 0.8f, (spell->state->flags & PARTICLE_EMITTER_FLAG_GLOW) ? 0.9f : 0.35f);
@@ -456,7 +456,7 @@ void particle_shape_second_skill(
     );
     particle_spell_colors_set(&part.spell);
     particle_spell_skill_own(&part.spell, false);
-    particle_shape_part_end(spell, &part);
+    particle_shape_element_end(spell, &part.spell);
 }
 
 /**

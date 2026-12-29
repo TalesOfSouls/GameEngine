@@ -31,9 +31,11 @@
 
 // Voxels of all batch actions (ring buffer, 16 bytes per voxel = 4 MB)
 #define VOXEL_UNDO_BATCH_CAPACITY (256 * 1024)
+static_assert(OMS_IS_POW2(VOXEL_UNDO_BATCH_CAPACITY), "Used with MODULO_2");
 
 // Objects that were added + removed together with the actions (ring buffer)
 #define VOXEL_UNDO_BATCH_OBJECTS 1024
+static_assert(OMS_IS_POW2(VOXEL_UNDO_BATCH_OBJECTS), "Used with MODULO_2");
 
 enum VoxelUndoKind : byte {
     VOXEL_UNDO_NONE,
@@ -235,19 +237,6 @@ void voxel_undo_record_voxel(VoxelUndoHistory* const history, v3_int32 voxel, in
 }
 
 /**
- * Starts a voxel batch that ends with voxel_undo_batch_end()
- *
- * @param const VoxelUndoHistory* history History
- *
- * @return uint64 Start of the batch
- */
-FORCE_INLINE
-uint64 voxel_undo_batch_begin(const VoxelUndoHistory* const history) NO_EXCEPT
-{
-    return history->batch_head;
-}
-
-/**
  * Adds a voxel to the running batch
  *
  * @param VoxelUndoHistory* history History
@@ -264,7 +253,7 @@ void voxel_undo_batch_add(VoxelUndoHistory* const history, v3_int32 voxel, int32
         return;
     }
 
-    VoxelUndoVoxel* const entry = &history->batch[history->batch_head % VOXEL_UNDO_BATCH_CAPACITY];
+    VoxelUndoVoxel* const entry = &history->batch[MODULO_2(history->batch_head, VOXEL_UNDO_BATCH_CAPACITY)];
     entry->voxel = voxel;
     entry->before = (byte) before;
     entry->after = (byte) after;
@@ -291,7 +280,7 @@ void voxel_undo_batch_object_add(
         return;
     }
 
-    VoxelUndoObject* const entry = &history->batch_objects[history->batch_object_head % VOXEL_UNDO_BATCH_OBJECTS];
+    VoxelUndoObject* const entry = &history->batch_objects[MODULO_2(history->batch_object_head, VOXEL_UNDO_BATCH_OBJECTS)];
     entry->object = *object;
     entry->is_added = is_added;
     ++history->batch_object_head;
@@ -321,7 +310,7 @@ bool voxel_undo_batch_is_valid(const VoxelUndoHistory* const history, const Voxe
  * Records the running batch as one action (nothing if it is empty)
  *
  * @param VoxelUndoHistory* history History
- * @param uint64            start   Start of the batch
+ * @param uint64            start   batch_head before the first voxel was added
  *
  * @return bool false if the batch is too large to be undone
  */

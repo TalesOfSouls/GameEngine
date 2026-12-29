@@ -50,6 +50,7 @@
 
 // Records per read of a region file
 #define OBJECT_STORE_READ_RECORDS 128
+static_assert(OMS_IS_POW2(OBJECT_STORE_READ_RECORDS), "Used with MODULO_2");
 
 struct ObjectFileHeader {
     uint16 version;
@@ -542,7 +543,7 @@ bool object_store_region_load(ObjectStore* const store, int32 region) NO_EXCEPT
     uint32 actions_left = header.action_count;
     MapObject records[OBJECT_STORE_READ_RECORDS];
     for (uint32 i = 0; i < header.count; ++i) {
-        const uint32 index = i % OBJECT_STORE_READ_RECORDS;
+        const uint32 index = MODULO_2(i, OBJECT_STORE_READ_RECORDS);
         if (!index) {
             const uint32 size = (uint32) sizeof(MapObject) * oms_min(
                 header.count - i,

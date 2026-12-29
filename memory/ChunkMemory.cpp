@@ -51,7 +51,7 @@ void chunk_alloc(
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating ChunkMemory");
 
@@ -91,7 +91,7 @@ void chunk_alloc(
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(capacity);
     ASSERT_TRUE(max_capacity >= capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     LOG_1("[INFO] Allocating ChunkMemory");
 
@@ -129,7 +129,7 @@ void chunk_init(
 {
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     element_size = (int32) chunk_size_element(element_size, alignment);
 
@@ -160,7 +160,7 @@ void chunk_init(
 {
     ASSERT_TRUE(element_size);
     ASSERT_TRUE(capacity);
-    ASSERT_TRUE(alignment % sizeof(int) == 0);
+    ASSERT_TRUE(MODULO_2(alignment, sizeof(int)) == 0);
 
     element_size = (int32) chunk_size_element(element_size, alignment);
 
@@ -275,7 +275,7 @@ int32 chunk_reserve_one(size_t* state, uint32 state_count, int32 start_index = 0
         start_index = 0;
     }
 
-    const uint32 start_free_index = start_index / bits_per_word;
+    const uint32 start_free_index = (uint32) start_index >> div_pow2(sizeof(size_t) * 8);
     const uint32 start_bit_index = MODULO_2(start_index, bits_per_word);
 
     uint32 free_index = start_free_index;

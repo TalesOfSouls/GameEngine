@@ -139,7 +139,7 @@ void heap_sift_up(Heap* const heap, uint64 index, const void* const element) NO_
     byte* slot = heap->elements + index * element_size;
 
     while (index > 0) {
-        index = (index - 1) / 2;
+        index = (index - 1) >> div_pow2(2);
         byte* const parent = heap->elements + index * element_size;
         if (heap->compare(element, parent) <= 0) {
             break;

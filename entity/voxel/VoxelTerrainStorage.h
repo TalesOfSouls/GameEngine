@@ -68,13 +68,11 @@
 #include "VoxelChunkCodec.h"
 #include "VoxelSurfaceGap.h"
 
-// Directory of all maps, relative to the executable like all other files (settings.cfg, themes, ...)
-// WARNING: Never use this relative path directly for file access, it would be relative to the working directory,
-//          which depends on how the application was started (IDE, shortcut, command line)
-#define VOXEL_MAP_NAME_LENGTH 32
-
 /**
- * Absolute path of the maps directory
+ * Absolute path of the maps directory, relative to the executable like all other files (settings.cfg, themes, ...)
+ *
+ * WARNING: Never use a relative path for file access, it would be relative to the working directory,
+ *          which depends on how the application was started (IDE, shortcut, command line)
  *
  * The path is created on the first call, the initialization of the function static is thread safe
  * (the map jobs run on pool workers)
@@ -258,17 +256,6 @@ struct VoxelRegionFileHeader {
 };
 static_assert(sizeof(VoxelRegionFileHeader) == 64, "Region header size changed");
 
-/**
- * Reads the region header (offset 0)
- *
- * @return bool false if the header couldn't be read completely
- */
-inline
-bool voxel_region_header_read(FileHandle fh, VoxelRegionFileHeader* const header) NO_EXCEPT
-{
-    return file_read_at(fh, 0, header, sizeof(*header)) == sizeof(*header);
-}
-
 enum VoxelRegionEntryEncoding : uint16 {
     // Never written (a chunk without data is air)
     VOXEL_REGION_ENTRY_NONE,
@@ -381,17 +368,6 @@ struct VoxelTerrainStorage {
 };
 
 /**
- * Returns the current unix time
- *
- * @return uint64 Seconds
- */
-FORCE_INLINE
-uint64 voxel_map_time() NO_EXCEPT
-{
-    return (uint64) time(NULL);
-}
-
-/**
  * Checks if a map name is valid (a-z, 0-9, _ and -, 1..VOXEL_MAP_NAME_LENGTH-1 characters)
  *
  * The name is used as directory name.
@@ -483,7 +459,7 @@ void voxel_map_header_init(
     header->region_size_y = VOXEL_REGION_SIZE_Y;
     header->water_level = VOXEL_WORLD_WATER_LEVEL;
 
-    header->created = voxel_map_time();
+    header->created = (uint64) time(NULL);
     header->modified = header->created;
     header->revision = 0;
 
@@ -655,36 +631,6 @@ int32 voxel_map_find(const char* const name) NO_EXCEPT
 ////////////////////////////////////////
 
 /**
- * Floor division
- *
- * @param int32 a Value
- * @param int32 b Divisor (> 0)
- *
- * @return int32
- */
-FORCE_INLINE
-int32 voxel_floor_div(int32 a, int32 b) NO_EXCEPT
-{
-    return (a >= 0 ? a : a - b + 1) / b;
-}
-
-/**
- * Positive modulo
- *
- * @param int32 a Value
- * @param int32 b Divisor (> 0)
- *
- * @return int32
- */
-FORCE_INLINE
-int32 voxel_mod(int32 a, int32 b) NO_EXCEPT
-{
-    const int32 m = a % b;
-
-    return m < 0 ? m + b : m;
-}
-
-/**
  * Initializes the storage of a map (no files are opened yet)
  *
  * The window origin (origin_x/z) is set by the owner of the map.
@@ -732,8 +678,8 @@ void voxel_terrain_region_absolute(
     int32* const az
 ) NO_EXCEPT
 {
-    *ax = voxel_floor_div(storage->origin_x + storage->window_x, VOXEL_REGION_SIZE) + rx;
-    *az = voxel_floor_div(storage->origin_z + storage->window_z, VOXEL_REGION_SIZE) + rz;
+    *ax = floor_div(storage->origin_x + storage->window_x, VOXEL_REGION_SIZE) + rx;
+    *az = floor_div(storage->origin_z + storage->window_z, VOXEL_REGION_SIZE) + rz;
 }
 
 /**
@@ -762,7 +708,7 @@ void voxel_region_path(
         directory, (int32) sizeof(directory), "%s/%s/%d_%d",
         storage->directory,
         kind == VOXEL_REGION_KIND_CHUNKS ? "terrain" : (kind == VOXEL_REGION_KIND_BASE ? "base" : "surface"),
-        voxel_floor_div(rx, VOXEL_REGION_SHARD), voxel_floor_div(rz, VOXEL_REGION_SHARD)
+        floor_div(rx, VOXEL_REGION_SHARD), floor_div(rz, VOXEL_REGION_SHARD)
     );
 
     if (kind == VOXEL_REGION_KIND_CHUNKS) {
@@ -793,9 +739,9 @@ void voxel_region_sectors_mark(VoxelRegion* const region, uint32 sector, uint32 
 {
     for (uint32 s = sector; s < sector + count && s < VOXEL_REGION_MAX_SECTORS; ++s) {
         if (used) {
-            region->used[s / 64] |= 1ULL << (s % 64);
+            region->used[s >> div_pow2(64)] |= 1ULL << MODULO_2(s, 64);
         } else {
-            region->used[s / 64] &= ~(1ULL << (s % 64));
+            region->used[s >> div_pow2(64)] &= ~(1ULL << MODULO_2(s, 64));
         }
     }
 }
@@ -818,7 +764,7 @@ uint32 voxel_region_sectors_find(const VoxelRegion* const region, uint32 count) 
             return s - run + count <= VOXEL_REGION_MAX_SECTORS ? s - run : 0;
         }
 
-        if (region->used[s / 64] & (1ULL << (s % 64))) {
+        if (region->used[s >> div_pow2(64)] & (1ULL << MODULO_2(s, 64))) {
             run = 0;
             continue;
         }
@@ -906,7 +852,7 @@ VoxelRegion* voxel_region_get(
 
     const uint32 entry_count = voxel_region_kind_entry_count(kind);
     const uint32 table_size = (uint32) (sizeof(VoxelRegionFileHeader) + sizeof(VoxelRegionEntry) * entry_count);
-    const uint32 data_sector = (table_size + VOXEL_REGION_SECTOR_SIZE - 1) / VOXEL_REGION_SECTOR_SIZE;
+    const uint32 data_sector = (table_size + VOXEL_REGION_SECTOR_SIZE - 1) >> div_pow2(VOXEL_REGION_SECTOR_SIZE);
 
     FileHandle fh = write
         ? file_read_write_handle(path, FILE_OPEN_MODE_EXISTING)
@@ -945,7 +891,8 @@ VoxelRegion* voxel_region_get(
 
     const uint32 table_bytes = (uint32) (sizeof(VoxelRegionEntry) * entry_count);
 
-    bool valid = !created && voxel_region_header_read(fh, &region->header);
+    bool valid = !created
+        && file_read_at(fh, 0, &region->header, sizeof(region->header)) == sizeof(region->header);
     valid = valid
         && region->header.version == VOXEL_REGION_VERSION
         && region->header.entry_count == entry_count
@@ -996,7 +943,7 @@ VoxelRegion* voxel_region_get(
     const uint64 fh_size = file_size(fh);
     region->sector_count = oms_max(
         data_sector,
-        (uint32) ((fh_size + VOXEL_REGION_SECTOR_SIZE - 1) / VOXEL_REGION_SECTOR_SIZE)
+        (uint32) ((fh_size + VOXEL_REGION_SECTOR_SIZE - 1) >> div_pow2(VOXEL_REGION_SECTOR_SIZE))
     );
 
     voxel_region_sectors_mark(region, 0, data_sector, true);
@@ -1005,7 +952,7 @@ VoxelRegion* voxel_region_get(
         if (entry->sector && entry->size) {
             voxel_region_sectors_mark(
                 region, entry->sector,
-                (entry->size + VOXEL_REGION_SECTOR_SIZE - 1) / VOXEL_REGION_SECTOR_SIZE,
+                (entry->size + VOXEL_REGION_SECTOR_SIZE - 1) >> div_pow2(VOXEL_REGION_SECTOR_SIZE),
                 true
             );
         }
@@ -1041,7 +988,7 @@ uint32 voxel_region_entry_write(
     VoxelRegionEntry updated = *entry;
 
     uint32 sector = 0;
-    const uint32 sectors = (size + VOXEL_REGION_SECTOR_SIZE - 1) / VOXEL_REGION_SECTOR_SIZE;
+    const uint32 sectors = (size + VOXEL_REGION_SECTOR_SIZE - 1) >> div_pow2(VOXEL_REGION_SECTOR_SIZE);
 
     if (size) {
         sector = voxel_region_sectors_find(region, sectors);
@@ -1067,7 +1014,7 @@ uint32 voxel_region_entry_write(
     updated.size = size;
     updated.checksum = size ? crc32_hash(data, size) : 0;
     updated.revision = entry->revision + 1;
-    updated.modified = voxel_map_time();
+    updated.modified = (uint64) time(NULL);
     updated.encoding = encoding;
     updated.uniform = uniform;
     updated.reserved = 0;
@@ -1092,7 +1039,7 @@ uint32 voxel_region_entry_write(
     if (entry->sector && entry->size) {
         voxel_region_sectors_mark(
             region, entry->sector,
-            (entry->size + VOXEL_REGION_SECTOR_SIZE - 1) / VOXEL_REGION_SECTOR_SIZE,
+            (entry->size + VOXEL_REGION_SECTOR_SIZE - 1) >> div_pow2(VOXEL_REGION_SECTOR_SIZE),
             false
         );
     }
@@ -1162,12 +1109,12 @@ int32 voxel_region_chunk_index(
     const int32 ax = chunk.x + storage->window_x;
     const int32 az = chunk.z + storage->window_z;
 
-    *rx = voxel_floor_div(ax, VOXEL_REGION_SIZE);
+    *rx = floor_div(ax, VOXEL_REGION_SIZE);
     *ry = chunk.y / VOXEL_REGION_SIZE_Y;
-    *rz = voxel_floor_div(az, VOXEL_REGION_SIZE);
+    *rz = floor_div(az, VOXEL_REGION_SIZE);
 
-    return ((chunk.y % VOXEL_REGION_SIZE_Y) * VOXEL_REGION_SIZE + voxel_mod(az, VOXEL_REGION_SIZE)) * VOXEL_REGION_SIZE
-        + voxel_mod(ax, VOXEL_REGION_SIZE);
+    return ((chunk.y % VOXEL_REGION_SIZE_Y) * VOXEL_REGION_SIZE + floor_mod(az, VOXEL_REGION_SIZE)) * VOXEL_REGION_SIZE
+        + floor_mod(ax, VOXEL_REGION_SIZE);
 }
 
 enum VoxelChunkReadResult : byte {

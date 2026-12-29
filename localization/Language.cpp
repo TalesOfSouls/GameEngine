@@ -20,26 +20,6 @@
 #define LANGUAGE_KEY_MAX_LENGTH 64
 
 /**
- * FNV-1a 32 bit, 0 is reserved for empty slots -> mapped to 1
- */
-inline CONSTEXPR
-uint32 language_hash(const char* key, int32 length) NO_EXCEPT
-{
-    const uint32 hash = hash_fnv1a_32(key, length);
-
-    return hash ? hash : 1;
-}
-
-// Same as above for \0 terminated keys
-inline CONSTEXPR
-uint32 language_hash(const char* key) NO_EXCEPT
-{
-    const uint32 hash = hash_fnv1a_32(key);
-
-    return hash ? hash : 1;
-}
-
-/**
  * Key of a string literal, the hash + length are calculated at compile time
  *
  * @example language_get(lang, language_key("menu_quit"))
@@ -48,14 +28,14 @@ template <size_t N>
 CONSTEVAL
 LanguageKey language_key(const char (&key)[N]) NO_EXCEPT
 {
-    return { language_hash(key, (int32) (N - 1)), (int32) (N - 1), key };
+    return { hash_fnv1a_32_nonzero(key, (int32) (N - 1)), (int32) (N - 1), key };
 }
 
 // Key that is only known at runtime but with a known length (e.g. parsed from a file)
 CONSTEXPR FORCE_INLINE
 LanguageKey language_key(const char* const key, int32 length) NO_EXCEPT
 {
-    return { language_hash(key, length), length, key };
+    return { hash_fnv1a_32_nonzero(key, length), length, key };
 }
 
 // Slot of a key (NULL if the key doesn't exist)
@@ -400,7 +380,7 @@ int32 language_from_txt(
         *out++ = '\0';
 
         // Insert (an existing key is overwritten)
-        const uint32 hash = language_hash(key);
+        const uint32 hash = hash_fnv1a_32_nonzero(key);
         for (uint32 i = hash & mask; ; i = (i + 1) & mask) {
             LanguageSlot* const slot = &slots[i];
 

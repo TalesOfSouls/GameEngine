@@ -43,7 +43,7 @@ void soft_present_copy(const SoftRenderer* const __restrict r, byte* const __res
             continue;
         }
 
-        uint32 src_x = step_x / 2;
+        uint32 src_x = step_x >> div_pow2(2);
         for (int32 x = 0; x < width; ++x) {
             dst[x] = src[src_x >> 16];
             src_x += step_x;

@@ -316,7 +316,7 @@ inline
 void particle_skill_void_rift(ParticleSpell* const spell, const ParticleSpellPart* const cast) NO_EXCEPT
 {
     const ParticleEmitterState* const state = spell->state;
-    const f32 open = particle_spell_ease(particle_spell_ramp(cast->t, 0.0f, 0.15f))
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(cast->t, 0.0f, 0.15f))
         * (1.0f - particle_spell_ramp(cast->t, 0.88f, 1.0f));
     const f32 middle = 0.62f * state->height;
 
@@ -486,7 +486,7 @@ void particle_skill_metamorphosis(ParticleSpell* const spell, const ParticleSpel
     }
 
     // Leathery wings: bones + a membrane between them
-    const f32 open = particle_spell_ease(particle_spell_ramp(age, 0.0f, 0.45f));
+    const f32 open = anim_ease_out_quad(particle_spell_ramp(age, 0.0f, 0.45f));
     const f32 flap = 0.12f * particle_wave(spell->time, 0.45f, 0.0f);
     const v3_f32 back = { 0.0f, 0.74f * state->height, -0.18f };
     for (int32 side = -1; side <= 1; side += 2) {

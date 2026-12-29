@@ -40,7 +40,7 @@ size_t base64_encoded_length(size_t data_length) NO_EXCEPT
 inline CONSTEXPR
 size_t base64_decoded_length(size_t encoded_length) NO_EXCEPT
 {
-    return encoded_length / 4 * 3;
+    return (encoded_length >> div_pow2(4)) * 3;
 }
 
 #endif

@@ -161,21 +161,6 @@ bool sound_set_from_data(const byte* __restrict data, size_t size, SoundSet* con
 }
 
 /**
- * Random value of a range
- *
- * @param uint32*   rng State of the random number generator (not 0)
- * @param f32       min Minimum
- * @param f32       max Maximum
- *
- * @return f32
- */
-FORCE_INLINE
-f32 sound_set_random(uint32* const rng, f32 min, f32 max) NO_EXCEPT
-{
-    return min + (max - min) * rand_hash_percent(rand_fast(rng));
-}
-
-/**
  * Picks the next sound of a set
  *
  * A sound only plays twice in a row if no other sound is left

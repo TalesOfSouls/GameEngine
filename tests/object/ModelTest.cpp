@@ -101,7 +101,7 @@ static void test_model_model()
 {
     const ModelFile* f = &_model_guard;
 
-    TEST_EQUALS(f->name, model_hash("guard"));
+    TEST_EQUALS(f->name, hash_fnv1a_32_nonzero("guard"));
     TEST_EQUALS(f->asset_count, 5);
     TEST_TRUE(strcmp(model_asset_path(f, &f->assets[1]), "metals.modeltxt") == 0);
     TEST_EQUALS(f->assets[4].type, MODEL_ASSET_TEXTURE);
@@ -111,10 +111,10 @@ static void test_model_model()
     TEST_EQUALS(f->anim_layers, 2);
     TEST_EQUALS(f->material_count, 1);
     TEST_EQUALS(f->slot_count, 2);
-    TEST_EQUALS(model_find_slot(f, model_hash("wave")), 2002);
-    TEST_EQUALS(model_find_slot(f, model_hash("swim")), MODEL_INVALID_ID);
+    TEST_EQUALS(model_find_slot(f, hash_fnv1a_32_nonzero("wave")), 2002);
+    TEST_EQUALS(model_find_slot(f, hash_fnv1a_32_nonzero("swim")), MODEL_INVALID_ID);
     TEST_EQUALS(f->socket_count, 2);
-    TEST_EQUALS(f->sockets[1].bone, model_hash("head"));
+    TEST_EQUALS(f->sockets[1].bone, hash_fnv1a_32_nonzero("head"));
     TEST_EQUALS(f->emitter_count, 3);
 
     // pos nrm uv0 col skin = 12 + 12 + 8 + 4 + 24
@@ -159,16 +159,16 @@ static void test_model_model()
 
     // health f32 @0, cooldown f32[4] @4, flags u32 @20, target v3 @24
     TEST_EQUALS(f->state_field_count, 4);
-    TEST_EQUALS(model_find_state_field(f, model_hash("cooldown"))->offset, 4);
-    TEST_EQUALS(model_find_state_field(f, model_hash("flags"))->offset, 20);
-    TEST_EQUALS(model_find_state_field(f, model_hash("target"))->offset, 24);
+    TEST_EQUALS(model_find_state_field(f, hash_fnv1a_32_nonzero("cooldown"))->offset, 4);
+    TEST_EQUALS(model_find_state_field(f, hash_fnv1a_32_nonzero("flags"))->offset, 20);
+    TEST_EQUALS(model_find_state_field(f, hash_fnv1a_32_nonzero("target"))->offset, 24);
     // memory 48 enlarges the state block, the fields keep their offsets
     TEST_EQUALS(f->state_size, 48);
 
     const ModelEmitter* const torch = &f->emitters[1];
-    TEST_EQUALS(torch->name, model_hash("torch"));
-    TEST_EQUALS(torch->type, model_hash("particles"));
-    TEST_EQUALS(torch->bone, model_hash("hand.l"));
+    TEST_EQUALS(torch->name, hash_fnv1a_32_nonzero("torch"));
+    TEST_EQUALS(torch->type, hash_fnv1a_32_nonzero("particles"));
+    TEST_EQUALS(torch->bone, hash_fnv1a_32_nonzero("hand.l"));
     TEST_EQUALS_WITH_DELTA(torch->position.y, 0.1f, 0.0001f);
     TEST_EQUALS_WITH_DELTA(torch->rotation.y, 0.7071f, 0.0001f);
     TEST_EQUALS(torch->setting_offset, 1);
@@ -176,9 +176,9 @@ static void test_model_model()
     TEST_EQUALS_WITH_DELTA(f->emitters[2].rotation.w, 1.0f, 0.0001f);
 
     const ModelEmitterSetting* const settings = &f->emitter_settings[torch->setting_offset];
-    TEST_EQUALS(settings[0].name, model_hash("class"));
+    TEST_EQUALS(settings[0].name, hash_fnv1a_32_nonzero("class"));
     TEST_EQUALS(settings[0].type, MODEL_SETTING_WORD);
-    TEST_EQUALS(settings[0].value, model_hash("fire"));
+    TEST_EQUALS(settings[0].value, hash_fnv1a_32_nonzero("fire"));
     TEST_EQUALS(settings[1].type, MODEL_SETTING_NUMBER);
     TEST_EQUALS_WITH_DELTA(settings[1].number, 0.04f, 0.0001f);
     TEST_EQUALS(settings[2].value, 0xFFE680);
@@ -254,7 +254,7 @@ static void test_model_parts()
     ModelError error = {};
     TEST_TRUE(model_test_parse_text(TEXT, &file, &error));
     TEST_EQUALS(file.part_count, 2);
-    TEST_EQUALS(file.parts[0].name, model_hash("pendulum"));
+    TEST_EQUALS(file.parts[0].name, hash_fnv1a_32_nonzero("pendulum"));
     TEST_EQUALS(file.parts[0].motion, MODEL_PART_SWING);
     TEST_EQUALS_WITH_DELTA(file.parts[0].pivot.y, 1.5f, 0.0001f);
     TEST_EQUALS_WITH_DELTA(file.parts[0].axis.z, 1.0f, 0.0001f);
@@ -364,9 +364,9 @@ static void test_model_animation_events()
     TEST_EQUALS(model_animation_collect_events(&_model_locomotion, walk, 0.9f, 1.3f, events, 8), 2);
     TEST_EQUALS(events[0]->type, MODEL_EVENT_SOUND);
     TEST_EQUALS(events[0]->ref, 501);
-    TEST_EQUALS(events[0]->bone, model_hash("shin.l"));
+    TEST_EQUALS(events[0]->bone, hash_fnv1a_32_nonzero("shin.l"));
     TEST_EQUALS(events[1]->type, MODEL_EVENT_TAG);
-    TEST_EQUALS(events[1]->ref, model_hash("footstep_l"));
+    TEST_EQUALS(events[1]->ref, hash_fnv1a_32_nonzero("footstep_l"));
 
     TEST_EQUALS(model_animation_collect_events(&_model_locomotion, walk, 0.3f, 0.5f, events, 8), 0);
 
@@ -386,7 +386,7 @@ static void test_model_hitbox()
     TEST_EQUALS(shapes[0].type, MODEL_SHAPE_BOX);
     TEST_EQUALS(shapes[0].layer, MODEL_HIT_LAYER_WORLD);
     TEST_EQUALS(shapes[1].type, MODEL_SHAPE_SPHERE);
-    TEST_EQUALS(shapes[1].bone, model_hash("head"));
+    TEST_EQUALS(shapes[1].bone, hash_fnv1a_32_nonzero("head"));
     TEST_EQUALS_WITH_DELTA(shapes[1].multiplier, 2.0f, 0.0001f);
     TEST_EQUALS(shapes[2].type, MODEL_SHAPE_CAPSULE);
     TEST_EQUALS_WITH_DELTA(shapes[2].radius, 0.2f, 0.0001f);
@@ -432,7 +432,7 @@ static void test_model_skinning()
     model_skeleton_inverse_bind(&_model_rig, rig, inverse_bind, temp);
 
     // forearm.l bind position in model space = spine(0, 1.25) + arm(0.2, 0.35) + forearm(0.3, 0)
-    const uint16 forearm = model_skeleton_find_bone(&_model_rig, rig, model_hash("forearm.l"));
+    const uint16 forearm = model_skeleton_find_bone(&_model_rig, rig, hash_fnv1a_32_nonzero("forearm.l"));
     TEST_EQUALS_WITH_DELTA(temp[forearm * 16 + 12], 0.5f, 0.0001f);
     TEST_EQUALS_WITH_DELTA(temp[forearm * 16 + 13], 1.6f, 0.0001f);
 
@@ -525,7 +525,7 @@ static void test_model_sections()
     TEST_TRUE(strcmp(model_section_name(&file, &file.sections[0]), "pot_rim") == 0);
     TEST_TRUE(strcmp(model_section_name(&file, &file.sections[1]), "pot_bottom") == 0);
     TEST_TRUE(strcmp(model_asset_path(&file, &file.assets[0]), "a.png") == 0);
-    TEST_EQUALS(file.sections[0].name, model_hash("pot_rim"));
+    TEST_EQUALS(file.sections[0].name, hash_fnv1a_32_nonzero("pot_rim"));
     TEST_EQUALS(file.sections[0].color, 0xC08040);
     TEST_EQUALS(file.sections[1].color, 0x102030);
 

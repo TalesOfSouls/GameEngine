@@ -36,7 +36,7 @@ void video_player_decode(VideoPlayer* const player) NO_EXCEPT
 
         // Ends of the previous frames: the last frame is shown as long as the frame before it
         const uint64 last_time = ring->write
-            ? ring->frames[(ring->write - 1) % VIDEO_FRAME_RING_SIZE].time
+            ? ring->frames[MODULO_2(ring->write - 1, VIDEO_FRAME_RING_SIZE)].time
             : 0;
 
         const VideoDecodeResult result = video_decoder_frame_next(&player->decoder, frame, slot);
