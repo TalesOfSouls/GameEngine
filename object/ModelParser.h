@@ -32,7 +32,8 @@ enum ModelBlock : byte {
     MODEL_BLOCK_SKELETON,
     MODEL_BLOCK_ANIMATION,
     MODEL_BLOCK_HITBOX,
-    MODEL_BLOCK_PARTICLE,
+    MODEL_BLOCK_EMITTER,
+    MODEL_BLOCK_PART,
 };
 
 struct ModelToken {
@@ -357,6 +358,32 @@ bool model_read_int(ModelParser* p, int64* out, int64 min, int64 max) NO_EXCEPT
     return true;
 }
 
+// 0xRRGGBB
+static
+bool model_token_to_hex(ModelParser* p, const ModelToken* tok, uint32* out) NO_EXCEPT
+{
+    if (tok->length < 3 || tok->str[0] != '0' || tok->str[1] != 'x') {
+        return model_error(p, "Expected hex value (0x...)");
+    } else if (tok->length > 10) {
+        return model_error(p, "Hex value too large");
+    }
+
+    *out = 0;
+    for (int32 i = 2; i < tok->length; ++i) {
+        const char c = tok->str[i];
+        const int32 digit = c >= '0' && c <= '9'
+            ? c - '0'
+            : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : (c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1));
+        if (digit < 0) {
+            return model_error(p, "Invalid hex value");
+        }
+
+        *out = (*out << 4) | (uint32) digit;
+    }
+
+    return true;
+}
+
 // Names are stored as hash, '-' = 0 (= no name)
 static
 bool model_read_name(ModelParser* p, uint32* out) NO_EXCEPT
@@ -475,15 +502,16 @@ CONSTEXPR uint64 model_memory_size(const ModelFile* file) NO_EXCEPT
         + model_align(sizeof(ModelEvent) * file->event_count)
         + model_align(sizeof(ModelHitbox) * file->hitbox_count)
         + model_align(sizeof(ModelShape) * file->shape_count)
-        + model_align(sizeof(ModelParticleSystem) * file->particle_system_count)
         + model_align((uint64) file->vertex_stride * file->vertex_count)
         + model_align(sizeof(uint32) * file->index_count)
         + model_align(sizeof(ModelMesh) * file->mesh_count)
         + model_align(sizeof(ModelAnimationSlot) * file->slot_count)
         + model_align(sizeof(ModelSocket) * file->socket_count)
         + model_align(sizeof(ModelEmitter) * file->emitter_count)
-        + model_align(sizeof(ModelLight) * file->light_count)
-        + model_align(sizeof(ModelStateField) * file->state_field_count);
+        + model_align(sizeof(ModelEmitterSetting) * file->emitter_setting_count)
+        + model_align(sizeof(ModelStateField) * file->state_field_count)
+        + model_align(sizeof(ModelSection) * file->section_count)
+        + model_align(sizeof(ModelPart) * file->part_count);
 }
 
 CONSTEXPR static
@@ -515,18 +543,19 @@ void model_assign_memory(ModelFile* file, byte* memory) NO_EXCEPT
     file->events = (ModelEvent *) model_carve(&pos, sizeof(ModelEvent) * file->event_count);
     file->hitboxes = (ModelHitbox *) model_carve(&pos, sizeof(ModelHitbox) * file->hitbox_count);
     file->shapes = (ModelShape *) model_carve(&pos, sizeof(ModelShape) * file->shape_count);
-    file->particle_systems = (ModelParticleSystem *) model_carve(
-        &pos,
-        sizeof(ModelParticleSystem) * file->particle_system_count
-    );
     file->vertices = model_carve(&pos, (uint64) file->vertex_stride * file->vertex_count);
     file->indices = (uint32 *) model_carve(&pos, sizeof(uint32) * file->index_count);
     file->meshes = (ModelMesh *) model_carve(&pos, sizeof(ModelMesh) * file->mesh_count);
     file->slots = (ModelAnimationSlot *) model_carve(&pos, sizeof(ModelAnimationSlot) * file->slot_count);
     file->sockets = (ModelSocket *) model_carve(&pos, sizeof(ModelSocket) * file->socket_count);
     file->emitters = (ModelEmitter *) model_carve(&pos, sizeof(ModelEmitter) * file->emitter_count);
-    file->lights = (ModelLight *) model_carve(&pos, sizeof(ModelLight) * file->light_count);
+    file->emitter_settings = (ModelEmitterSetting *) model_carve(
+        &pos,
+        sizeof(ModelEmitterSetting) * file->emitter_setting_count
+    );
     file->state_fields = (ModelStateField *) model_carve(&pos, sizeof(ModelStateField) * file->state_field_count);
+    file->sections = (ModelSection *) model_carve(&pos, sizeof(ModelSection) * file->section_count);
+    file->parts = (ModelPart *) model_carve(&pos, sizeof(ModelPart) * file->part_count);
 }
 
 static
@@ -609,13 +638,14 @@ bool model_line_layout(ModelParser* p) NO_EXCEPT
             case model_key("uv0"): attribute = MODEL_VERTEX_UV0; break;
             case model_key("uv1"): attribute = MODEL_VERTEX_UV1; break;
             case model_key("col"): attribute = MODEL_VERTEX_COLOR; break;
+            case model_key("sec"): attribute = MODEL_VERTEX_SECTION; break;
             case model_key("skin"): attribute = MODEL_VERTEX_SKIN; break;
             default: return model_error(p, "Unknown vertex attribute");
         }
 
         // Enforcing the canonical order makes the v lines unambiguous and memcpy friendly
         if (attribute <= last) {
-            return model_error(p, "Vertex attributes must be in the order: pos nrm tan uv0 uv1 col skin");
+            return model_error(p, "Vertex attributes must be in the order: pos nrm tan uv0 uv1 col sec skin");
         }
 
         layout |= attribute;
@@ -734,6 +764,27 @@ bool model_line_vertex(ModelParser* p) NO_EXCEPT
         dst += 4;
     }
 
+    if (layout & MODEL_VERTEX_SECTION) {
+        // section index (1 = first one, 0 = none) + shade
+        int64 section;
+        f32 shade;
+        if (!model_read_int(p, &section, 0, MODEL_SECTION_MAX) || !model_read_f32(p, &shade)) {
+            return false;
+        }
+
+        if (section > file->section_count) {
+            return model_error(p, "Sections must be defined before the vertices");
+        }
+
+        const f32 scaled = shade * (f32) MODEL_SECTION_SHADE_ONE + 0.5f;
+        const ModelVertexSection value = {
+            (uint16) section,
+            (uint16) (scaled < 0.0f ? 0.0f : (scaled > 65535.0f ? 65535.0f : scaled))
+        };
+        memcpy(dst, &value, sizeof(value));
+        dst += sizeof(value);
+    }
+
     if (layout & MODEL_VERTEX_SKIN) {
         // bone weight pairs until the end of the line
         // If more than 4 influences are defined we only keep the 4 strongest ones
@@ -801,11 +852,13 @@ void model_begin_mesh(ModelParser* p, uint32 name, uint32 material) NO_EXCEPT
         ModelMesh* mesh = &file->meshes[p->mesh];
         mesh->name = name;
         mesh->material = material;
+        mesh->part = 0;
         mesh->index_offset = file->index_count;
         mesh->index_count = 0;
     }
 }
 
+// mesh <name> <material> [<part>]
 static
 bool model_line_mesh(ModelParser* p) NO_EXCEPT
 {
@@ -816,8 +869,22 @@ bool model_line_mesh(ModelParser* p) NO_EXCEPT
     }
 
     model_begin_mesh(p, name, material);
+    if (!model_has_token(p)) {
+        return true;
+    }
 
-    return true;
+    uint32 part;
+    if (!model_read_name(p, &part)) {
+        return false;
+    }
+
+    for (uint32 i = 0; i < p->file->part_count && p->fill; ++i) {
+        if (p->file->parts[i].name == part) {
+            p->file->meshes[p->mesh].part = i + 1;
+        }
+    }
+
+    return !p->fill || p->file->meshes[p->mesh].part || model_error(p, "Unknown part (parts must be defined before the mesh)");
 }
 
 static
@@ -918,10 +985,13 @@ bool model_line_socket(ModelParser* p) NO_EXCEPT
     return true;
 }
 
+// emitter <name> <type> <bone|-> <x> <y> <z> [<qx> <qy> <qz> <qw>], followed by its settings + end
 static
 bool model_line_emitter(ModelParser* p) NO_EXCEPT
 {
     ModelFile* file = p->file;
+    p->block = MODEL_BLOCK_EMITTER;
+
     if (!p->fill) {
         ++file->emitter_count;
         p->pos = p->eol;
@@ -930,53 +1000,151 @@ bool model_line_emitter(ModelParser* p) NO_EXCEPT
     }
 
     ModelEmitter* emitter = &file->emitters[file->emitter_count++];
+    emitter->setting_offset = file->emitter_setting_count;
+    emitter->setting_count = 0;
+    emitter->rotation = { 0.0f, 0.0f, 0.0f, 1.0f };
     if (!model_read_name(p, &emitter->name)
-        || !model_read_id(p, &emitter->particle_system)
+        || !model_read_name(p, &emitter->type)
         || !model_read_name(p, &emitter->bone)
-        || !model_read_f32_array(p, emitter->offset.vec, 3)
+        || !model_read_f32_array(p, emitter->position.vec, 3)
     ) {
         return false;
     }
 
-    emitter->flags = 0;
-
-    ModelToken tok;
-    while (model_next_token(p, &tok)) {
-        if (model_token_equals(&tok, "auto")) {
-            emitter->flags |= MODEL_EMITTER_AUTO_START;
-        } else {
-            return model_error(p, "Unknown emitter flag");
-        }
-    }
-
-    return true;
+    return !model_has_token(p) || model_read_quaternion(p, &emitter->rotation);
 }
 
-// light <name> <bone|-> <x> <y> <z> <r> <g> <b> <intensity> <range>
+// part <name> <swing|rotate|hang> <x> <y> <z>, followed by its settings + end
 static
-bool model_line_light(ModelParser* p) NO_EXCEPT
+bool model_line_part(ModelParser* p) NO_EXCEPT
 {
     ModelFile* file = p->file;
+    p->block = MODEL_BLOCK_PART;
+    if (file->part_count >= MODEL_PART_MAX) {
+        return model_error(p, "Too many parts");
+    }
+
     if (!p->fill) {
-        ++file->light_count;
+        ++file->part_count;
         p->pos = p->eol;
 
         return true;
     }
 
-    ModelLight* light = &file->lights[file->light_count++];
-    if (!model_read_name(p, &light->name)
-        || !model_read_name(p, &light->bone)
-        || !model_read_f32_array(p, light->offset.vec, 3)
-        || !model_read_f32_array(p, light->color.vec, 3)
-        || !model_read_f32(p, &light->intensity)
-        || !model_read_f32(p, &light->range)
-    ) {
-        return false;
+    ModelPart* part = &file->parts[file->part_count++];
+    memset(part, 0, sizeof(*part));
+    part->period = 2.0f;
+    part->weight = 1.0f;
+    part->drag = 1.0f;
+    part->wind = 1.0f;
+
+    ModelToken motion;
+    if (!model_read_name(p, &part->name) || !model_next_token(p, &motion)) {
+        return model_error(p, "Expected: part <name> <swing|rotate|hang> <x> <y> <z>");
     }
 
-    if (light->range <= 0.0f) {
-        return model_error(p, "Light range must be > 0");
+    switch (model_token_key(&motion)) {
+        case model_key("swing"): part->motion = MODEL_PART_SWING; part->angle = 10.0f; break;
+        case model_key("rotate"): part->motion = MODEL_PART_ROTATE; break;
+        case model_key("hang"): part->motion = MODEL_PART_HANG; part->angle = 45.0f; break;
+        default: return model_error(p, "Unknown motion of a part");
+    }
+    part->angle *= OMS_PI_F32 / 180.0f;
+
+    if (part->motion != MODEL_PART_HANG) {
+        part->axis = { 0.0f, 0.0f, 1.0f };
+    }
+
+    return model_read_f32_array(p, part->pivot.vec, 3);
+}
+
+// axis <x> <y> <z>, angle <degrees>, period <s>, length <m>, weight, drag, wind <factor>
+static
+bool model_line_part_setting(ModelParser* p, uint64 key) NO_EXCEPT
+{
+    if (!p->fill) {
+        p->pos = p->eol;
+
+        return true;
+    }
+
+    ModelPart* part = &p->file->parts[p->file->part_count - 1];
+    switch (key) {
+        case model_key("axis"): {
+            if (!model_read_f32_array(p, part->axis.vec, 3)) {
+                return false;
+            }
+
+            const f32 length = sqrtf(
+                part->axis.x * part->axis.x + part->axis.y * part->axis.y + part->axis.z * part->axis.z
+            );
+            if (length < 0.0001f) {
+                return model_error(p, "Invalid axis of a part");
+            }
+            part->axis = { part->axis.x / length, part->axis.y / length, part->axis.z / length };
+
+            return true;
+        }
+        case model_key("angle"): {
+            if (!model_read_f32(p, &part->angle)) {
+                return false;
+            }
+            part->angle *= OMS_PI_F32 / 180.0f;
+
+            return true;
+        }
+        case model_key("period"):
+            return model_read_f32(p, &part->period)
+                && (part->period != 0.0f || model_error(p, "The period of a part can't be 0"));
+        case model_key("length"):
+            return model_read_f32(p, &part->length)
+                && (part->length >= 0.0f || model_error(p, "The length of a part can't be negative"));
+        case model_key("weight"):
+            return model_read_f32(p, &part->weight)
+                && (part->weight > 0.0f || model_error(p, "The weight of a part has to be larger than 0"));
+        case model_key("drag"):
+            return model_read_f32(p, &part->drag)
+                && (part->drag >= 0.0f || model_error(p, "The drag of a part can't be negative"));
+        case model_key("wind"): return model_read_f32(p, &part->wind);
+        default: return model_error(p, "Unknown setting of a part");
+    }
+}
+
+// <setting> <number|0xRRGGBB|word>
+static
+bool model_line_emitter_setting(ModelParser* p, const ModelToken* name) NO_EXCEPT
+{
+    ModelFile* file = p->file;
+    if (!p->fill) {
+        ++file->emitter_setting_count;
+        p->pos = p->eol;
+
+        return true;
+    }
+
+    ModelToken tok;
+    if (!model_next_token(p, &tok)) {
+        return model_error(p, "Expected: <setting> <value>");
+    }
+
+    ModelEmitterSetting* setting = &file->emitter_settings[file->emitter_setting_count++];
+    ++file->emitters[file->emitter_count - 1].setting_count;
+    setting->name = model_hash(name->str, name->length);
+    setting->type = MODEL_SETTING_NUMBER;
+    setting->value = 0;
+
+    if (tok.length > 2 && tok.str[0] == '0' && tok.str[1] == 'x') {
+        if (!model_token_to_hex(p, &tok, &setting->value)) {
+            return false;
+        }
+
+        setting->number = (f32) setting->value;
+    } else if (model_token_to_f32(&tok, &setting->number)) {
+        setting->value = setting->number > 0.0f && setting->number < 4294967040.0f ? (uint32) setting->number : 0;
+    } else {
+        setting->type = MODEL_SETTING_WORD;
+        setting->value = model_hash(tok.str, tok.length);
+        setting->number = 0.0f;
     }
 
     return true;
@@ -1028,7 +1196,43 @@ bool model_line_state(ModelParser* p) NO_EXCEPT
     return true;
 }
 
-// Opens a block (mat, skel, anim, hit, pfx)
+// section <name> <0xRRGGBB>
+static
+bool model_line_section(ModelParser* p) NO_EXCEPT
+{
+    ModelFile* file = p->file;
+    ModelToken name;
+    ModelToken color;
+    if (!model_next_token(p, &name) || !model_next_token(p, &color)) {
+        return model_error(p, "Expected: section <name> <0xRRGGBB>");
+    }
+
+    if (file->section_count >= MODEL_SECTION_MAX) {
+        return model_error(p, "Too many sections");
+    }
+
+    if (!p->fill) {
+        ++file->section_count;
+        file->string_size += name.length + 1;
+
+        return true;
+    }
+
+    ModelSection* section = &file->sections[file->section_count++];
+    section->name = model_hash(name.str, name.length);
+    section->name_offset = file->string_size;
+    if (!model_token_to_hex(p, &color, &section->color)) {
+        return false;
+    }
+
+    memcpy(file->strings + file->string_size, name.str, name.length);
+    file->strings[file->string_size + name.length] = '\0';
+    file->string_size += name.length + 1;
+
+    return true;
+}
+
+// Opens a block (mat, skel, anim, hit)
 static
 bool model_begin_block(ModelParser* p, ModelBlock block) NO_EXCEPT
 {
@@ -1122,27 +1326,6 @@ bool model_begin_block(ModelParser* p, ModelBlock block) NO_EXCEPT
                 hitbox->shape_offset = file->shape_count;
                 hitbox->shape_count = 0;
             } break;
-        case MODEL_BLOCK_PARTICLE: {
-                if (!p->fill) {
-                    ++file->particle_system_count;
-                    break;
-                }
-
-                ModelParticleSystem* pfx = &file->particle_systems[file->particle_system_count++];
-                memset(pfx, 0, sizeof(ModelParticleSystem));
-
-                pfx->id = id;
-                pfx->name = name;
-                pfx->material = MODEL_INVALID_ID;
-                pfx->max_particles = 64;
-                pfx->rate = 10.0f;
-                pfx->life = { 1.0f, 1.0f };
-                pfx->speed = { 1.0f, 1.0f };
-                pfx->frames_x = 1;
-                pfx->frames_y = 1;
-                pfx->shape = MODEL_EMITTER_POINT;
-                pfx->flags = MODEL_PARTICLE_WORLD_SPACE;
-            } break;
         default:
             UNREACHABLE();
     }
@@ -1166,13 +1349,13 @@ bool model_line_root(ModelParser* p, uint64 key) NO_EXCEPT
         case model_key("asset"): return model_line_asset(p);
         case model_key("socket"): return model_line_socket(p);
         case model_key("emitter"): return model_line_emitter(p);
-        case model_key("light"): return model_line_light(p);
+        case model_key("part"): return model_line_part(p);
         case model_key("state"): return model_line_state(p);
+        case model_key("section"): return model_line_section(p);
         case model_key("mat"): return model_begin_block(p, MODEL_BLOCK_MATERIAL);
         case model_key("skel"): return model_begin_block(p, MODEL_BLOCK_SKELETON);
         case model_key("anim"): return model_begin_block(p, MODEL_BLOCK_ANIMATION);
         case model_key("hit"): return model_begin_block(p, MODEL_BLOCK_HITBOX);
-        case model_key("pfx"): return model_begin_block(p, MODEL_BLOCK_PARTICLE);
         case model_key("model"): return model_read_name(p, &file->name);
         case model_key("useskel"): return model_read_id(p, &file->skeleton);
         case model_key("usehit"): return model_read_id(p, &file->hitbox);
@@ -1319,6 +1502,25 @@ bool model_line_material(ModelParser* p, uint64 key) NO_EXCEPT
             return model_read_f32(p, &mat->iridescence)
                 && model_read_f32_optional(p, &mat->iridescence_ior, 1.3f);
         case model_key("shader"): return model_read_id(p, &mat->shader);
+        // cloth <top|side|corners> [<weight> [<stiffness> [<flutter> [<wind>]]]]
+        case model_key("cloth"): {
+                ModelToken tok;
+                if (!model_next_token(p, &tok)) {
+                    return model_error(p, "Expected cloth attachment");
+                }
+
+                switch (model_token_key(&tok)) {
+                    case model_key("top"): mat->cloth = MODEL_CLOTH_TOP; break;
+                    case model_key("side"): mat->cloth = MODEL_CLOTH_SIDE; break;
+                    case model_key("corners"): mat->cloth = MODEL_CLOTH_CORNERS; break;
+                    default: return model_error(p, "Unknown cloth attachment");
+                }
+
+                return model_read_f32_optional(p, &mat->cloth_weight, 0.8f)
+                    && model_read_f32_optional(p, &mat->cloth_stiffness, 0.2f)
+                    && model_read_f32_optional(p, &mat->cloth_flutter, 0.5f)
+                    && model_read_f32_optional(p, &mat->cloth_wind, 1.0f);
+            }
         case model_key("tex"): return model_line_texture(p, mat, false);
         case model_key("tile"): return model_line_texture(p, mat, true);
         case model_key("alpha"): {
@@ -1345,6 +1547,8 @@ bool model_line_material(ModelParser* p, uint64 key) NO_EXCEPT
                         case model_key("unlit"): mat->flags |= MODEL_MATERIAL_UNLIT; break;
                         case model_key("vcolor"): mat->flags |= MODEL_MATERIAL_VERTEX_COLOR; break;
                         case model_key("thin"): mat->flags |= MODEL_MATERIAL_THIN_WALLED; break;
+                        case model_key("flame"): mat->flags |= MODEL_MATERIAL_FLAME; break;
+                        case model_key("liquid"): mat->flags |= MODEL_MATERIAL_LIQUID; break;
                         case model_key("nocast"): mat->flags &= ~MODEL_MATERIAL_CAST_SHADOW; break;
                         case model_key("norecv"): mat->flags &= ~MODEL_MATERIAL_RECEIVE_SHADOW; break;
                         default: return model_error(p, "Unknown material flag");
@@ -1697,131 +1901,6 @@ bool model_line_hitbox(ModelParser* p, uint64 key) NO_EXCEPT
 }
 
 /////////////////////////////////////////////////////////////
-// Particle keywords
-/////////////////////////////////////////////////////////////
-
-static
-bool model_line_particle(ModelParser* p, uint64 key) NO_EXCEPT
-{
-    if (!p->fill) {
-        p->pos = p->eol;
-
-        return true;
-    }
-
-    ModelParticleSystem* pfx = &p->file->particle_systems[p->file->particle_system_count - 1];
-
-    switch (key) {
-        case model_key("max"): {
-                int64 max;
-                if (!model_read_int(p, &max, 1, 1 << 20)) {
-                    return false;
-                }
-
-                pfx->max_particles = (uint32) max;
-
-                return true;
-            }
-        case model_key("burst"): {
-                int64 burst;
-                if (!model_read_int(p, &burst, 0, 1 << 20)) {
-                    return false;
-                }
-
-                pfx->burst = (uint32) burst;
-
-                return true;
-            }
-        case model_key("mat"): return model_read_id(p, &pfx->material);
-        case model_key("rate"): return model_read_f32(p, &pfx->rate);
-        case model_key("dur"): return model_read_f32(p, &pfx->duration);
-        case model_key("life"): return model_read_f32_array(p, pfx->life.vec, 2);
-        case model_key("speed"): return model_read_f32_array(p, pfx->speed.vec, 2);
-        case model_key("spin"): return model_read_f32_array(p, pfx->spin.vec, 2);
-        case model_key("gravity"): return model_read_f32_array(p, pfx->gravity.vec, 3);
-        case model_key("drag"): return model_read_f32(p, &pfx->drag);
-        case model_key("loop"): pfx->flags |= MODEL_PARTICLE_LOOP; return true;
-        case model_key("stretch"): pfx->flags |= MODEL_PARTICLE_STRETCH; return true;
-        case model_key("collide"): pfx->flags |= MODEL_PARTICLE_COLLIDE; return true;
-        case model_key("local"): pfx->flags &= ~MODEL_PARTICLE_WORLD_SPACE; return true;
-        case model_key("flipbook"): {
-                int64 x;
-                int64 y;
-                if (!model_read_int(p, &x, 1, 0xFFFF) || !model_read_int(p, &y, 1, 0xFFFF)) {
-                    return false;
-                }
-
-                pfx->frames_x = (uint16) x;
-                pfx->frames_y = (uint16) y;
-
-                return model_read_f32_optional(p, &pfx->fps, 0.0f);
-            }
-        case model_key("shape"): {
-                ModelToken tok;
-                if (!model_next_token(p, &tok)) {
-                    return model_error(p, "Expected emitter shape");
-                }
-
-                pfx->shape_param = {};
-                switch (model_token_key(&tok)) {
-                    case model_key("point"): pfx->shape = MODEL_EMITTER_POINT; return true;
-                    case model_key("sphere"):
-                        pfx->shape = MODEL_EMITTER_SPHERE;
-                        return model_read_f32(p, &pfx->shape_param.x);
-                    case model_key("cone"):
-                        pfx->shape = MODEL_EMITTER_CONE;
-                        return model_read_f32(p, &pfx->shape_param.x)
-                            && model_read_f32_optional(p, &pfx->shape_param.y, 0.0f);
-                    case model_key("box"):
-                        pfx->shape = MODEL_EMITTER_BOX;
-                        return model_read_f32_array(p, pfx->shape_param.vec, 3);
-                    default: return model_error(p, "Unknown emitter shape (point, sphere, cone, box)");
-                }
-            }
-        case model_key("color"): {
-                // color <t> <r> <g> <b> <a>
-                if (pfx->color_key_count >= MODEL_MAX_CURVE_KEYS) {
-                    return model_error(p, "Too many color keys");
-                }
-
-                ModelColorKey* ck = &pfx->color[pfx->color_key_count];
-                if (!model_read_f32(p, &ck->time) || !model_read_f32_array(p, ck->color.vec, 4)) {
-                    return false;
-                }
-
-                if (pfx->color_key_count > 0 && ck->time <= pfx->color[pfx->color_key_count - 1].time) {
-                    return model_error(p, "Color key times must be increasing");
-                }
-
-                ++pfx->color_key_count;
-
-                return true;
-            }
-        case model_key("size"): {
-                // size <t> <value>
-                if (pfx->size_key_count >= MODEL_MAX_CURVE_KEYS) {
-                    return model_error(p, "Too many size keys");
-                }
-
-                ModelFloatKey* sk = &pfx->size[pfx->size_key_count];
-                if (!model_read_f32(p, &sk->time) || !model_read_f32(p, &sk->value)) {
-                    return false;
-                }
-
-                if (pfx->size_key_count > 0 && sk->time <= pfx->size[pfx->size_key_count - 1].time) {
-                    return model_error(p, "Size key times must be increasing");
-                }
-
-                ++pfx->size_key_count;
-
-                return true;
-            }
-        default:
-            return model_error(p, "Unknown particle keyword");
-    }
-}
-
-/////////////////////////////////////////////////////////////
 // Driver
 /////////////////////////////////////////////////////////////
 
@@ -1850,7 +1929,8 @@ bool model_line(ModelParser* p, const ModelToken* keyword) NO_EXCEPT
         case MODEL_BLOCK_SKELETON: return model_line_skeleton(p, key);
         case MODEL_BLOCK_ANIMATION: return model_line_animation(p, key);
         case MODEL_BLOCK_HITBOX: return model_line_hitbox(p, key);
-        case MODEL_BLOCK_PARTICLE: return model_line_particle(p, key);
+        case MODEL_BLOCK_EMITTER: return model_line_emitter_setting(p, keyword);
+        case MODEL_BLOCK_PART: return model_line_part_setting(p, key);
         default: UNREACHABLE();
     }
 }
@@ -1955,15 +2035,16 @@ bool model_parse(const char* text, ModelFile* file, byte* memory, ModelError* er
     file->event_count = 0;
     file->hitbox_count = 0;
     file->shape_count = 0;
-    file->particle_system_count = 0;
     file->vertex_count = 0;
     file->index_count = 0;
     file->mesh_count = 0;
     file->slot_count = 0;
     file->socket_count = 0;
     file->emitter_count = 0;
-    file->light_count = 0;
+    file->emitter_setting_count = 0;
     file->state_field_count = 0;
+    file->section_count = 0;
+    file->part_count = 0;
     file->state_size = 0;
 
     if (!model_run(text, file, true, error)) {

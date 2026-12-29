@@ -1547,6 +1547,12 @@ void window_close(Window* const window) NO_EXCEPT
             platform_window->decoration = NULL;
         }
 
+        // Hidden window: the callback never arrived (the renderer is already stopped)
+        if (_display_server->wl_frame_callback) {
+            pWlProxyDestroy(_display_server->wl_frame_callback);
+            _display_server->wl_frame_callback = NULL;
+        }
+
         xdg_toplevel_destroy(platform_window->xdg_toplevel);
         xdg_surface_destroy(platform_window->xdg_surface);
         wl_surface_destroy(platform_window->wl_surface);

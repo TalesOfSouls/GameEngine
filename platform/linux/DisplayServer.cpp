@@ -107,6 +107,16 @@ static const WlBufferListener _wl_buffer_listener = {
     wl_buffer_handle_release,
 };
 
+static void wl_frame_handle_done(void* data, void* callback, uint32) NO_EXCEPT
+{
+    pWlProxyDestroy(callback);
+    ((DisplayServer *) data)->wl_frame_callback = NULL;
+}
+
+static const WlCallbackListener _wl_frame_listener = {
+    wl_frame_handle_done,
+};
+
 static void xdg_wm_base_handle_ping(void*, void* wm_base, uint32 serial) NO_EXCEPT
 {
     // Without the answer the compositor considers the application as not responding
@@ -252,6 +262,11 @@ void display_server_wayland_disconnect() NO_EXCEPT
         wl_proxy_release(server->wl_registry);
     }
 
+    if (server->wl_frame_queue) {
+        pWlEventQueueDestroy(server->wl_frame_queue);
+        server->wl_frame_queue = NULL;
+    }
+
     if (server->wl_display) {
         pWlDisplayDisconnect(server->wl_display);
     }
@@ -262,6 +277,7 @@ void display_server_wayland_disconnect() NO_EXCEPT
     server->cursor_shape_manager = NULL;
     server->relative_pointer_manager = NULL;
     server->wl_buffer_listener = NULL;
+    server->wl_frame_listener = NULL;
     server->pointer_constraints = NULL;
     server->decoration_manager = NULL;
     server->xdg_wm_base = NULL;
@@ -297,6 +313,8 @@ bool display_server_wayland_connect() NO_EXCEPT
     }
 
     server->wl_buffer_listener = &_wl_buffer_listener;
+    server->wl_frame_listener = &_wl_frame_listener;
+    server->wl_frame_queue = pWlDisplayCreateQueue(server->wl_display);
     wl_input_init(server);
     wl_listener_add(server->wl_registry, &_wl_registry_listener, NULL);
 

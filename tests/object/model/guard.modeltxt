@@ -1,6 +1,6 @@
 version 1
-# Model: references the shared rig, materials, animations, hitboxes and particles by id.
-# Everything could also be defined inline in this file (mat/skel/anim/hit/pfx blocks).
+# Model: references the shared rig, materials, animations, and hitboxes by id.
+# Everything could also be defined inline in this file (mat/skel/anim/hit blocks).
 
 model guard
 
@@ -8,7 +8,6 @@ asset 11 model humanoid_rig.modeltxt
 asset 12 model metals.modeltxt
 asset 13 model humanoid_locomotion.modeltxt
 asset 14 model humanoid_hit.modeltxt
-asset 15 model fx.modeltxt
 asset 7010 tex textures/guard_skin.png
 
 useskel 10
@@ -22,11 +21,24 @@ slot wave 2002
 socket weapon  hand.r  0 0 0.05  0 0 0 1
 socket helmet  head    0 0.2 0
 
-emitter dust  400 shin.r 0 0 0
-emitter torch 401 hand.l 0 0.1 0 auto
+# Emitters the app creates together with the model: emitter <name> <type> <bone|-> <x> <y> <z> [<rotation>]
+# + the settings that differ from the defaults of the type
+emitter dust particles shin.r 0 0 0
+    class footsteps
+end
 
-# Point light of the torch: light <name> <bone> <x> <y> <z> <r> <g> <b> <intensity> <range>
-light torch hand.l 0 0.15 0  1 0.7 0.4  3 6
+emitter torch particles hand.l 0 0.1 0  0 0.7071 0 0.7071
+    class fire
+    spread 0.04
+    color_at_start 0xFFE680
+end
+
+emitter light light hand.l 0 0.15 0
+    brightness 3
+    range 6
+    color 0xFFDAAA
+    flicker 1
+end
 
 # Per instance memory the game logic needs: state <name> <type> [count]
 state health   f32

@@ -62,7 +62,6 @@ static ModelFile _model_rig;
 static ModelFile _model_metals;
 static ModelFile _model_locomotion;
 static ModelFile _model_hit;
-static ModelFile _model_fx;
 static ModelFile _model_guard;
 
 static void test_model_load_examples()
@@ -71,7 +70,6 @@ static void test_model_load_examples()
     TEST_TRUE(model_test_load("metals.modeltxt", &_model_metals));
     TEST_TRUE(model_test_load("humanoid_locomotion.modeltxt", &_model_locomotion));
     TEST_TRUE(model_test_load("humanoid_hit.modeltxt", &_model_hit));
-    TEST_TRUE(model_test_load("fx.modeltxt", &_model_fx));
     TEST_TRUE(model_test_load("guard.modeltxt", &_model_guard));
 }
 
@@ -104,9 +102,9 @@ static void test_model_model()
     const ModelFile* f = &_model_guard;
 
     TEST_EQUALS(f->name, model_hash("guard"));
-    TEST_EQUALS(f->asset_count, 6);
+    TEST_EQUALS(f->asset_count, 5);
     TEST_TRUE(strcmp(model_asset_path(f, &f->assets[1]), "metals.modeltxt") == 0);
-    TEST_EQUALS(f->assets[5].type, MODEL_ASSET_TEXTURE);
+    TEST_EQUALS(f->assets[4].type, MODEL_ASSET_TEXTURE);
 
     TEST_EQUALS(f->skeleton, 10);
     TEST_EQUALS(f->hitbox, 300);
@@ -117,8 +115,7 @@ static void test_model_model()
     TEST_EQUALS(model_find_slot(f, model_hash("swim")), MODEL_INVALID_ID);
     TEST_EQUALS(f->socket_count, 2);
     TEST_EQUALS(f->sockets[1].bone, model_hash("head"));
-    TEST_EQUALS(f->emitter_count, 2);
-    TEST_EQUALS(f->emitters[1].flags & MODEL_EMITTER_AUTO_START, MODEL_EMITTER_AUTO_START);
+    TEST_EQUALS(f->emitter_count, 3);
 
     // pos nrm uv0 col skin = 12 + 12 + 8 + 4 + 24
     TEST_EQUALS(f->vertex_layout, MODEL_VERTEX_POSITION | MODEL_VERTEX_NORMAL | MODEL_VERTEX_UV0 | MODEL_VERTEX_COLOR | MODEL_VERTEX_SKIN);
@@ -168,13 +165,23 @@ static void test_model_model()
     // memory 48 enlarges the state block, the fields keep their offsets
     TEST_EQUALS(f->state_size, 48);
 
-    TEST_EQUALS(f->light_count, 1);
-    TEST_EQUALS(f->lights[0].name, model_hash("torch"));
-    TEST_EQUALS(f->lights[0].bone, model_hash("hand.l"));
-    TEST_EQUALS_WITH_DELTA(f->lights[0].offset.y, 0.15f, 0.0001f);
-    TEST_EQUALS_WITH_DELTA(f->lights[0].color.y, 0.7f, 0.0001f);
-    TEST_EQUALS_WITH_DELTA(f->lights[0].intensity, 3.0f, 0.0001f);
-    TEST_EQUALS_WITH_DELTA(f->lights[0].range, 6.0f, 0.0001f);
+    const ModelEmitter* const torch = &f->emitters[1];
+    TEST_EQUALS(torch->name, model_hash("torch"));
+    TEST_EQUALS(torch->type, model_hash("particles"));
+    TEST_EQUALS(torch->bone, model_hash("hand.l"));
+    TEST_EQUALS_WITH_DELTA(torch->position.y, 0.1f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(torch->rotation.y, 0.7071f, 0.0001f);
+    TEST_EQUALS(torch->setting_offset, 1);
+    TEST_EQUALS(torch->setting_count, 3);
+    TEST_EQUALS_WITH_DELTA(f->emitters[2].rotation.w, 1.0f, 0.0001f);
+
+    const ModelEmitterSetting* const settings = &f->emitter_settings[torch->setting_offset];
+    TEST_EQUALS(settings[0].name, model_hash("class"));
+    TEST_EQUALS(settings[0].type, MODEL_SETTING_WORD);
+    TEST_EQUALS(settings[0].value, model_hash("fire"));
+    TEST_EQUALS(settings[1].type, MODEL_SETTING_NUMBER);
+    TEST_EQUALS_WITH_DELTA(settings[1].number, 0.04f, 0.0001f);
+    TEST_EQUALS(settings[2].value, 0xFFE680);
 }
 
 static void test_model_material()
@@ -210,6 +217,66 @@ static void test_model_material()
     TEST_EQUALS_WITH_DELTA(fire->emissive_strength, 4.0f, 0.0001f);
 
     TEST_TRUE(model_find_material(&lib, 999) == NULL);
+}
+
+static void test_model_material_cloth()
+{
+    static const char* const TEXT =
+        "version 1\nmodel flag\nasset 1 tex cloth/flag.png\n"
+        "mat 1 a\n    tex base 1\n    cloth side 0.3 0.1\n    flags vcolor double\nend\n"
+        "mat 2 b\n    cloth top 0.5 0.6 0.7 0.1\nend\n"
+        "mat 3 c\n    rough 0.5\nend\n"
+        "layout pos nrm uv0\nv 0 0 0  0 0 1  0 1\nv 1 0 0  0 0 1  1 1\nv 1 1 0  0 0 1  1 0\nmesh a 1\nf 0 2 1\n";
+    ModelFile file;
+    ModelError error = {};
+    TEST_TRUE(model_test_parse_text(TEXT, &file, &error));
+    TEST_EQUALS(file.material_count, 3);
+    TEST_EQUALS(file.materials[0].cloth, MODEL_CLOTH_SIDE);
+    TEST_EQUALS(file.materials[0].textures[MODEL_TEXTURE_BASE].asset, 1);
+    TEST_EQUALS_WITH_DELTA(file.materials[0].cloth_weight, 0.3f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.materials[0].cloth_flutter, 0.5f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.materials[0].cloth_wind, 1.0f, 0.0001f);
+    TEST_EQUALS(file.materials[1].cloth, MODEL_CLOTH_TOP);
+    TEST_EQUALS_WITH_DELTA(file.materials[1].cloth_wind, 0.1f, 0.0001f);
+    TEST_EQUALS(file.materials[2].cloth, MODEL_CLOTH_NONE);
+}
+
+static void test_model_parts()
+{
+    static const char* const TEXT =
+        "version 1\nmodel clock\n"
+        "part pendulum swing 0 1.5 0.1\n    axis 0 0 2\n    angle 90\n    period 3\nend\n"
+        "part lamp hang 1 2 3\n    length 0.5\n    weight 4\n    drag 0.5\n    wind 0.25\nend\n"
+        "mat 1 a\n    flags flame vcolor\nend\nmat 2 b\n    flags liquid\nend\n"
+        "layout pos nrm\nv 0 0 0  0 0 1\nv 1 0 0  0 0 1\nv 1 1 0  0 0 1\n"
+        "mesh a 1\nf 0 2 1\nmesh b 2 lamp\nf 0 2 1\nmesh c 1 pendulum\nf 0 2 1\n";
+    ModelFile file;
+    ModelError error = {};
+    TEST_TRUE(model_test_parse_text(TEXT, &file, &error));
+    TEST_EQUALS(file.part_count, 2);
+    TEST_EQUALS(file.parts[0].name, model_hash("pendulum"));
+    TEST_EQUALS(file.parts[0].motion, MODEL_PART_SWING);
+    TEST_EQUALS_WITH_DELTA(file.parts[0].pivot.y, 1.5f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[0].axis.z, 1.0f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[0].angle, OMS_PI_OVER_TWO_F32, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[0].period, 3.0f, 0.0001f);
+    TEST_EQUALS(file.parts[1].motion, MODEL_PART_HANG);
+    TEST_EQUALS_WITH_DELTA(file.parts[1].axis.z, 0.0f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[1].length, 0.5f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[1].weight, 4.0f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[1].drag, 0.5f, 0.0001f);
+    TEST_EQUALS_WITH_DELTA(file.parts[1].wind, 0.25f, 0.0001f);
+    TEST_EQUALS(file.meshes[0].part, 0);
+    TEST_EQUALS(file.meshes[1].part, 2);
+    TEST_EQUALS(file.meshes[2].part, 1);
+    TEST_TRUE(file.materials[0].flags & MODEL_MATERIAL_FLAME);
+    TEST_FALSE(file.materials[0].flags & MODEL_MATERIAL_LIQUID);
+    TEST_TRUE(file.materials[1].flags & MODEL_MATERIAL_LIQUID);
+
+    TEST_FALSE(model_test_parse_text("version 1\npart a jump 0 0 0\nend\n", &file, &error));
+    TEST_FALSE(model_test_parse_text("version 1\npart a hang 0 0 0\n    weight 0\nend\n", &file, &error));
+    TEST_FALSE(model_test_parse_text("version 1\npart a hang 0 0 0\n    color 1\nend\n", &file, &error));
+    TEST_FALSE(model_test_parse_text("version 1\nmesh a 1 b\n", &file, &error));
 }
 
 static void test_model_animation_retarget()
@@ -309,7 +376,7 @@ static void test_model_animation_events()
     TEST_EQUALS(events[1]->ref, _model_guard.emitters[0].name);
 }
 
-static void test_model_hitbox_particles()
+static void test_model_hitbox()
 {
     const ModelHitbox* hit = &_model_hit.hitboxes[0];
     TEST_EQUALS(hit->id, 300);
@@ -326,33 +393,17 @@ static void test_model_hitbox_particles()
     TEST_EQUALS(shapes[5].layer, MODEL_HIT_LAYER_WEAPON);
     TEST_EQUALS_WITH_DELTA(shapes[5].multiplier, 1.5f, 0.0001f);
     TEST_EQUALS_WITH_DELTA(shapes[5].rotation.w, 1.0f, 0.0001f);
-
-    const ModelParticleSystem* torch = &_model_fx.particle_systems[1];
-    TEST_EQUALS(torch->max_particles, 128);
-    TEST_TRUE(torch->flags & MODEL_PARTICLE_LOOP);
-    TEST_FALSE(torch->flags & MODEL_PARTICLE_WORLD_SPACE);
-    TEST_EQUALS(torch->frames_x, 4);
-    TEST_EQUALS_WITH_DELTA(torch->fps, 24.0f, 0.0001f);
-    TEST_EQUALS(torch->color_key_count, 3);
-    TEST_EQUALS_WITH_DELTA(torch->color[1].color.g, 0.4f, 0.0001f);
-    TEST_EQUALS(torch->shape, MODEL_EMITTER_SPHERE);
-
-    const ModelParticleSystem* dust = &_model_fx.particle_systems[0];
-    TEST_EQUALS(dust->burst, 12);
-    TEST_EQUALS(dust->shape, MODEL_EMITTER_CONE);
-    TEST_EQUALS_WITH_DELTA(dust->shape_param.x, 70.0f, 0.0001f);
 }
 
 static void test_model_instance()
 {
-    ModelFile* files[] = { &_model_guard, &_model_rig, &_model_metals, &_model_locomotion, &_model_hit, &_model_fx };
+    ModelFile* files[] = { &_model_guard, &_model_rig, &_model_metals, &_model_locomotion, &_model_hit };
     const ModelLibrary lib = { ARRAY_COUNT(files), (const ModelFile **) files };
 
     ModelInstanceLayout layout;
     TEST_TRUE(model_instance_layout(&_model_guard, &lib, &layout));
     TEST_EQUALS(layout.bone_count, 14);
     TEST_EQUALS(layout.layer_count, 2);
-    TEST_EQUALS(layout.particle_count, 32 + 128);
     TEST_EQUALS(layout.matrices_offset % 64, 0);
     TEST_EQUALS(layout.size % 64, 0);
     TEST_TRUE(layout.state_offset + _model_guard.state_size <= layout.size);
@@ -360,10 +411,8 @@ static void test_model_instance()
     byte* instance = model_test_alloc(layout.size);
     model_instance_init(&_model_guard, &lib, &layout, instance);
 
-    const ModelEmitterState* emitters = (const ModelEmitterState *) (instance + layout.emitters_offset);
-    TEST_EQUALS(emitters[0].active, 0);
-    TEST_EQUALS(emitters[1].active, 1);
-    TEST_EQUALS(emitters[1].particle_offset, 32);
+    const ModelAnimationLayer* const layers = (const ModelAnimationLayer *) (instance + layout.layers_offset);
+    TEST_EQUALS(layers[1].animation, MODEL_INVALID_ID);
 
     // Missing dependency -> layout can't be calculated
     ModelFile* partial[] = { &_model_guard };
@@ -419,8 +468,8 @@ static void test_model_binary()
     TEST_MEMORY_EQUALS(copied.indices, _model_guard.indices, _model_guard.index_count * sizeof(uint32));
     TEST_EQUALS(copied.meshes[1].material, 200);
     TEST_TRUE(copied.vertices >= copied.data && copied.vertices < copied.data + copied.data_size);
-    TEST_EQUALS(copied.light_count, 1);
-    TEST_EQUALS_WITH_DELTA(copied.lights[0].range, 6.0f, 0.0001f);
+    TEST_EQUALS(copied.emitter_setting_count, 8);
+    TEST_EQUALS_WITH_DELTA(copied.emitter_settings[5].number, 6.0f, 0.0001f);
     TEST_EQUALS(copied.state_size, 48);
 
     // In place
@@ -434,12 +483,69 @@ static void test_model_binary()
     TEST_TRUE(loaded.skeletons == NULL);
     TEST_TRUE(loaded.data != _model_guard.data);
 
+    // Archive data, uncompressed + compressed (decompressed in the memory of the model)
+    static uint32 table[LZ4_FAST_HASH_SIZE];
+    byte* const compressed = model_test_alloc(lz4_encode_bound(size));
+    const uint32 compressed_size = lz4_encode_fast(binary, (uint32) size, compressed, (uint32) lz4_encode_bound(size), table);
+    TEST_TRUE(compressed_size > 0 && compressed_size < size);
+
+    const byte* const archive_data[] = { binary, compressed };
+    const uint64 archive_size[] = { size, compressed_size };
+    for (int32 i = 0; i < 2; ++i) {
+        ModelFile archived;
+        archived.data = model_test_alloc(size);
+        TEST_TRUE(model_from_archive_data(archive_data[i], archive_size[i], size, &archived));
+        TEST_EQUALS(archived.data_size, _model_guard.data_size);
+        TEST_MEMORY_EQUALS(archived.data, _model_guard.data, _model_guard.data_size);
+        TEST_TRUE((byte *) archived.emitter_settings >= archived.data && (byte *) archived.emitter_settings < archived.data + archived.data_size);
+        TEST_EQUALS(archived.index_count, _model_guard.index_count);
+    }
+
+    ModelFile wrong_size;
+    wrong_size.data = model_test_alloc(size);
+    TEST_FALSE(model_from_archive_data(compressed, compressed_size, size + 1, &wrong_size));
+
     // Corrupted
     TEST_FALSE(model_from_data_in_place(binary, 8, &loaded));
     TEST_EQUALS(model_data_block_size(binary, 8), 0);
     binary[0] = 0;
     TEST_FALSE(model_from_data_in_place(binary, size, &loaded));
     TEST_FALSE(model_from_data(binary, size, &copied));
+}
+
+static void test_model_sections()
+{
+    ModelFile file;
+    ModelError error;
+    const char* const text = "version 1\nasset 1 tex a.png\nsection pot_rim 0xC08040\nsection pot_bottom 0x102030\n"
+        "layout pos col sec\nv 0 0 0 1 1 1 1 1 1\nv 1 0 0 1 1 1 1 2 0.6\nv 0 1 0 1 1 1 1 0 1\nf 0 1 2\n";
+    TEST_TRUE(model_test_parse_text(text, &file, &error));
+    TEST_EQUALS(file.section_count, 2);
+    TEST_EQUALS(file.vertex_stride, 20);
+    TEST_TRUE(strcmp(model_section_name(&file, &file.sections[0]), "pot_rim") == 0);
+    TEST_TRUE(strcmp(model_section_name(&file, &file.sections[1]), "pot_bottom") == 0);
+    TEST_TRUE(strcmp(model_asset_path(&file, &file.assets[0]), "a.png") == 0);
+    TEST_EQUALS(file.sections[0].name, model_hash("pot_rim"));
+    TEST_EQUALS(file.sections[0].color, 0xC08040);
+    TEST_EQUALS(file.sections[1].color, 0x102030);
+
+    ModelVertexSection section;
+    memcpy(&section, file.vertices + 16, sizeof(section));
+    TEST_EQUALS(section.section, 1);
+    TEST_EQUALS(section.shade, MODEL_SECTION_SHADE_ONE);
+    memcpy(&section, file.vertices + file.vertex_stride + 16, sizeof(section));
+    TEST_EQUALS(section.section, 2);
+    TEST_EQUALS_WITH_DELTA((f32) section.shade / MODEL_SECTION_SHADE_ONE, 0.6f, 0.001f);
+    memcpy(&section, file.vertices + file.vertex_stride * 2 + 16, sizeof(section));
+    TEST_EQUALS(section.section, 0);
+
+    // The section has to exist before the vertex
+    TEST_FALSE(model_test_parse_text("version 1\nlayout pos sec\nv 0 0 0 1 1\nsection a 0xFFFFFF\n", &file, &error));
+    TEST_EQUALS(error.line, 3);
+    TEST_FALSE(model_test_parse_text("version 1\nsection a FFFFFF\n", &file, &error));
+    TEST_EQUALS(error.line, 2);
+    TEST_FALSE(model_test_parse_text("version 1\nsection a\n", &file, &error));
+    TEST_EQUALS(error.line, 2);
 }
 
 static void test_model_errors()
@@ -474,8 +580,14 @@ static void test_model_errors()
     TEST_FALSE(model_test_parse_text("version 1\nlayout pos\nv 0 0 0 1\n", &file, &error));
     TEST_TRUE(strcmp(error.message, "Unexpected token") == 0);
 
-    TEST_FALSE(model_test_parse_text("version 1\nlight l - 0 0 0 1 1 1 2 0\n", &file, &error));
-    TEST_TRUE(strcmp(error.message, "Light range must be > 0") == 0);
+    TEST_FALSE(model_test_parse_text("version 1\nemitter l light - 0 0 0\nrange 2\n", &file, &error));
+    TEST_TRUE(strcmp(error.message, "Missing end") == 0);
+
+    TEST_FALSE(model_test_parse_text("version 1\nemitter l light - 0 0 0\nrange\nend\n", &file, &error));
+    TEST_EQUALS(error.line, 3);
+
+    TEST_FALSE(model_test_parse_text("version 1\nemitter l light - 0 0 0\ncolor 0xFFGG00\nend\n", &file, &error));
+    TEST_TRUE(strcmp(error.message, "Invalid hex value") == 0);
 
     TEST_TRUE(model_test_parse_text("version 1\nmemory 12\n", &file, &error));
     TEST_EQUALS(file.state_size, 12);
@@ -499,12 +611,15 @@ int main() {
     TEST_RUN(test_model_number_parsing);
     TEST_RUN(test_model_model);
     TEST_RUN(test_model_material);
+    TEST_RUN(test_model_material_cloth);
+    TEST_RUN(test_model_parts);
     TEST_RUN(test_model_animation_retarget);
     TEST_RUN(test_model_animation_events);
-    TEST_RUN(test_model_hitbox_particles);
+    TEST_RUN(test_model_hitbox);
     TEST_RUN(test_model_instance);
     TEST_RUN(test_model_skinning);
     TEST_RUN(test_model_binary);
+    TEST_RUN(test_model_sections);
     TEST_RUN(test_model_errors);
 
     TEST_FINALIZE();

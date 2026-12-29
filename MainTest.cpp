@@ -112,6 +112,7 @@
 #include "tests/entity/MapEntityWorldTest.cpp"
 #include "tests/object/ObjectStoreTest.cpp"
 #include "tests/physics/HitboxTest.cpp"
+#include "tests/physics/ChainTest.cpp"
 #include "tests/animation/SlotAnimatorTest.cpp"
 
 #if TEST_SYSTEMS
@@ -230,6 +231,7 @@ int main() {
     MapEntityWorldTest();
     ObjectStoreTest();
     PhysicsHitboxTest();
+    PhysicsChainTest();
     SlotAnimatorTest();
 
     #if TEST_SYSTEMS

@@ -5,8 +5,10 @@
  *      voxel:  world position + previous type + resulting type
  *      voxels: a batch of voxels (box fill, extrude, tree) = one action, the voxels are stored in a ring buffer
  *              (batch), a batch whose voxels were overwritten by newer batches can't be undone
- *              A batch can also remove objects (extrude), they are stored in a second ring buffer (batch_objects)
  *      object: the complete object record (added or removed), its action list stays in the pool as long as it is needed
+ *
+ * Every action can also add + remove other objects (extrude, emitters of an object), they are stored in a second ring
+ * buffer (batch_objects). They have to be added to the running batch before the action is recorded.
  *
  * The history keeps the newest VOXEL_UNDO_MAX actions, the oldest one is dropped when a new action is added
  * to a full history. A new action clears the redo history.
@@ -30,7 +32,7 @@
 // Voxels of all batch actions (ring buffer, 16 bytes per voxel = 4 MB)
 #define VOXEL_UNDO_BATCH_CAPACITY (256 * 1024)
 
-// Objects that were removed by the batch actions (ring buffer)
+// Objects that were added + removed together with the actions (ring buffer)
 #define VOXEL_UNDO_BATCH_OBJECTS 1024
 
 enum VoxelUndoKind : byte {
@@ -71,12 +73,25 @@ enum VoxelUndoKind : byte {
 
     // Drag coefficient of an object changed (object = before, object_after = after)
     VOXEL_UNDO_OBJECT_DRAG,
+
+    // Parent of an object changed (object = before, object_after = after)
+    VOXEL_UNDO_OBJECT_PARENT,
+
+    // Section colors of an object changed (object = before, object_after = after)
+    VOXEL_UNDO_OBJECT_SECTIONS,
 };
 
 struct VoxelUndoVoxel {
     v3_int32 voxel;
     byte before;
     byte after;
+};
+
+struct VoxelUndoObject {
+    MapObject object;
+
+    // The action added the object, otherwise it removed it
+    bool is_added;
 };
 
 struct VoxelUndoAction {
@@ -98,7 +113,7 @@ struct VoxelUndoAction {
     uint64 batch_start;
     uint32 batch_count;
 
-    // Objects that were removed together with the voxels (position in batch_objects, not wrapped) + count
+    // Objects that were added + removed by the action (position in batch_objects, not wrapped) + count
     uint32 batch_object_count;
     uint64 batch_object_start;
 };
@@ -118,9 +133,9 @@ struct VoxelUndoHistory {
     VoxelUndoVoxel* batch;
     uint64 batch_head;
 
-    // Removed objects of the batch actions: VOXEL_UNDO_BATCH_OBJECTS entries (caller memory), same rules as batch
+    // Added + removed objects of the actions: VOXEL_UNDO_BATCH_OBJECTS entries (caller memory), same rules as batch
     // batch_object_count = objects of the running batch
-    MapObject* batch_objects;
+    VoxelUndoObject* batch_objects;
     uint64 batch_object_head;
     uint32 batch_object_count;
 };
@@ -149,10 +164,10 @@ void voxel_undo_clear(VoxelUndoHistory* const history) NO_EXCEPT
  * @param VoxelUndoHistory*         history History
  * @param const VoxelUndoAction*    action  Action
  *
- * @return void
+ * @return VoxelUndoAction* Action in the history
  */
 static inline
-void voxel_undo_push_internal(
+VoxelUndoAction* voxel_undo_push_internal(
     VoxelUndoHistory* const __restrict history,
     const VoxelUndoAction* const __restrict action
 ) NO_EXCEPT
@@ -163,12 +178,17 @@ void voxel_undo_push_internal(
         --history->count;
     }
 
-    history->actions[(history->start + history->count) % VOXEL_UNDO_MAX] = *action;
+    VoxelUndoAction* const entry = &history->actions[(history->start + history->count) % VOXEL_UNDO_MAX];
+    *entry = *action;
     ++history->count;
+
+    return entry;
 }
 
 /**
- * Records a new action (clears the redo history)
+ * Records a new action incl. the objects of the running batch (clears the redo history)
+ *
+ * An action with too many objects can't be undone, the older ones can't be trusted either.
  *
  * @param VoxelUndoHistory*         history History
  * @param const VoxelUndoAction*    action  Action
@@ -181,8 +201,15 @@ void voxel_undo_record(
     const VoxelUndoAction* const __restrict action
 ) NO_EXCEPT
 {
-    voxel_undo_push_internal(history, action);
+    VoxelUndoAction* const entry = voxel_undo_push_internal(history, action);
     history->redo_count = 0;
+
+    entry->batch_object_count = history->batch_object_count;
+    entry->batch_object_start = history->batch_object_head - history->batch_object_count;
+    history->batch_object_count = 0;
+    if (entry->batch_object_count > VOXEL_UNDO_BATCH_OBJECTS) {
+        history->count = 0;
+    }
 }
 
 /**
@@ -245,30 +272,34 @@ void voxel_undo_batch_add(VoxelUndoHistory* const history, v3_int32 voxel, int32
 }
 
 /**
- * Adds a removed object to the running batch
+ * Adds an object that is added or removed by the running batch
  *
- * @param VoxelUndoHistory* history History
- * @param const MapObject*  object  Object
+ * @param VoxelUndoHistory* history     History
+ * @param const MapObject*  object      Object
+ * @param bool              is_added    Added or removed
  *
  * @return void
  */
 inline
 void voxel_undo_batch_object_add(
     VoxelUndoHistory* const __restrict history,
-    const MapObject* const __restrict object
+    const MapObject* const __restrict object,
+    bool is_added = false
 ) NO_EXCEPT
 {
     if (!history->batch_objects) {
         return;
     }
 
-    history->batch_objects[history->batch_object_head % VOXEL_UNDO_BATCH_OBJECTS] = *object;
+    VoxelUndoObject* const entry = &history->batch_objects[history->batch_object_head % VOXEL_UNDO_BATCH_OBJECTS];
+    entry->object = *object;
+    entry->is_added = is_added;
     ++history->batch_object_head;
     ++history->batch_object_count;
 }
 
 /**
- * Is the batch of an action still in the ring buffers (not overwritten by newer batches)
+ * Are the voxels + objects of an action still in the ring buffers (not overwritten by newer batches)
  *
  * @param const VoxelUndoHistory*   history History
  * @param const VoxelUndoAction*    action  Action
@@ -278,8 +309,9 @@ void voxel_undo_batch_object_add(
 FORCE_INLINE
 bool voxel_undo_batch_is_valid(const VoxelUndoHistory* const history, const VoxelUndoAction* const action) NO_EXCEPT
 {
-    return history->batch
-        && history->batch_head - action->batch_start <= VOXEL_UNDO_BATCH_CAPACITY
+    return (action->kind != VOXEL_UNDO_VOXELS
+            || (history->batch && history->batch_head - action->batch_start <= VOXEL_UNDO_BATCH_CAPACITY)
+        )
         && (!action->batch_object_count
             || history->batch_object_head - action->batch_object_start <= VOXEL_UNDO_BATCH_OBJECTS
         );
@@ -298,8 +330,7 @@ bool voxel_undo_batch_end(VoxelUndoHistory* const history, uint64 start) NO_EXCE
 {
     const uint64 count = history->batch_head - start;
     const uint32 object_count = history->batch_object_count;
-    history->batch_object_count = 0;
-    if (!count) {
+    if (!count && !object_count) {
         return true;
     }
 
@@ -307,13 +338,12 @@ bool voxel_undo_batch_end(VoxelUndoHistory* const history, uint64 start) NO_EXCE
     action.kind = VOXEL_UNDO_VOXELS;
     action.batch_start = start;
     action.batch_count = (uint32) oms_min(count, (uint64) VOXEL_UNDO_BATCH_CAPACITY);
-    action.batch_object_start = history->batch_object_head - object_count;
-    action.batch_object_count = object_count;
 
     // Too large: the beginning of the batch is already overwritten, the older actions can't be trusted either
     if (count > VOXEL_UNDO_BATCH_CAPACITY || object_count > VOXEL_UNDO_BATCH_OBJECTS) {
         history->count = 0;
         history->redo_count = 0;
+        history->batch_object_count = 0;
 
         return false;
     }
@@ -383,7 +413,7 @@ void voxel_undo_record_bake(
  * merge = true + the newest action changed the same object -> only its "after" state is replaced
  *
  * @param VoxelUndoHistory* history History
- * @param VoxelUndoKind     kind    VOXEL_UNDO_OBJECT_STATE, _ACTIONS, _TRANSFORM, _VISIBLE, _FLAGS or _DRAG
+ * @param VoxelUndoKind     kind    VOXEL_UNDO_OBJECT_STATE, _ACTIONS, _TRANSFORM, _VISIBLE, _FLAGS, _DRAG or _PARENT
  * @param const MapObject*  before  Object before the change
  * @param const MapObject*  after   Object after the change
  * @param bool              merge   Merge with the newest action if possible
@@ -403,6 +433,7 @@ void voxel_undo_record_object_change(
         VoxelUndoAction* const last = &history->actions[(history->start + history->count - 1) % VOXEL_UNDO_MAX];
         if (last->kind == kind && last->object.id == after->id) {
             last->object_after = *after;
+            history->batch_object_count = 0;
 
             return;
         }
@@ -523,8 +554,8 @@ void voxel_undo_shift(VoxelUndoHistory* const history, int32 vx, int32 vz, f32 d
 
     if (history->batch_objects) {
         for (int32 i = 0; i < VOXEL_UNDO_BATCH_OBJECTS; ++i) {
-            history->batch_objects[i].position[0] -= dx;
-            history->batch_objects[i].position[2] -= dz;
+            history->batch_objects[i].object.position[0] -= dx;
+            history->batch_objects[i].object.position[2] -= dz;
         }
     }
 }

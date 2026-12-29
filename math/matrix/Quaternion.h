@@ -52,6 +52,39 @@ quaternion quat_from_direction(const v3_f32& direction)
     return quat_mul(yaw, pitch);
 }
 
+/**
+ * Rotation whose x + y axes are the given ones (normalized + perpendicular)
+ *
+ * @param const v3_f32& x   X axis
+ * @param const v3_f32& y   Y axis
+ *
+ * @return quaternion
+ */
+inline
+quaternion quat_from_axes(const v3_f32& x, const v3_f32& y)
+{
+    const v3_f32 z = vec3_cross(x, y);
+
+    // The largest component is calculated first (precision)
+    const f32 trace = x.x + y.y + z.z;
+    quaternion q;
+    if (trace > 0.0f) {
+        const f32 s = 2.0f * sqrtf(trace + 1.0f);
+        q = { (y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25f * s };
+    } else if (x.x > y.y && x.x > z.z) {
+        const f32 s = 2.0f * sqrtf(1.0f + x.x - y.y - z.z);
+        q = { 0.25f * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s };
+    } else if (y.y > z.z) {
+        const f32 s = 2.0f * sqrtf(1.0f + y.y - x.x - z.z);
+        q = { (y.x + x.y) / s, 0.25f * s, (z.y + y.z) / s, (z.x - x.z) / s };
+    } else {
+        const f32 s = 2.0f * sqrtf(1.0f + z.z - x.x - y.y);
+        q = { (z.x + x.z) / s, (z.y + y.z) / s, 0.25f * s, (x.y - y.x) / s };
+    }
+
+    return quat_normalize(q);
+}
+
 CONSTEXPR inline
 v3_f32 quat_rotate_vec3(const quaternion& q, const v3_f32& v)
 {

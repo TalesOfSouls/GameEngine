@@ -12,10 +12,22 @@
 #define COMS_OBJECT_MAP_OBJECT_H
 
 #include "../stdlib/Stdlib.h"
+#include "../math/matrix/Quaternion.h"
 #include "ObjectTransform.h"
 
 #define MAP_OBJECT_PROPERTY_SIZE 224
 #define MAP_OBJECT_META_SIZE 16
+
+// Max. number of color sections of a model (MODEL_SECTION_MAX)
+#define MAP_OBJECT_SECTION_MAX 16
+
+// MapObject::section_colors: the section has its own color, otherwise the one of the model
+#define MAP_OBJECT_SECTION_COLOR_SET 0x01000000
+
+// Other material than the one of the model, e.g. an iron version of a clay pot
+#define MAP_OBJECT_SECTION_METAL 0x02000000
+#define MAP_OBJECT_SECTION_MATTE 0x04000000
+#define MAP_OBJECT_SECTION_MATERIAL (MAP_OBJECT_SECTION_METAL | MAP_OBJECT_SECTION_MATTE)
 
 // Max. drag coefficient of an object (MapObject::drag)
 #define MAP_OBJECT_DRAG_MAX 10.0f
@@ -29,6 +41,9 @@ enum MapObjectFlag : uint32 {
 
     // The object blocks the player (physics/collision/Hitbox.h)
     MAP_OBJECT_FLAG_HITBOX = 1 << 3,
+
+    // MapObject::parent is a voxel of the map (map_object_parent_voxel), otherwise an object id
+    MAP_OBJECT_FLAG_PARENT_VOXEL = 1 << 4,
 };
 
 // Plain data, can be stored in a file as it is (little endian)
@@ -76,8 +91,29 @@ struct MapObject {
 
     // Optional name/tag (null terminated)
     char meta[MAP_OBJECT_META_SIZE];
+
+    // Object this one belongs to (e.g. the lamp post of a light), 0 = none
+    // The object follows every change of the transform of its parent (map_object_child_update)
+    uint64 parent;
+
+    // Transform relative to the parent, the position is in the unscaled space of the parent
+    f32 parent_position[3];
+    f32 parent_rotation[4];
+    f32 parent_scale[3];
+
+    // Name hash of the bone of the parent model this object follows while it is animated, 0 = none
+    uint32 parent_bone;
+
+    // Type of the voxel (MAP_OBJECT_FLAG_PARENT_VOXEL), the link ends if the voxel is replaced by another type
+    uint32 parent_type;
+
+    uint32 reserved[2];
+
+    // Colors of the sections of the model (index = ModelFile::sections), sRGB 0xRRGGBB | MAP_OBJECT_SECTION_COLOR_SET
+    // 0 = color of the model
+    uint32 section_colors[MAP_OBJECT_SECTION_MAX];
 };
-static_assert(sizeof(MapObject) == 320, "Object record size changed");
+static_assert(sizeof(MapObject) == 448, "Object record size changed");
 
 /**
  * Initializes an object with the default transform
@@ -110,6 +146,24 @@ void map_object_init(
     object->scale[0] = 1.0f;
     object->scale[1] = 1.0f;
     object->scale[2] = 1.0f;
+}
+
+/**
+ * Checks if an object has other colors than its model
+ *
+ * @param const uint32* section_colors MapObject::section_colors
+ *
+ * @return bool
+ */
+inline
+bool map_object_has_section_colors(const uint32* const section_colors) NO_EXCEPT
+{
+    uint32 colors = 0;
+    for (int32 i = 0; i < MAP_OBJECT_SECTION_MAX; ++i) {
+        colors |= section_colors[i];
+    }
+
+    return (colors & MAP_OBJECT_SECTION_COLOR_SET) != 0;
 }
 
 /**
@@ -193,6 +247,139 @@ f32 map_object_ray_hit(
     }
 
     return t0;
+}
+
+/**
+ * Parent id of a voxel (MAP_OBJECT_FLAG_PARENT_VOXEL)
+ *
+ * @param int32 x   Voxel in the whole map, max. +/- 8388607
+ * @param int32 y   Max. +/- 32767
+ * @param int32 z   Max. +/- 8388607
+ *
+ * @return uint64 Never 0
+ */
+CONSTEXPR FORCE_INLINE
+uint64 map_object_parent_voxel(int32 x, int32 y, int32 z) NO_EXCEPT
+{
+    return ((uint64) ((uint32) (x + (1 << 23)) & 0xFFFFFF) << 40)
+        | ((uint64) ((uint32) (z + (1 << 23)) & 0xFFFFFF) << 16)
+        | (uint64) ((uint32) (y + (1 << 15)) & 0xFFFF);
+}
+
+/**
+ * Voxel of a parent id
+ *
+ * @param uint64 parent     map_object_parent_voxel()
+ * @param int32* voxel      Voxel in the whole map (x, y, z)
+ *
+ * @return void
+ */
+FORCE_INLINE
+void map_object_parent_voxel_get(uint64 parent, int32* const voxel) NO_EXCEPT
+{
+    voxel[0] = (int32) (parent >> 40) - (1 << 23);
+    voxel[1] = (int32) (parent & 0xFFFF) - (1 << 15);
+    voxel[2] = (int32) ((parent >> 16) & 0xFFFFFF) - (1 << 23);
+}
+
+/**
+ * Moves an object to its place relative to the parent
+ *
+ * @param MapObject*        child   Object
+ * @param const MapObject*  parent  Parent
+ *
+ * @return void
+ */
+inline
+void map_object_child_update(
+    MapObject* const __restrict child,
+    const MapObject* const __restrict parent
+) NO_EXCEPT
+{
+    const quaternion parent_rotation = {
+        parent->rotation[0], parent->rotation[1], parent->rotation[2], parent->rotation[3]
+    };
+    const v3_f32 offset = quat_rotate_vec3(
+        parent_rotation,
+        {
+            child->parent_position[0] * parent->scale[0],
+            child->parent_position[1] * parent->scale[1],
+            child->parent_position[2] * parent->scale[2]
+        }
+    );
+    const quaternion rotation = quat_mul(
+        parent_rotation,
+        {child->parent_rotation[0], child->parent_rotation[1], child->parent_rotation[2], child->parent_rotation[3]}
+    );
+
+    for (int32 i = 0; i < 3; ++i) {
+        child->position[i] = parent->position[i] + offset.vec[i];
+        child->scale[i] = parent->scale[i] * child->parent_scale[i];
+    }
+
+    child->rotation[0] = rotation.x;
+    child->rotation[1] = rotation.y;
+    child->rotation[2] = rotation.z;
+    child->rotation[3] = rotation.w;
+}
+
+/**
+ * Stores the current transform of an object relative to its parent (after the object was moved on its own)
+ *
+ * @param MapObject*        child   Object
+ * @param const MapObject*  parent  Parent
+ *
+ * @return void
+ */
+inline
+void map_object_child_link(
+    MapObject* const __restrict child,
+    const MapObject* const __restrict parent
+) NO_EXCEPT
+{
+    const quaternion inverse = {
+        -parent->rotation[0], -parent->rotation[1], -parent->rotation[2], parent->rotation[3]
+    };
+    const v3_f32 offset = quat_rotate_vec3(
+        inverse,
+        {
+            child->position[0] - parent->position[0],
+            child->position[1] - parent->position[1],
+            child->position[2] - parent->position[2]
+        }
+    );
+    const quaternion rotation = quat_mul(
+        inverse, {child->rotation[0], child->rotation[1], child->rotation[2], child->rotation[3]}
+    );
+
+    for (int32 i = 0; i < 3; ++i) {
+        child->parent_position[i] = offset.vec[i] / parent->scale[i];
+        child->parent_scale[i] = child->scale[i] / parent->scale[i];
+    }
+
+    child->parent_rotation[0] = rotation.x;
+    child->parent_rotation[1] = rotation.y;
+    child->parent_rotation[2] = rotation.z;
+    child->parent_rotation[3] = rotation.w;
+}
+
+/**
+ * Separates an object from its parent, it stays where it is
+ *
+ * @param MapObject* object Object
+ *
+ * @return void
+ */
+inline
+void map_object_child_detach(MapObject* const object) NO_EXCEPT
+{
+    object->flags &= ~(uint32) MAP_OBJECT_FLAG_PARENT_VOXEL;
+    object->parent = 0;
+    memset(object->parent_position, 0, sizeof(object->parent_position));
+    memset(object->parent_rotation, 0, sizeof(object->parent_rotation));
+    memset(object->parent_scale, 0, sizeof(object->parent_scale));
+    object->parent_bone = 0;
+    object->parent_type = 0;
 }
 
 #endif

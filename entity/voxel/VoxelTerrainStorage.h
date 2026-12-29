@@ -200,7 +200,10 @@ struct VoxelMapHeader {
     uint64 next_object_id;
 
     byte generator;
-    byte reserved0[3];
+
+    // Version of the object files, defined by the app, 0 = older than this field
+    byte object_version;
+    byte reserved0[2];
 
     // Bounds of the map in absolute chunk coordinates (min. corner + size)
     // Generated maps: VOXEL_MAP_GENERATED_CHUNKS around 0/0, world maps: the area of the world source

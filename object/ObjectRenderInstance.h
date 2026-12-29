@@ -21,7 +21,7 @@ struct ObjectRenderInstance {
     // Model of the object type
     uint32 model_id;
 
-    // Seed of the object (e.g. animation + particle phase, so placed objects don't animate in sync)
+    // Seed of the object (e.g. animation phase, so placed objects don't animate in sync)
     uint32 flags;
 
     // Look of the object from its custom entity state (light on/off, tint, animation speed, ...)
@@ -50,10 +50,16 @@ struct ObjectRenderInstance {
 
     // Cloth: index in the cloths of the app
     uint32 cloth;
+
+    // Section colors that differ from the model: index in the section colors of the app
+    uint32 sections;
 };
 
 // ObjectRenderInstance::material of all other objects
 #define OBJECT_MATERIAL_NONE 0xFFFFFFFF
+
+// ObjectRenderInstance::sections of the objects with the colors of their model
+#define OBJECT_SECTIONS_NONE 0xFFFFFFFF
 
 // ObjectRenderInstance::cloth of all other objects
 #define OBJECT_CLOTH_NONE 0xFFFFFFFF

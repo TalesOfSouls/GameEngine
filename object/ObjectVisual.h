@@ -16,37 +16,28 @@ enum ObjectVisualFlag : uint32 {
     // Emissive materials are not emissive
     OBJECT_VISUAL_NO_EMISSIVE = 1 << 0,
 
-    // No particles
-    OBJECT_VISUAL_NO_PARTICLES = 1 << 1,
-
-    // The lights of the model are off
-    OBJECT_VISUAL_NO_LIGHTS = 1 << 2,
-
     // Drawn in the highlight color (debug views)
-    OBJECT_VISUAL_HIGHLIGHT = 1 << 3,
+    OBJECT_VISUAL_HIGHLIGHT = 1 << 1,
 
     // The model isn't drawn
-    OBJECT_VISUAL_HIDDEN = 1 << 4,
+    OBJECT_VISUAL_HIDDEN = 1 << 2,
 
     // The object doesn't throw a shadow
-    OBJECT_VISUAL_NO_SHADOW = 1 << 5,
+    OBJECT_VISUAL_NO_SHADOW = 1 << 3,
 };
 
-#define OBJECT_VISUAL_OFF (OBJECT_VISUAL_NO_EMISSIVE | OBJECT_VISUAL_NO_PARTICLES | OBJECT_VISUAL_NO_LIGHTS)
-
 struct ObjectVisual {
-    // Linear rgb multiplier of the emissive materials, particles and lights
+    // Linear rgb multiplier of the emissive materials
     f32 tint[3];
 
-    // Multiplier of the emissive materials, particles and light intensity
+    // Multiplier of the emissive materials
     f32 brightness;
 
     // Animation speed (1 = authored speed)
     f32 anim_speed;
 
-    // Visibility of the model + its lights and of its particles at the end of the visible distance (0.0 - 1.0)
+    // Visibility of the model at the end of the visible distance (0.0 - 1.0)
     f32 fade;
-    f32 particle_fade;
 
     // @type ObjectVisualFlag
     uint32 flags;
@@ -68,7 +59,6 @@ void object_visual_default(ObjectVisual* const visual) NO_EXCEPT
     visual->brightness = 1.0f;
     visual->anim_speed = 1.0f;
     visual->fade = 1.0f;
-    visual->particle_fade = 1.0f;
     visual->flags = 0;
 }
 

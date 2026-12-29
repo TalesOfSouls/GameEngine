@@ -97,6 +97,13 @@ typedef int (*wl_display_get_fd_t)(void*);
 typedef int (*wl_display_prepare_read_t)(void*);
 typedef int (*wl_display_read_events_t)(void*);
 typedef void (*wl_display_cancel_read_t)(void*);
+typedef void* (*wl_display_create_queue_t)(void*);
+typedef int (*wl_display_prepare_read_queue_t)(void*, void*);
+typedef int (*wl_display_dispatch_queue_pending_t)(void*, void*);
+typedef void (*wl_event_queue_destroy_t)(void*);
+typedef void* (*wl_proxy_create_wrapper_t)(void*);
+typedef void (*wl_proxy_wrapper_destroy_t)(void*);
+typedef void (*wl_proxy_set_queue_t)(void*, void*);
 typedef void* (*wl_proxy_marshal_constructor_t)(void*, uint32, const WlInterface*, ...);
 typedef void* (*wl_proxy_marshal_constructor_versioned_t)(void*, uint32, const WlInterface*, uint32, ...);
 typedef void (*wl_proxy_marshal_t)(void*, uint32, ...);
@@ -114,6 +121,13 @@ static wl_display_get_fd_t pWlDisplayGetFd = NULL;
 static wl_display_prepare_read_t pWlDisplayPrepareRead = NULL;
 static wl_display_read_events_t pWlDisplayReadEvents = NULL;
 static wl_display_cancel_read_t pWlDisplayCancelRead = NULL;
+static wl_display_create_queue_t pWlDisplayCreateQueue = NULL;
+static wl_display_prepare_read_queue_t pWlDisplayPrepareReadQueue = NULL;
+static wl_display_dispatch_queue_pending_t pWlDisplayDispatchQueuePending = NULL;
+static wl_event_queue_destroy_t pWlEventQueueDestroy = NULL;
+static wl_proxy_create_wrapper_t pWlProxyCreateWrapper = NULL;
+static wl_proxy_wrapper_destroy_t pWlProxyWrapperDestroy = NULL;
+static wl_proxy_set_queue_t pWlProxySetQueue = NULL;
 static wl_proxy_marshal_constructor_t pWlProxyMarshalConstructor = NULL;
 static wl_proxy_marshal_constructor_versioned_t pWlProxyMarshalConstructorVersioned = NULL;
 static wl_proxy_marshal_t pWlProxyMarshal = NULL;
@@ -134,6 +148,7 @@ static const WlInterface* _wl_keyboard_interface = NULL;
 static const WlInterface* _wl_shm_interface = NULL;
 static const WlInterface* _wl_shm_pool_interface = NULL;
 static const WlInterface* _wl_buffer_interface = NULL;
+static const WlInterface* _wl_callback_interface = NULL;
 static const WlInterface* _wl_data_device_manager_interface = NULL;
 static const WlInterface* _wl_data_device_interface = NULL;
 static const WlInterface* _wl_data_source_interface = NULL;
@@ -465,6 +480,10 @@ struct WlBufferListener {
     void (*release)(void* data, void* buffer);
 };
 
+struct WlCallbackListener {
+    void (*done)(void* data, void* callback, uint32 time);
+};
+
 struct WlDataOfferListener {
     void (*offer)(void* data, void* offer, const char* mime_type);
 };
@@ -537,6 +556,13 @@ void wl_surface_destroy(void* surface) NO_EXCEPT
 {
     pWlProxyMarshal(surface, 0);
     pWlProxyDestroy(surface);
+}
+
+// The callback is sent once it is a good time to draw a new frame, never for hidden windows
+FORCE_INLINE
+void* wl_surface_frame(void* surface) NO_EXCEPT
+{
+    return pWlProxyMarshalConstructor(surface, 3, _wl_callback_interface, (void *) NULL);
 }
 
 FORCE_INLINE
@@ -841,6 +867,13 @@ void wayland_lib_unload() NO_EXCEPT
     pWlDisplayPrepareRead = NULL;
     pWlDisplayReadEvents = NULL;
     pWlDisplayCancelRead = NULL;
+    pWlDisplayCreateQueue = NULL;
+    pWlDisplayPrepareReadQueue = NULL;
+    pWlDisplayDispatchQueuePending = NULL;
+    pWlEventQueueDestroy = NULL;
+    pWlProxyCreateWrapper = NULL;
+    pWlProxyWrapperDestroy = NULL;
+    pWlProxySetQueue = NULL;
     pWlProxyMarshalConstructor = NULL;
     pWlProxyMarshalConstructorVersioned = NULL;
     pWlProxyMarshal = NULL;
@@ -860,6 +893,7 @@ void wayland_lib_unload() NO_EXCEPT
     _wl_shm_interface = NULL;
     _wl_shm_pool_interface = NULL;
     _wl_buffer_interface = NULL;
+    _wl_callback_interface = NULL;
     _wl_data_device_manager_interface = NULL;
     _wl_data_device_interface = NULL;
     _wl_data_source_interface = NULL;
@@ -886,6 +920,13 @@ bool wayland_functions_bind() NO_EXCEPT
     pWlDisplayPrepareRead = (wl_display_prepare_read_t) library_dyn_proc(_wayland_lib, "wl_display_prepare_read");
     pWlDisplayReadEvents = (wl_display_read_events_t) library_dyn_proc(_wayland_lib, "wl_display_read_events");
     pWlDisplayCancelRead = (wl_display_cancel_read_t) library_dyn_proc(_wayland_lib, "wl_display_cancel_read");
+    pWlDisplayCreateQueue = (wl_display_create_queue_t) library_dyn_proc(_wayland_lib, "wl_display_create_queue");
+    pWlDisplayPrepareReadQueue = (wl_display_prepare_read_queue_t) library_dyn_proc(_wayland_lib, "wl_display_prepare_read_queue");
+    pWlDisplayDispatchQueuePending = (wl_display_dispatch_queue_pending_t) library_dyn_proc(_wayland_lib, "wl_display_dispatch_queue_pending");
+    pWlEventQueueDestroy = (wl_event_queue_destroy_t) library_dyn_proc(_wayland_lib, "wl_event_queue_destroy");
+    pWlProxyCreateWrapper = (wl_proxy_create_wrapper_t) library_dyn_proc(_wayland_lib, "wl_proxy_create_wrapper");
+    pWlProxyWrapperDestroy = (wl_proxy_wrapper_destroy_t) library_dyn_proc(_wayland_lib, "wl_proxy_wrapper_destroy");
+    pWlProxySetQueue = (wl_proxy_set_queue_t) library_dyn_proc(_wayland_lib, "wl_proxy_set_queue");
     pWlProxyMarshalConstructor = (wl_proxy_marshal_constructor_t) library_dyn_proc(_wayland_lib, "wl_proxy_marshal_constructor");
     pWlProxyMarshalConstructorVersioned = (wl_proxy_marshal_constructor_versioned_t) library_dyn_proc(_wayland_lib, "wl_proxy_marshal_constructor_versioned");
     pWlProxyMarshal = (wl_proxy_marshal_t) library_dyn_proc(_wayland_lib, "wl_proxy_marshal");
@@ -905,6 +946,7 @@ bool wayland_functions_bind() NO_EXCEPT
     _wl_shm_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_shm_interface");
     _wl_shm_pool_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_shm_pool_interface");
     _wl_buffer_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_buffer_interface");
+    _wl_callback_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_callback_interface");
     _wl_data_device_manager_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_data_device_manager_interface");
     _wl_data_device_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_data_device_interface");
     _wl_data_source_interface = (const WlInterface *) library_dyn_proc(_wayland_lib, "wl_data_source_interface");
@@ -918,7 +960,9 @@ bool wayland_functions_bind() NO_EXCEPT
         || !_wl_region_interface || !_wl_output_interface || !_wl_seat_interface || !_wl_pointer_interface
         || !_wl_keyboard_interface || !_wl_shm_interface || !_wl_shm_pool_interface || !_wl_buffer_interface
         || !_wl_data_device_manager_interface || !_wl_data_device_interface || !_wl_data_source_interface
-        || !_wl_data_offer_interface
+        || !_wl_data_offer_interface || !_wl_callback_interface
+        || !pWlDisplayCreateQueue || !pWlDisplayPrepareReadQueue || !pWlDisplayDispatchQueuePending
+        || !pWlEventQueueDestroy || !pWlProxyCreateWrapper || !pWlProxyWrapperDestroy || !pWlProxySetQueue
     ) {
         LOG_1("[ERROR] Wayland: Missing functions in libwayland-client");
 

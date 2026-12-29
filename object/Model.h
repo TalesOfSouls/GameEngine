@@ -10,6 +10,7 @@
 #include "../stdlib/Stdlib.h"
 #include "../hash/GeneralHash.h"
 #include "../animation/AnimationEaseType.h"
+#include "../compression/LZ4.h"
 
 // Model file: models + material, animation, hitbox and particle libraries
 // Text format: *.modeltxt (parsed by ModelParser.h, documented in Design-Documentation/File Formats/Model Format.md)
@@ -23,7 +24,6 @@
 #define MODEL_INVALID_ID 0xFFFFFFFF
 #define MODEL_INVALID_BONE 0xFFFF
 #define MODEL_MAX_BONE_INFLUENCES 4
-#define MODEL_MAX_CURVE_KEYS 4
 #define MODEL_MEMORY_ALIGNMENT 16
 
 /////////////////////////////////////////////////////////////
@@ -39,14 +39,15 @@ enum ModelVertexAttribute : uint32 {
     MODEL_VERTEX_UV0      = 1 << 3, // 2 x f32
     MODEL_VERTEX_UV1      = 1 << 4, // 2 x f32 (e.g. lightmap, detail map)
     MODEL_VERTEX_COLOR    = 1 << 5, // 1 x uint32 (rgba8, r = lowest byte)
-    MODEL_VERTEX_SKIN     = 1 << 6, // 4 x uint16 bone index + 4 x f32 weight
+    MODEL_VERTEX_SECTION  = 1 << 6, // ModelVertexSection
+    MODEL_VERTEX_SKIN     = 1 << 7, // 4 x uint16 bone index + 4 x f32 weight
 };
 
-#define MODEL_VERTEX_ATTRIBUTE_COUNT 7
+#define MODEL_VERTEX_ATTRIBUTE_COUNT 8
 
 // Byte size of every attribute in canonical order
 static const uint32 MODEL_VERTEX_ATTRIBUTE_SIZE[MODEL_VERTEX_ATTRIBUTE_COUNT] = {
-    12, 12, 16, 8, 8, 4, 24
+    12, 12, 16, 8, 8, 4, 4, 24
 };
 
 CONSTEXPR FORCE_INLINE
@@ -79,6 +80,16 @@ int32 model_vertex_offset(uint32 layout, ModelVertexAttribute attribute) NO_EXCE
 
     return offset;
 }
+
+// ModelVertexSection::shade of a vertex that has the color of its section
+#define MODEL_SECTION_SHADE_ONE 8192
+
+// Color section of a vertex, a new color of the section replaces the vertex color: color * shade / MODEL_SECTION_SHADE_ONE (sRGB)
+struct ModelVertexSection {
+    // Index in ModelFile::sections + 1, 0 = the color can't be changed
+    uint16 section;
+    uint16 shade;
+};
 
 struct ModelVertexSkin {
     uint16 bones[MODEL_MAX_BONE_INFLUENCES];
@@ -123,6 +134,16 @@ enum ModelMaterialFlag : uint16 {
     MODEL_MATERIAL_RECEIVE_SHADOW = 1 << 3,
     MODEL_MATERIAL_VERTEX_COLOR   = 1 << 4, // multiply base color with vertex color
     MODEL_MATERIAL_THIN_WALLED    = 1 << 5, // transmission without refraction (leaves, paper, ...)
+    MODEL_MATERIAL_FLAME          = 1 << 6, // voxels of a flame, not visible if its particles are drawn
+    MODEL_MATERIAL_LIQUID         = 1 << 7, // surface of a liquid, moves + shines if the object effects are enabled
+};
+
+// How the meshes of a cloth material are held, the values are the ones of ClothAttachment (cOMS/physics/Cloth.h) + 1
+enum ModelClothAttachment : byte {
+    MODEL_CLOTH_NONE,    // not a cloth
+    MODEL_CLOTH_TOP,     // banner, curtain
+    MODEL_CLOTH_SIDE,    // flag, the pole is on the -x side
+    MODEL_CLOTH_CORNERS, // laundry, held at the two upper corners
 };
 
 enum ModelTextureSlot : byte {
@@ -192,6 +213,13 @@ struct ModelMaterial {
 
     ModelAlphaMode alpha_mode;
     uint16 flags;       // ModelMaterialFlag
+
+    // Cloth: every mesh with this material is a flat sheet in the xy plane that is moved by the wind
+    ModelClothAttachment cloth;
+    f32 cloth_weight;    // [kg/m^2]
+    f32 cloth_stiffness; // 0.0 = silk - 1.0 = canvas
+    f32 cloth_flutter;   // strength of the waves in the wind (0.0 - 1.0)
+    f32 cloth_wind;      // part of the wind that reaches the cloth, 0.0 = indoors
 
     ModelTextureRef textures[MODEL_TEXTURE_SLOT_SIZE];
 };
@@ -315,75 +343,6 @@ struct ModelHitbox {
 };
 
 /////////////////////////////////////////////////////////////
-// Particles
-/////////////////////////////////////////////////////////////
-
-enum ModelEmitterShape : byte {
-    MODEL_EMITTER_POINT,
-    MODEL_EMITTER_SPHERE, // shape_param.x = radius
-    MODEL_EMITTER_CONE,   // shape_param.x = angle (deg), shape_param.y = base radius
-    MODEL_EMITTER_BOX,    // shape_param = half extents
-};
-
-enum ModelParticleFlag : uint16 {
-    MODEL_PARTICLE_LOOP        = 1 << 0,
-    MODEL_PARTICLE_WORLD_SPACE = 1 << 1, // particles stay in the world when the emitter moves (smoke trails)
-    MODEL_PARTICLE_STRETCH     = 1 << 2, // velocity aligned billboards (sparks, rain)
-    MODEL_PARTICLE_COLLIDE     = 1 << 3,
-};
-
-struct ModelColorKey {
-    f32 time; // 0-1 normalized life time
-    v4_f32 color;
-};
-
-struct ModelFloatKey {
-    f32 time;
-    f32 value;
-};
-
-struct ModelParticleSystem {
-    uint32 id;
-    uint32 name;
-    uint32 material;      // material id (usually additive/blend with a flipbook texture atlas)
-    uint32 max_particles; // memory reservation per emitter instance
-
-    f32 rate;             // particles per second
-    uint32 burst;         // particles spawned at start
-    f32 duration;         // 0 = infinite
-
-    v2_f32 life;          // min, max (seconds)
-    v2_f32 speed;         // min, max
-    v2_f32 spin;          // min, max (deg/s)
-    v3_f32 gravity;       // acceleration
-    f32 drag;
-    v3_f32 shape_param;
-
-    // Flipbook inside of the material texture (atlas)
-    uint16 frames_x;
-    uint16 frames_y;
-    f32 fps;              // 0 = frame based on normalized life time
-
-    byte color_key_count;
-    byte size_key_count;
-    ModelColorKey color[MODEL_MAX_CURVE_KEYS];
-    ModelFloatKey size[MODEL_MAX_CURVE_KEYS];
-
-    ModelEmitterShape shape;
-    uint16 flags;         // ModelParticleFlag
-};
-
-// Runtime particle (used to calculate the per instance memory)
-struct ModelParticle {
-    v3_f32 position;
-    f32 age;
-    v3_f32 velocity;
-    f32 life;
-    f32 rotation;
-    f32 spin;
-};
-
-/////////////////////////////////////////////////////////////
 // Model
 /////////////////////////////////////////////////////////////
 
@@ -391,6 +350,7 @@ struct ModelParticle {
 struct ModelMesh {
     uint32 name;
     uint32 material;     // material id, MODEL_INVALID_ID = default material
+    uint32 part;         // ModelFile::parts index + 1, 0 = doesn't move
     uint32 index_offset; // into ModelFile::indices
     uint32 index_count;
 };
@@ -410,29 +370,102 @@ struct ModelSocket {
     quaternion rotation;
 };
 
-enum ModelEmitterFlag : uint16 {
-    MODEL_EMITTER_AUTO_START = 1 << 0, // e.g. torch fire, otherwise started by animation events
-};
-
-// Particle system instance attached to the model
+// Emitter the model needs (particles, light, sound, ...)
+// The model only describes it, the app creates one of its own emitters with the settings next to the placed model
 struct ModelEmitter {
     uint32 name;
-    uint32 particle_system;
+
+    // Name hash of the kind of emitter (e.g. model_hash("light")), defined by the app
+    uint32 type;
+
+    // Bone name hash, 0 = model origin
     uint32 bone;
-    v3_f32 offset;
-    uint16 flags;
+
+    // Relative to the bone/origin
+    v3_f32 position;
+    quaternion rotation;
+
+    // Into ModelFile::emitter_settings
+    uint32 setting_offset;
+    uint32 setting_count;
 };
 
-// Point light attached to the model (e.g. lamp, torch, magic crystal)
-// The runtime may switch/scale it per instance (e.g. on/off state of the entity)
-struct ModelLight {
-    uint32 name;
-    uint32 bone;        // bone name hash, 0 = model origin
-    v3_f32 offset;      // relative to the bone/origin
-    v3_f32 color;       // linear rgb
-    f32 intensity;
-    f32 range;          // influence radius, the light is 0 at this distance
+enum ModelSettingType : uint32 {
+    // ModelEmitterSetting::number + value (whole numbers, e.g. a color 0xRRGGBB)
+    MODEL_SETTING_NUMBER,
+
+    // ModelEmitterSetting::value = hash of a word (e.g. one of the options of a list)
+    MODEL_SETTING_WORD,
 };
+
+// Setting that differs from the default settings of the emitter
+struct ModelEmitterSetting {
+    // Name hash
+    uint32 name;
+
+    // @type ModelSettingType
+    uint32 type;
+
+    uint32 value;
+    f32 number;
+};
+
+// Part of the model with its own color (e.g. pot_rim), every placed object can have different ones (MapObject::section_colors)
+struct ModelSection {
+    // Name hash
+    uint32 name;
+
+    // Into ModelFile::strings
+    uint32 name_offset;
+
+    // Color of the model (sRGB 0xRRGGBB)
+    uint32 color;
+};
+
+// Max. sections of a model
+#define MODEL_SECTION_MAX 16
+
+enum ModelPartMotion : uint32 {
+    // There and back around the axis, e.g. the pendulum of a clock
+    MODEL_PART_SWING,
+
+    // Endless rotation around the axis, e.g. a water wheel
+    MODEL_PART_ROTATE,
+
+    // Hangs on the pivot, moved by gravity + wind (physics/Chain.h), e.g. a lantern on a chain
+    MODEL_PART_HANG,
+};
+
+// Moving part of a model without a skeleton. The meshes contain the part they belong to (ModelMesh::part)
+// Emitters can belong to a part (ModelEmitter::bone = name of the part), their position is relative to the model
+struct ModelPart {
+    uint32 name;
+
+    // @type ModelPartMotion
+    uint32 motion;
+
+    v3_f32 pivot;
+
+    // Normalized. Hanging part: hinge, 0 = it can swing into all directions
+    v3_f32 axis;
+
+    // Max. angle to the rest position [radians], not used for rotations
+    f32 angle;
+
+    // Duration of a full movement [s], negative = other direction
+    f32 period;
+
+    // Hanging part: length of the flexible chain/string below the pivot, 0 = rigid
+    f32 length;
+
+    // Hanging part: a heavy part is less affected by the wind, drag = area the wind can push, wind = factor of its speed
+    f32 weight;
+    f32 drag;
+    f32 wind;
+};
+
+// Max. moving parts of a model
+#define MODEL_PART_MAX 8
 
 enum ModelStateType : byte {
     MODEL_STATE_BYTE,
@@ -502,9 +535,6 @@ struct ModelFile {
     uint32 shape_count;
     ModelShape* shapes;
 
-    uint32 particle_system_count;
-    ModelParticleSystem* particle_systems;
-
     // Model
     uint32 vertex_layout; // ModelVertexAttribute
     uint32 vertex_stride;
@@ -526,11 +556,17 @@ struct ModelFile {
     uint32 emitter_count;
     ModelEmitter* emitters;
 
-    uint32 light_count;
-    ModelLight* lights;
+    uint32 emitter_setting_count;
+    ModelEmitterSetting* emitter_settings;
 
     uint32 state_field_count;
     ModelStateField* state_fields;
+
+    uint32 section_count;
+    ModelSection* sections;
+
+    uint32 part_count;
+    ModelPart* parts;
 
     // Bytes of the custom per instance state: all state fields, at least the memory requirement of the file
     // (the runtime/entity class interprets the bytes, the file doesn't need to describe them)
@@ -607,6 +643,12 @@ const char* model_asset_path(const ModelFile* __restrict file, const ModelAsset*
     return file->strings + asset->path_offset;
 }
 
+CONSTEXPR FORCE_INLINE
+const char* model_section_name(const ModelFile* __restrict file, const ModelSection* __restrict section) NO_EXCEPT
+{
+    return file->strings + section->name_offset;
+}
+
 // Bone index inside of the skeleton, MODEL_INVALID_BONE if not found
 CONSTEXPR inline
 uint16 model_skeleton_find_bone(
@@ -659,15 +701,16 @@ const ModelStateField* model_find_state_field(const ModelFile* file, uint32 name
     X(events)               \
     X(hitboxes)             \
     X(shapes)               \
-    X(particle_systems)     \
     X(vertices)             \
     X(indices)              \
     X(meshes)               \
     X(slots)                \
     X(sockets)              \
     X(emitters)             \
-    X(lights)               \
-    X(state_fields)
+    X(emitter_settings)     \
+    X(state_fields)         \
+    X(sections)             \
+    X(parts)
 
 struct ModelBinaryHeader {
     uint32 magic;
@@ -817,6 +860,44 @@ bool model_from_data(const byte* data, uint64 size, ModelFile* file) NO_EXCEPT
     file->data = memory;
     file->data_size = data_size;
     memcpy(file->data, data + MODEL_BINARY_DATA_OFFSET, data_size);
+
+    return model_binary_pointers_fix(file);
+}
+
+/**
+ * Loads the data of an archive, it is lz4 compressed if it is smaller than the uncompressed size
+ *
+ * file->data MUST point to at least uncompressed bytes (MODEL_MEMORY_ALIGNMENT aligned), they are also used for decompressing
+ *
+ * @param const byte*   data            Binary data
+ * @param uint64        size            Size of the binary data
+ * @param uint64        uncompressed    Uncompressed size of the binary data
+ * @param ModelFile*    file            Model (output)
+ *
+ * @return bool false if the data is invalid
+ */
+inline
+bool model_from_archive_data(const byte* data, uint64 size, uint64 uncompressed, ModelFile* file) NO_EXCEPT
+{
+    if (size >= uncompressed) {
+        return model_from_data(data, size, file);
+    }
+
+    byte* const memory = file->data;
+    if (!memory || lz4_decode(data, size, memory) != uncompressed) {
+        return false;
+    }
+
+    uint64 data_size;
+    if (!model_binary_header_read(memory, uncompressed, file, &data_size)) {
+        file->data = memory;
+
+        return false;
+    }
+
+    file->data = memory;
+    file->data_size = data_size;
+    memmove(memory, memory + MODEL_BINARY_DATA_OFFSET, data_size);
 
     return model_binary_pointers_fix(file);
 }

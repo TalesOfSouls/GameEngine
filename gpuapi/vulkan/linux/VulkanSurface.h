@@ -18,6 +18,7 @@
 #include "../../../log/Log.h"
 #include "../../../system/Window.h"
 #include "../../../platform/linux/DisplayServer.cpp"
+#include "../../../platform/linux/WaylandFrame.h"
 
 // VkXlibSurfaceCreateInfoKHR (dpy = Display*, window = X11 window)
 struct VulkanXlibSurfaceCreateInfo {

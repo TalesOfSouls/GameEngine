@@ -201,6 +201,17 @@ struct DisplayServer {
     const WlBufferListener* wl_buffer_listener;
     atomic<uint32> wl_buffer_used[DISPLAY_SERVER_SHM_BUFFERS];
 
+    // Frame callback of the window (WaylandFrame.h), only used by the render thread -> own event queue
+    // The listener must be part of the module that owns the connection
+    const WlCallbackListener* wl_frame_listener;
+    void* wl_frame_queue;
+
+    // OpenGL: vsync is on
+    bool wl_vsync;
+
+    // Requested callback, NULL = received
+    void* wl_frame_callback;
+
     int32 output_count;
     DisplayServerOutput outputs[DISPLAY_SERVER_MAX_OUTPUTS];
 

@@ -620,7 +620,7 @@ void asset_archive_load_finish(
             ModelFile* const model = (ModelFile *) load->asset->self;
             model->data = (byte *) ALIGN_UP((uintptr_t) (model + 1), 64);
 
-            if (!model_from_data(load->file.content, load->file.size, model)) {
+            if (!model_from_archive_data(load->file.content, load->file.size, load->element->uncompressed, model)) {
                 LOG_1("[ERROR] Model asset %d is invalid", load->id);
                 ASSERT_TRUE(false);
             }
@@ -1592,8 +1592,11 @@ AssetArchiveReloadResult asset_archive_asset_reload(
             ModelFile* const model = (ModelFile *) asset->self;
             byte* const memory = (byte *) ALIGN_UP((uintptr_t) (model + 1), 64);
 
-            // Exact check of the data block (the binary header is not part of the memory)
-            const uint64 block_size = model_data_block_size(file.content, file.size);
+            // Exact check of the data block (the binary header is not part of the memory if the data isn't compressed)
+            const bool compressed = file.size < element->uncompressed;
+            const uint64 block_size = compressed
+                ? element->uncompressed
+                : model_data_block_size(file.content, file.size);
             if (!block_size || (uintptr_t) memory + block_size > (uintptr_t) asset->self + (uint32) asset->ram_size) {
                 chunk_free_elements(mem, temp_element, temp_count);
 
@@ -1601,7 +1604,11 @@ AssetArchiveReloadResult asset_archive_asset_reload(
             }
 
             model->data = memory;
-            model_from_data(file.content, file.size, model);
+            if (!model_from_archive_data(file.content, file.size, element->uncompressed, model)) {
+                chunk_free_elements(mem, temp_element, temp_count);
+
+                return ASSET_ARCHIVE_RELOAD_FAILED;
+            }
         } break;
         case ASSET_TYPE_SOUND_SET: {
             // The sounds are looked up with their id every time the set plays

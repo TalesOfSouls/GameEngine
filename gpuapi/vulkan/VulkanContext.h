@@ -118,6 +118,14 @@ struct VulkanContext {
 
     bool vsync;
 
+    #if __linux__ && !__ANDROID__
+        // Window of the surface (Wayland only, otherwise NULL)
+        const WindowPlatform* wl_window;
+
+        // Vsync is on, we wait for the compositor instead of the driver (WaylandFrame.h)
+        bool wl_vsync;
+    #endif
+
     // The swapchain images can be copied (see vulkan_ctx_frame_capture_begin())
     bool swapchain_readable;
 
@@ -317,6 +325,8 @@ bool vulkan_ctx_instance_create(VulkanContext* const __restrict ctx, const char*
     static inline
     bool vulkan_ctx_surface_create(VulkanContext* const __restrict ctx, const WindowPlatform* const __restrict platform_window) NO_EXCEPT
     {
+        ctx->wl_window = platform_window->wl_surface ? platform_window : NULL;
+
         return vulkan_linux_surface_create(ctx->instance, platform_window, &ctx->surface);
     }
 #endif
@@ -979,6 +989,24 @@ bool vulkan_ctx_swapchain_create(VulkanContext* const ctx, uint32 width, uint32 
         }
     }
 
+    #if __linux__ && !__ANDROID__
+        // Fifo blocks the render thread as long as the window is hidden
+        ctx->wl_vsync = false;
+        if (vsync && ctx->wl_window) {
+            VkPresentModeKHR modes[VULKAN_CTX_MAX_PRESENT_MODES];
+            uint32 mode_count = ARRAY_COUNT(modes);
+            vkGetPhysicalDeviceSurfacePresentModesKHR(ctx->physical_device, ctx->surface, &mode_count, modes);
+
+            for (uint32 i = 0; i < mode_count; ++i) {
+                if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+                    present_mode = modes[i];
+                    ctx->wl_vsync = true;
+                    break;
+                }
+            }
+        }
+    #endif
+
     uint32 image_count = caps.minImageCount + 1;
     if (caps.maxImageCount && image_count > caps.maxImageCount) {
         image_count = caps.maxImageCount;
@@ -1458,6 +1486,12 @@ bool vulkan_ctx_frame_end(VulkanContext* const __restrict ctx, VkCommandBuffer c
     present_info.swapchainCount = 1;
     present_info.pSwapchains = &ctx->swapchain;
     present_info.pImageIndices = &ctx->image_index;
+
+    #if __linux__ && !__ANDROID__
+        if (ctx->wl_vsync) {
+            wl_window_frame_sync(ctx->wl_window);
+        }
+    #endif
 
     result = vkQueuePresentKHR(ctx->queue, &present_info);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {

@@ -121,6 +121,8 @@ const char* voxel_model_from_object(
         return "An object with its own visible distance can't be baked";
     } else if (object->drag > 0.0f) {
         return "An object that can be pushed can't be baked";
+    } else if (map_object_has_section_colors(object->section_colors)) {
+        return "An object with its own colors can't be baked";
     }
 
     for (int32 i = 0; i < 3; ++i) {

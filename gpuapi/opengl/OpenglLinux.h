@@ -20,6 +20,7 @@
 #include "../../system/Library.cpp"
 #include "../../system/Window.h"
 #include "../../platform/linux/DisplayServer.cpp"
+#include "../../platform/linux/WaylandFrame.h"
 #include "../../utils/StringUtils.h"
 #include "OpenglDefines.h"
 
@@ -335,6 +336,9 @@ struct OpenglRenderer {
     int32 wl_width;
     int32 wl_height;
 
+    // Connection of the window
+    DisplayServer* display_server;
+
     // The library handles are per module -> a hot reloaded library takes them over with opengl_reload()
     LibraryHandle egl_lib;
     LibraryHandle wayland_egl_lib;
@@ -453,6 +457,7 @@ void opengl_reload(const OpenglRenderer* const context) NO_EXCEPT
     _wayland_egl_lib = context->wayland_egl_lib;
 
     opengl_init_egl();
+    display_server_bind(context->display_server);
 }
 
 const int32 _linux_opengl_attribs[] = {
@@ -796,6 +801,7 @@ void opengl_instance_create(Window* const __restrict window, int32 multisample =
     context->wayland_egl_lib = _wayland_egl_lib;
 
     DisplayServer* const server = _display_server;
+    context->display_server = server;
     const bool is_wayland = server->type == DISPLAY_SERVER_TYPE_WAYLAND;
     void* const native_display = is_wayland ? server->wl_display : server->x11_display;
 
@@ -962,6 +968,10 @@ inline
 void gpuapi_swap_buffers(const Window* const window) NO_EXCEPT
 {
     OpenglRenderer* const context = (OpenglRenderer *) window->gpu_api_context;
+    if (context->wl_window && _display_server->wl_vsync) {
+        wl_window_frame_sync((const WindowPlatform *) window->platform_window);
+    }
+
     pEglSwapBuffers(context->egl_display, context->egl_surface);
 
     // Wayland: size of the next frame (X11 resizes the buffers itself)
@@ -980,6 +990,8 @@ void gpuapi_swap_buffers(const Window* const window) NO_EXCEPT
 /**
  * Sets the vertical synchronization of the current context
  *
+ * Wayland: the driver would block as long as the window is hidden -> gpuapi_swap_buffers() waits (WaylandFrame.h)
+ *
  * @param int32 interval 0 = off, 1 = every vertical blank
  *
  * @return void
@@ -987,6 +999,11 @@ void gpuapi_swap_buffers(const Window* const window) NO_EXCEPT
 inline
 void opengl_swap_interval_set(int32 interval) NO_EXCEPT
 {
+    if (_display_server->type == DISPLAY_SERVER_TYPE_WAYLAND) {
+        _display_server->wl_vsync = interval != 0;
+        interval = 0;
+    }
+
     pEglSwapInterval(pEglGetCurrentDisplay(), interval);
 }
 

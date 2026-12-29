@@ -14,6 +14,7 @@
 #include "LightSimulationType.h"
 #include "SkillLighting.h"
 #include "ShadowType.h"
+#include "ObjectPhysicsType.h"
 #include "../ui/UICachePatch.h"
 
 struct RenderSettings {
@@ -75,6 +76,16 @@ struct RenderSettings {
 
     // Simulated liquids with refraction + reflections instead of the simple ones
     bool advanced_water;
+
+    // Moving parts of placed objects, e.g. the pendulum of a clock
+    bool object_animation;
+
+    // Hanging parts of objects, e.g. a lantern on a chain
+    // @type ObjectPhysicsType
+    byte object_physics;
+
+    // Particles + animated liquids replace the voxels of the flames + liquids of the objects
+    bool object_effects;
 
     // Visible rays of the sun (god rays)
     bool light_shafts;
