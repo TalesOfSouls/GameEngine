@@ -119,6 +119,7 @@
 #include "tests/entity/EntityPropertyTest.cpp"
 #include "tests/entity/MapEntityWorldTest.cpp"
 #include "tests/object/ObjectStoreTest.cpp"
+#include "tests/object/ObjectFarTest.cpp"
 #include "tests/physics/HitboxTest.cpp"
 #include "tests/physics/ChainTest.cpp"
 #include "tests/animation/SlotAnimatorTest.cpp"
@@ -248,6 +249,7 @@ int main() {
     EntityPropertyTest();
     MapEntityWorldTest();
     ObjectStoreTest();
+    ObjectFarTest();
     PhysicsHitboxTest();
     PhysicsChainTest();
     SlotAnimatorTest();
