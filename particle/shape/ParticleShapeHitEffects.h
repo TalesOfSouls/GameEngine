@@ -485,7 +485,7 @@ int32 particle_shape_hits_max(const ParticleEmitterState* const state) NO_EXCEPT
     }
     const int32 pierce = oms_min((int32) state->skill.pierce, PARTICLE_SKILL_PIERCE_MAX);
 
-    return parts * ((pierce + 1) + ((state->skill.flags & PARTICLE_SKILL_FLAG_RETURNING) ? pierce : 0));
+    return parts * ((pierce + 1) + (particle_skill_is_returning(state) ? pierce : 0));
 }
 
 // Only every n-th projectile starts the second skill if there are many of them

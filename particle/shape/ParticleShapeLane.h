@@ -191,7 +191,7 @@ void particle_shape_lane_way(
         way->is_curved = true;
     }
 
-    if (skill->flags & PARTICLE_SKILL_FLAG_RETURNING) {
+    if (particle_skill_is_returning(state)) {
         // Back through the same points, a bit beside the way like a boomerang
         for (int32 i = out - 1; i >= 0; --i) {
             const v3_f32 from = way->points[way->legs];
@@ -222,7 +222,7 @@ void particle_shape_lane_way(
     for (int32 i = 0; i < out && hops > 0; ++i) {
         way->hops[i] = (byte) (hops / out + (i < hops % out));
         way->is_curved = true;
-        if ((skill->flags & PARTICLE_SKILL_FLAG_RETURNING) && out + out - 1 - i < way->legs) {
+        if (particle_skill_is_returning(state) && out + out - 1 - i < way->legs) {
             way->hops[out + out - 1 - i] = way->hops[i];
         }
     }
@@ -310,7 +310,7 @@ void particle_shape_lane_add(
     const ParticleEmitterState* const state = spell->state;
     const f32 size = state->size_start;
     const bool has_way = particle_skill_has_way(state);
-    const f32 orbit = lane.is_ground ? 0.0f : oms_clamp(state->skill.orbit, 0.0f, PARTICLE_SKILL_ORBIT_MAX);
+    const f32 orbit = lane.is_ground ? 0.0f : particle_skill_orbit(state);
     ParticleSpell* const own = particle_shape_element_begin(spell, particle_shape_is_alternate(spell, lane.index));
     const int32 own_element = particle_skill_element(own->state);
     if (orbit > 0.0f) {
@@ -370,6 +370,10 @@ void particle_shape_lane_add(
 
     ParticleShapeWay way;
     particle_shape_lane_way(spell, &lane, &way);
+    const bool is_reversed = particle_skill_is_reversed(state);
+    if (is_reversed) {
+        particle_way_reverse(&way);
+    }
     const f32 age = cast->age - lane.start;
     if (age < 0.0f) {
         particle_shape_element_end(spell, own);
@@ -426,11 +430,12 @@ void particle_shape_lane_add(
     }
     particle_shape_element_end(spell, own);
 
-    // Hits, the ones the projectile flies through are smaller
+    // Hits, the ones the projectile flies through are smaller, a reversed one hits the target at its start
     ParticleSpell* const other = particle_shape_element_begin(spell, particle_shape_is_second_hit(spell, lane.index));
     const int32 element = particle_skill_element(other->state);
     int32 hit = lane.index * PARTICLE_WAY_LEGS_MAX;
-    for (int32 i = 1; i <= way.legs; ++i, ++hit) {
+    const int32 first = is_reversed ? 0 : 1;
+    for (int32 i = first; i <= way.legs; ++i, ++hit) {
         const f32 time = lane.start + way.times[i];
         const f32 rest = cast->age - time;
         const v3_f32 to = way.points[i];
@@ -438,9 +443,15 @@ void particle_shape_lane_add(
             break;
         }
 
-        const uint32 h = i == 1 ? lane.hash : particle_spell_hash(lane.hash, i + 40);
-        const v3_f32 direction = way.is_curved && !lane.is_ground
-            ? vec3_direction(particle_way_at(&way, way.times[i] - 0.03f), to) : vec3_direction(way.points[i - 1], to);
+        const uint32 h = i == first ? lane.hash : particle_spell_hash(lane.hash, i + 40);
+        v3_f32 direction;
+        if (way.is_curved && !lane.is_ground) {
+            direction = i
+                ? vec3_direction(particle_way_at(&way, way.times[i] - 0.03f), to)
+                : vec3_direction(to, particle_way_at(&way, 0.03f));
+        } else {
+            direction = i ? vec3_direction(way.points[i - 1], to) : vec3_direction(to, way.points[1]);
+        }
         if (way.kinds[i] == PARTICLE_WAY_WALL) {
             particle_shape_bounce(other, element, to, false, h, rest);
             continue;
@@ -518,14 +529,15 @@ void particle_shape_forward_lane(
     );
     particle_shape_element_end(spell, own);
 
-    const f32 hit = lane->start + particle_shape_flight_time(spell, lane->from, lane->to);
+    const bool is_reversed = particle_skill_is_reversed(spell->state);
+    const f32 hit = lane->start + (is_reversed ? 0.0f : particle_shape_flight_time(spell, lane->from, lane->to));
     if (cast->age >= hit) {
         particle_shape_hit_add(
             spell,
             lane->index * PARTICLE_WAY_LEGS_MAX,
             lane->to,
             0.0f,
-            vec3_direction(lane->from, lane->to),
+            is_reversed ? vec3_direction(lane->to, lane->from) : vec3_direction(lane->from, lane->to),
             hit,
             lane->hash
         );

@@ -1693,6 +1693,11 @@ static bool particle_test_modifier_set(ParticleSkillSettings* const skill, int32
                 .second_affinity = PARTICLE_AFFINITY_FIRE, .second_skill = PARTICLE_SKILL_CHAIN_LIGHTNING + 1
             };
         } break;
+        case 22: skill->flags |= PARTICLE_SKILL_FLAG_REVERSED; break;
+        case 23: {
+            particle_test_modifier_set(skill, 21);
+            skill->flags |= PARTICLE_SKILL_FLAG_REVERSED;
+        } break;
         default: return false;
     }
 
@@ -1970,6 +1975,110 @@ static void test_particle_skill_lanes() {
         is_reached |= particle_test_effect_reaches(&effect, &targets, age, targets.targets[1].position);
     }
     TEST_TRUE(is_reached);
+}
+
+// Drain: the same shapes flow from the target to the figure, the target is hit when the flow starts
+static void test_particle_skill_reversed() {
+    ParticleEffect effect = {};
+    effect.start = 1234.5;
+    effect.strength = 1.0f;
+    effect.kind = PARTICLE_SKILL;
+    effect.variant = PARTICLE_SKILL_CHAIN_LIGHTNING;
+    effect.affinity = PARTICLE_AFFINITY_FIRE;
+    effect.skill.distance = 8.0f;
+
+    for (int32 shape = PARTICLE_SHAPE_OWN + 1; shape < PARTICLE_SHAPE_COUNT; ++shape) {
+        effect.skill.shape = (byte) shape;
+
+        // Average distance to the figure shortly after the start + when the flow has reached its end, usual + reversed
+        f32 places[2][2] = {};
+        f32 hits[2] = {};
+        for (int32 reversed = 0; reversed < 2; ++reversed) {
+            effect.skill.flags = reversed ? PARTICLE_SKILL_FLAG_REVERSED : 0;
+            ParticleEmitter emitter;
+            for (int32 step = 0; step < 2; ++step) {
+                const f64 time = effect.start + (step ? 0.75 : 0.45);
+                TEST_TRUE(particle_effect_emitter(&effect, time, &emitter));
+                const int32 count = particle_emitter_particles(
+                    &emitter, emitter.position, time, particle_test_particles[0], PARTICLE_EMITTER_PARTICLES_MAX
+                );
+                TEST_TRUE(count > 0);
+                for (int32 i = 0; i < count; ++i) {
+                    const f32* const position = particle_test_particles[0][i].position;
+                    places[reversed][step] += sqrtf(position[0] * position[0] + position[2] * position[2]) / (f32) count;
+                }
+            }
+
+            ParticleHitArea areas[64];
+            const int32 area_count = particle_spell_areas(&emitter, effect.start, areas, (int32) ARRAY_COUNT(areas));
+            hits[reversed] = 1000.0f;
+            for (int32 i = 0; i < area_count; ++i) {
+                hits[reversed] = areas[i].kind == PARTICLE_HIT_AREA_CIRCLE ? oms_min(hits[reversed], areas[i].start) : hits[reversed];
+            }
+        }
+
+        if (!((PARTICLE_SHAPE_REVERSE_BITS >> shape) & 1U)) {
+            // The other shapes don't have a direction
+            TEST_EQUALS_WITH_DELTA(places[0][0], places[1][0], 0.0001f);
+            TEST_EQUALS_WITH_DELTA(places[0][1], places[1][1], 0.0001f);
+            continue;
+        }
+        TEST_TRUE(places[1][0] > places[0][0] + 0.5f);
+        if ((PARTICLE_SHAPE_LANE_BITS >> shape) & 1U) {
+            TEST_TRUE(hits[1] < hits[0] - 0.2f);
+        }
+    }
+
+    // The way of a projectile through figures is the same one backwards
+    ParticleEmitter emitter = {};
+    emitter.state = PARTICLE_DEFAULTS[PARTICLE_SKILL];
+    particle_emitter_state_shape_set(&emitter.state, PARTICLE_SHAPE_VOLLEY);
+    emitter.state.skill.pierce = 2;
+    emitter.state.skill.homing = 0.6f;
+    emitter.state.skill.flags = PARTICLE_SKILL_FLAG_REVERSED | PARTICLE_SKILL_FLAG_RETURNING;
+    emitter.scale = 1.0f;
+    ParticleSpell spell = {};
+    spell.emitter = &emitter;
+    spell.state = &emitter.state;
+    spell.rotation = { 0.0f, 0.0f, 0.0f, 1.0f };
+    spell.size = 1.0f;
+    ParticleShapeLane lane = {};
+    lane.index = 1;
+    lane.count = 5;
+    lane.from = { 0.5f, 1.2f, 0.4f };
+    lane.to = { -1.0f, 0.9f, 9.0f };
+    ParticleShapeWay way;
+    particle_shape_lane_way(&spell, &lane, &way);
+    TEST_EQUALS(way.legs, 3);
+    ParticleShapeWay back = way;
+    particle_way_reverse(&back);
+    TEST_EQUALS((int32) back.kinds[0], PARTICLE_WAY_HIT);
+    TEST_EQUALS((int32) back.kinds[1], PARTICLE_WAY_PASS);
+    TEST_EQUALS((int32) back.kinds[3], PARTICLE_WAY_CAUGHT);
+    const f32 end = particle_way_time(&way);
+    TEST_EQUALS_WITH_DELTA(particle_way_time(&back), end, 0.001f);
+    bool is_same = true;
+    for (int32 i = 0; i <= 50; ++i) {
+        const f32 age = end * (f32) i / 50.0f;
+        is_same &= vec3_distance(particle_way_at(&back, age), particle_way_at(&way, end - age)) < 0.02f;
+    }
+    TEST_TRUE(is_same);
+
+    // Homing: the projectile starts at the figure beside the way
+    const f32 position[3] = { 100.0f, 2.0f, 50.0f };
+    ParticleTargets targets = {};
+    particle_targets_lanes_clear(&targets);
+    targets.count = 1;
+    targets.targets[0] = { {position[0] + 4.0f, position[1], position[2] + 7.0f}, 0.9f, 1 };
+    targets.lanes[0][0] = 0;
+    effect.skill = {};
+    effect.skill.distance = 8.0f;
+    effect.skill.homing = 1.0f;
+    effect.skill.shape = PARTICLE_SHAPE_PROJECTILE;
+    memcpy(effect.position, position, sizeof(effect.position));
+    TEST_FALSE(particle_test_effect_reaches(&effect, &targets, 0.3, targets.targets[0].position));
+    effect.skill.flags = PARTICLE_SKILL_FLAG_REVERSED;
+    TEST_TRUE(particle_test_effect_reaches(&effect, &targets, 0.3, targets.targets[0].position));
 }
 
 // An aura never ends, it is close to the ground + stays at the figure, nothing jumps if the figure turns
@@ -2634,6 +2743,7 @@ int main() {
     TEST_RUN(test_particle_skill_modifiers);
     TEST_RUN(test_particle_skill_modifiers_effect);
     TEST_RUN(test_particle_skill_lanes);
+    TEST_RUN(test_particle_skill_reversed);
     TEST_RUN(test_particle_skill_size);
     TEST_RUN(test_particle_skill_affinities);
     TEST_RUN(test_particle_warning_affinities);

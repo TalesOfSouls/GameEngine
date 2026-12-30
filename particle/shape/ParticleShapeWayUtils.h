@@ -78,6 +78,31 @@ f32 particle_way_time(const ParticleShapeWay* const way) NO_EXCEPT
 }
 
 /**
+ * Reverses a way: it starts at the last hit + ends in the hands of the figure
+ *
+ * @param ParticleShapeWay* way Way with at least one leg
+ *
+ * @return void
+ */
+inline
+void particle_way_reverse(ParticleShapeWay* const way) NO_EXCEPT
+{
+    const ParticleShapeWay old = *way;
+    const int32 legs = old.legs;
+    for (int32 i = 0; i <= legs; ++i) {
+        way->points[i] = old.points[legs - i];
+        way->grounds[i] = old.grounds[legs - i];
+        way->times[i] = old.times[legs] - old.times[legs - i];
+        way->kinds[i] = old.kinds[legs - i];
+    }
+    for (int32 i = 0; i < legs; ++i) {
+        way->controls[i] = old.controls[legs - 1 - i];
+        way->hops[i] = old.hops[legs - 1 - i];
+    }
+    way->kinds[legs] = PARTICLE_WAY_CAUGHT;
+}
+
+/**
  * Position on a way
  *
  * @param const ParticleShapeWay*   way     Way

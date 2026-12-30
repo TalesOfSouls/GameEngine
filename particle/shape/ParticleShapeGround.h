@@ -86,12 +86,17 @@ void particle_shape_ground_beam(
     const f32 wide = spell->size;
     const f32 tall = sqrtf(wide);
     const f32 reach = oms_max(distance * particle_spell_ramp(age, 0.0f, 0.3f), 0.5f);
+
+    // A reversed one grows out of the target
+    const bool is_reversed = particle_skill_is_reversed(state);
+    const f32 near_end = is_reversed ? oms_max(distance - reach, 0.3f) : 0.3f;
+    const f32 far_end = is_reversed ? distance + 0.1f : reach;
     const f32 fade = 1.0f - particle_spell_ramp(age, duration, duration + 0.6f);
     particle_spell_pen(spell, 1.0f, (state->flags & PARTICLE_EMITTER_FLAG_GLOW) ? 1.0f : 0.25f);
     particle_spell_segment(
         spell,
-        { 0.0f, PARTICLE_SPELL_GROUND, 0.3f },
-        { 0.0f, PARTICLE_SPELL_GROUND, reach },
+        { 0.0f, PARTICLE_SPELL_GROUND, near_end },
+        { 0.0f, PARTICLE_SPELL_GROUND, far_end },
         0.4f * wide,
         0.8f * fade,
         PARTICLE_SPRITE_STRIP
@@ -100,8 +105,8 @@ void particle_shape_ground_beam(
         particle_spell_pen(spell, 0.2f, 1.2f);
         particle_spell_segment(
             spell,
-            { 0.0f, 0.1f, 0.4f },
-            { 0.0f, 0.1f, reach },
+            { 0.0f, 0.1f, near_end + 0.1f },
+            { 0.0f, 0.1f, far_end },
             0.14f * wide * (1.0f + 0.15f * particle_wave(spell->time, 6.0f, 0.0f)),
             fade
         );
@@ -112,9 +117,12 @@ void particle_shape_ground_beam(
     const int32 count = oms_clamp((int32) (distance / 0.6f), 3, PARTICLE_SHAPE_PARTS_MAX);
     for (int32 i = 0; i < count; ++i) {
         const f32 place = ((f32) i + 0.7f) / (f32) count;
-        const f32 own = age - 0.3f * place - period * particle_random(cast->hash, (uint32) i + 20U) * 0.5f;
+        // The eruptions of a reversed one are waves that run to the figure
+        const f32 random = particle_random(cast->hash, (uint32) i + 20U);
+        const f32 wave = is_reversed ? PARTICLE_SHAPE_GROUND_DRAIN_TIME * (1.0f - place) + 0.1f * period * random : 0.0f;
+        const f32 own = age - (is_reversed ? wave : 0.3f * place + period * random * 0.5f);
         const int32 round = (int32) floorf(own / period);
-        if (own < 0.0f || (f32) round * period > duration) {
+        if (own < 0.0f || (f32) round * period + wave > duration) {
             continue;
         }
 
@@ -131,14 +139,15 @@ void particle_shape_ground_beam(
             period
         );
     }
-    if (age >= 0.3f) {
+    const f32 hit = is_reversed ? 0.0f : 0.3f;
+    if (age >= hit) {
         particle_shape_hit_add(
             spell,
             0,
             { 0.0f, 0.3f, distance },
             0.0f,
-            { 0.0f, 0.0f, 1.0f },
-            start + 0.3f,
+            { 0.0f, 0.0f, is_reversed ? -1.0f : 1.0f },
+            start + hit,
             cast->hash
         );
     }
@@ -148,8 +157,8 @@ void particle_shape_ground_beam(
             { 0.0f, 0.0f, distance },
             state->spread,
             cast->hash,
-            age - 0.3f,
-            state->life - start - 0.3f,
+            age - hit,
+            state->life - start - hit,
             0.5f
         );
     }
@@ -177,8 +186,9 @@ void particle_shape_ground_cone(
         PARTICLE_SPRITE_WARNING_CONE
     );
 
-    // One row after the other from the figure to the end, half of the angle is the one of the flying cone
+    // One row after the other from the figure to the end or back, half of the angle is the one of the flying cone
     const f32 half = 0.42f;
+    const bool is_reversed = particle_skill_is_reversed(state);
     for (int32 row = 0; row < rows; ++row) {
         const f32 place = ((f32) row + 0.8f) / (f32) rows;
         const f32 radius = distance * place;
@@ -196,7 +206,7 @@ void particle_shape_ground_cone(
                 element == PARTICLE_ELEMENT_BLADES ? 3 : 5,
                 h,
                 cast->age - PARTICLE_SHAPE_CAST_TIME
-                    - distance / (PARTICLE_SHAPE_RUN_SPEED * particle_skill_speed(state)) * place
+                    - distance / (PARTICLE_SHAPE_RUN_SPEED * particle_skill_speed(state)) * (is_reversed ? 1.0f - place : place)
                     - 0.06f * particle_random(h, 3),
                 1.6f
             );

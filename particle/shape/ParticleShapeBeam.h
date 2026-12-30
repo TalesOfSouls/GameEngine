@@ -58,6 +58,10 @@ void particle_shape_beam(
     const f32 growth = particle_shape_growth(spell);
     const f32 axis = oms_max(PARTICLE_SKILL_CHEST, 1.3f * state->size_start + 0.1f);
     const f32 length = (distance - growth) * particle_spell_ramp(age, 0.0f, 0.18f);
+
+    // End of the beam at the figure, a reversed one grows out of the target
+    const bool is_reversed = particle_skill_is_reversed(state);
+    const f32 near_end = 0.3f + growth + (is_reversed ? distance - growth - length : 0.0f);
     int32 variant;
     switch (element) {
         case PARTICLE_ELEMENT_FIRE: variant = PARTICLE_BEAM_FIRE; break;
@@ -78,11 +82,14 @@ void particle_shape_beam(
         beam->height = oms_max(length, 0.1f) / scale;
         beam->size_start = state->size_start / scale * end;
         beam->rate *= oms_clamp(scale, 1.0f, 4.0f);
+
+        // The particles of the drain already flow back to its emitter
+        const bool is_turned = is_reversed && variant != PARTICLE_BEAM_DRAIN;
         particle_shape_part_start(
             spell,
             &part,
-            { 0.0f, axis - PARTICLE_SKILL_CHEST * scale, 0.3f + growth },
-            { 0.0f, 0.0f, 0.0f, 1.0f },
+            { 0.0f, axis - PARTICLE_SKILL_CHEST * scale, near_end + (is_turned ? length : 0.0f) },
+            quat_axis_angle({ 0.0f, 1.0f, 0.0f }, is_turned ? OMS_PI_F32 : 0.0f),
             scale,
             age
         );
@@ -92,8 +99,8 @@ void particle_shape_beam(
 
         // A thick beam has round ends + a soft border
         if (scale >= PARTICLE_SHAPE_ORB_SIZE && variant != PARTICLE_BEAM_LIGHTNING) {
-            const v3_f32 first = { 0.0f, axis, 0.3f + growth };
-            const v3_f32 last = { 0.0f, axis, 0.3f + growth + length };
+            const v3_f32 first = { 0.0f, axis, near_end };
+            const v3_f32 last = { 0.0f, axis, near_end + length };
             const f32 thick = state->size_start * end;
             particle_spell_pen(spell, 0.7f, 1.1f);
             particle_spell_segment(spell, first, last, 2.6f * thick, 0.8f);
@@ -107,8 +114,10 @@ void particle_shape_beam(
             }
         }
 
-        // Pieces of the element wind around a thick beam
-        for (int32 i = 0; i < PARTICLE_SHAPE_ORB_PIECES && scale >= PARTICLE_SHAPE_ORB_SIZE; ++i) {
+        // Pieces of the element wind around a thick beam, they also show the direction of a thin reversed one
+        const int32 pieces = scale >= PARTICLE_SHAPE_ORB_SIZE || is_reversed ? PARTICLE_SHAPE_ORB_PIECES : 0;
+        const f32 piece_size = oms_max(0.3f * state->size_start, is_reversed ? 0.07f : 0.0f);
+        for (int32 i = 0; i < pieces; ++i) {
             const uint32 h = particle_spell_hash(cast->hash, i + 1000);
             const f64 rounds = (f64) age * (f64) particle_spell_random(h, 1, 1.2f, 1.8f) + (f64) particle_random(h, 2);
             const f32 t = (f32) (rounds - floor(rounds));
@@ -120,9 +129,9 @@ void particle_shape_beam(
             particle_shape_piece(
                 spell,
                 element,
-                { side.x, axis + side.z, 0.3f + growth + length * t },
-                { 0.0f, 0.0f, 1.0f },
-                0.3f * state->size_start * particle_spell_random(h, 4, 0.6f, 1.2f),
+                { side.x, axis + side.z, near_end + length * (is_reversed ? 1.0f - t : t) },
+                { 0.0f, 0.0f, is_reversed ? -1.0f : 1.0f },
+                piece_size * particle_spell_random(h, 4, 0.6f, 1.2f),
                 h,
                 2.0f * age,
                 particle_spell_bell(t, 0.1f, 0.3f) * end
@@ -156,8 +165,8 @@ void particle_shape_beam(
             particle_shape_piece(
                 spell,
                 element,
-                { side.x, axis + side.z, 0.4f + growth + (distance - growth) * t },
-                { 0.0f, 0.0f, 1.0f },
+                { side.x, axis + side.z, 0.4f + growth + (distance - growth) * (is_reversed ? 1.0f - t : t) },
+                { 0.0f, 0.0f, is_reversed ? -1.0f : 1.0f },
                 1.1f * state->size_start / sqrtf(scale),
                 h,
                 2.0f * own,
@@ -173,7 +182,7 @@ void particle_shape_beam(
             0,
             { 0.0f, axis, distance },
             0.0f,
-            { 0.0f, 0.0f, 1.0f },
+            { 0.0f, 0.0f, is_reversed ? -1.0f : 1.0f },
             start + 0.2f,
             cast->hash
         );
@@ -214,6 +223,7 @@ void particle_shape_cone(
 
     // Tangent of half of the angle of the cone
     const f32 width = 0.5f;
+    const bool is_reversed = particle_skill_is_reversed(state);
     const bool is_matter = particle_element_is_matter(element);
     const int32 count = is_matter ? 90 : 260;
     for (int32 i = 0; i < count; ++i) {
@@ -225,7 +235,9 @@ void particle_shape_cone(
         }
 
         const f32 t = age / flight;
-        const f32 way = distance * (1.0f - (1.0f - t) * sqrtf(1.0f - t));
+        // The reversed ones are pulled into the hands of the figure
+        const f32 place = is_reversed ? 1.0f - t : t;
+        const f32 way = distance * (1.0f - (1.0f - place) * sqrtf(1.0f - place));
         const v3_f32 side = vec3_cylindrical(
             OMS_TWO_PI_F32 * particle_random(h, 2),
             width * sqrtf(particle_random(h, 3)),
@@ -239,15 +251,15 @@ void particle_shape_cone(
         const f32 alpha = particle_spell_bell(t, 0.08f, 0.45f);
         if (!is_matter && i % 3 == 0) {
             // Mist between the pieces
-            particle_spell_pen(spell, 0.5f + 0.5f * t, 0.8f);
-            particle_spell_glow(spell, position, 0.1f + 0.5f * t, 0.5f * alpha);
+            particle_spell_pen(spell, 0.5f + 0.5f * place, 0.8f);
+            particle_spell_glow(spell, position, 0.1f + 0.5f * place, 0.5f * alpha);
         } else {
             particle_shape_piece(
                 spell,
                 element,
                 position,
-                direction,
-                state->size_start * (is_matter ? 1.0f : 0.5f + 0.9f * t) * particle_spell_random(h, 4, 0.6f, 1.2f),
+                is_reversed ? v3_f32{ -direction.x, -direction.y, -direction.z } : direction,
+                state->size_start * (is_matter ? 1.0f : 0.5f + 0.9f * place) * particle_spell_random(h, 4, 0.6f, 1.2f),
                 h,
                 1.5f * age,
                 alpha
@@ -497,7 +509,8 @@ void particle_shape_line(
     const ParticleEmitterState* const state = spell->state;
     const int32 count = particle_shape_parts(state);
 
-    // Runs to the target, a thicker line is also higher
+    // Runs to the target or from the target to the figure, a thicker line is also higher
+    const bool is_reversed = particle_skill_is_reversed(state);
     const f32 run = PARTICLE_SHAPE_LINE_TIME / particle_skill_speed(state);
     const f32 wide = spell->size;
     const f32 tall = sqrtf(wide);
@@ -506,8 +519,8 @@ void particle_shape_line(
     particle_spell_pen(spell, 0.6f, (state->flags & PARTICLE_EMITTER_FLAG_GLOW) ? 1.1f : 0.4f);
     particle_spell_segment(
         spell,
-        { 0.0f, PARTICLE_SPELL_GROUND, 0.4f },
-        { 0.0f, PARTICLE_SPELL_GROUND, oms_max(front, 0.5f) },
+        { 0.0f, PARTICLE_SPELL_GROUND, is_reversed ? oms_max(distance - front, 0.4f) : 0.4f },
+        { 0.0f, PARTICLE_SPELL_GROUND, is_reversed ? distance + 0.1f : oms_max(front, 0.5f) },
         0.2f * wide,
         0.7f * fade,
         PARTICLE_SPRITE_STRIP
@@ -515,7 +528,7 @@ void particle_shape_line(
     for (int32 i = 0; i < count; ++i) {
         const uint32 h = particle_spell_hash(cast->hash, i + 60);
         const f32 place = ((f32) i + 1.0f) / (f32) (count + 1);
-        const f32 start = 0.1f + run * place;
+        const f32 start = 0.1f + run * (is_reversed ? 1.0f - place : place);
         particle_shape_eruption(
             spell,
             element,
@@ -540,9 +553,17 @@ void particle_shape_line(
         }
     }
 
-    const f32 end = 0.1f + run;
+    const f32 end = 0.1f + (is_reversed ? 0.0f : run);
     if (cast->age >= end) {
-        particle_shape_hit_add(spell, 0, { 0.0f, 0.3f, distance }, 0.0f, { 0.0f, 0.0f, 1.0f }, end, cast->hash);
+        particle_shape_hit_add(
+            spell,
+            0,
+            { 0.0f, 0.3f, distance },
+            0.0f,
+            { 0.0f, 0.0f, is_reversed ? -1.0f : 1.0f },
+            end,
+            cast->hash
+        );
     }
     if (PARTICLE_SKILL_LOOKS[state->variant].place == PARTICLE_SKILL_PLACE_FORWARD) {
         particle_shape_forward(spell, 0.0f, distance, 0.0f, cast->hash, cast->age, state->life, 0.8f);

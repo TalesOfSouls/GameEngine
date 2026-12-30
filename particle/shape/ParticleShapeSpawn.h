@@ -135,8 +135,11 @@ void particle_shape_forward(
         1.0f
     );
     state->height = length;
+    // A reversed one starts at the target + looks at the figure
+    const bool is_reversed = particle_skill_is_reversed(spell->state);
     particle_shape_part_start(
-        spell, &part, vec3_cylindrical(yaw, start, 0.0f), quat_axis_angle({ 0.0f, 1.0f, 0.0f }, yaw), 1.0f, age
+        spell, &part, vec3_cylindrical(yaw, is_reversed ? start + length : start, 0.0f),
+        quat_axis_angle({ 0.0f, 1.0f, 0.0f }, is_reversed ? yaw + OMS_PI_F32 : yaw), 1.0f, age
     );
     particle_spell_skill_own(&part.spell, false);
     particle_shape_element_end(spell, &part.spell);

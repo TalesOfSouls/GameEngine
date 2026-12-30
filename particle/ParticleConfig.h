@@ -387,6 +387,9 @@ static_assert(PARTICLE_EMITTER_FLAME_LIGHTS_MAX <= PARTICLE_EMITTER_LIGHTS_MAX, 
 #define PARTICLE_SHAPE_FLIGHT_MAX 1.4f
 #define PARTICLE_SHAPE_LINE_TIME 0.9f
 
+// Time the eruptions of a reversed ground beam need from the target to the figure [s]
+#define PARTICLE_SHAPE_GROUND_DRAIN_TIME 0.8f
+
 // Radius of the hit of a projectile relative to its own radius, a large one also has a large impact
 #define PARTICLE_SHAPE_HIT_SIZE 1.5f
 

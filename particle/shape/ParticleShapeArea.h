@@ -339,7 +339,8 @@ void particle_shape_ring_lights(
     }
 
     const int32 count = oms_min(particle_shape_parts(spell->state), PARTICLE_EMITTER_LIGHTS_MAX);
-    const f32 distance = from + (to - from) * particle_spell_ramp(age, 0.0f, flight);
+    const f32 way = particle_spell_ramp(age, 0.0f, flight);
+    const f32 distance = from + (to - from) * (particle_skill_is_reversed(spell->state) ? 1.0f - way : way);
     const f32 strength = 1.2f * (1.0f - particle_spell_ramp(age, flight + 0.1f, flight + 0.9f));
     particle_spell_pen(spell, 0.5f);
     for (int32 i = 0; i < count; ++i) {
@@ -365,7 +366,11 @@ void particle_shape_ring_attacks(
     const bool is_forward = PARTICLE_SKILL_LOOKS[state->variant].place == PARTICLE_SKILL_PLACE_FORWARD && !has_way;
     const f32 orbit = 1.3f + 2.0f * particle_shape_growth(spell);
     const f32 chest = oms_max(PARTICLE_SKILL_CHEST, state->size_start + 0.15f);
-    const f32 gather = 0.7f;
+
+    // The reversed ones come from the end of all directions, there is nothing to gather
+    const bool is_reversed = particle_skill_is_reversed(state);
+    const f32 gather = is_reversed ? PARTICLE_SHAPE_CAST_TIME : 0.7f;
+    const f32 begin = is_reversed ? 0.4f : orbit;
     particle_shape_circle(
         spell,
         {},
@@ -379,13 +384,13 @@ void particle_shape_ring_attacks(
     const f32 age = cast->age - gather;
     const f32 end = oms_max(distance, orbit + 0.5f);
     const f32 flight = particle_shape_flight_time(
-        spell, { 0.0f, chest, orbit }, { 0.0f, oms_max(0.5f, 0.8f * state->size_start), end }
+        spell, { 0.0f, chest, begin }, { 0.0f, oms_max(0.5f, 0.8f * state->size_start), end }
     );
 
     // The lights of the ring replace the ones of its parts
     EmitterLight* const lights = spell->lights;
     if (lights && age >= 0.0f && !has_way) {
-        particle_shape_ring_lights(spell, element, orbit, end, chest, age, flight);
+        particle_shape_ring_lights(spell, element, begin, end, chest, age, flight);
         spell->lights = NULL;
     }
     for (int32 i = 0; i < count; ++i) {
@@ -399,9 +404,9 @@ void particle_shape_ring_attacks(
         // All hits are visible at the same time, therefore they have fewer parts
         lane.copy = 0.28f;
         const f32 yaw = OMS_TWO_PI_F32 * (f32) i / (f32) count;
-        lane.from = vec3_cylindrical(yaw, orbit, chest);
+        lane.from = vec3_cylindrical(yaw, begin, chest);
         lane.to = vec3_cylindrical(yaw, end, oms_max(0.5f, 0.8f * state->size_start));
-        if (age < 0.0f && state->skill.orbit <= 0.0f) {
+        if (age < 0.0f && !is_reversed && state->skill.orbit <= 0.0f) {
             const f32 grow = particle_spell_ramp(cast->age, 0.0f, 0.4f);
             const f32 turn = 2.5f * oms_max(gather - cast->age, 0.0f);
             const v3_f32 position = vec3_cylindrical(

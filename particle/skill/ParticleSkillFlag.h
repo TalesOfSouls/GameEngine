@@ -17,6 +17,9 @@ enum ParticleSkillFlag : byte {
 
     // Every second projectile, attack or jump has the second element, otherwise it is added at every hit
     PARTICLE_SKILL_FLAG_ALTERNATING = 1 << 1,
+
+    // Drain: everything flows from the target to the figure, the target is hit when the flow starts (PARTICLE_SHAPE_REVERSE_BITS)
+    PARTICLE_SKILL_FLAG_REVERSED = 1 << 2,
 };
 
 #endif

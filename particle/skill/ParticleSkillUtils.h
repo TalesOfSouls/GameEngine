@@ -115,6 +115,27 @@ bool particle_skill_is_shape(const ParticleEmitterState* const state, uint32 bit
         && ((bits >> state->skill.shape) & 1U);
 }
 
+// Does the skill flow from the target to the figure?
+FORCE_INLINE
+bool particle_skill_is_reversed(const ParticleEmitterState* const state) NO_EXCEPT
+{
+    return (state->skill.flags & PARTICLE_SKILL_FLAG_REVERSED) && particle_skill_is_shape(state, PARTICLE_SHAPE_REVERSE_BITS);
+}
+
+// Do the projectiles fly back to the figure after the last hit? The reversed ones already end there
+FORCE_INLINE
+bool particle_skill_is_returning(const ParticleEmitterState* const state) NO_EXCEPT
+{
+    return (state->skill.flags & PARTICLE_SKILL_FLAG_RETURNING) && !particle_skill_is_reversed(state);
+}
+
+// Time the projectiles circle around the figure before they fly away, the reversed ones start at the target [s]
+FORCE_INLINE
+f32 particle_skill_orbit(const ParticleEmitterState* const state) NO_EXCEPT
+{
+    return particle_skill_is_reversed(state) ? 0.0f : oms_clamp(state->skill.orbit, 0.0f, PARTICLE_SKILL_ORBIT_MAX);
+}
+
 // Do the projectiles leave the straight way to the target?
 inline
 bool particle_skill_has_way(const ParticleEmitterState* const state) NO_EXCEPT
@@ -124,9 +145,9 @@ bool particle_skill_has_way(const ParticleEmitterState* const state) NO_EXCEPT
         return false;
     }
 
-    return skill->pierce || (skill->flags & PARTICLE_SKILL_FLAG_RETURNING) || skill->homing > 0.0f
+    return skill->pierce || particle_skill_is_returning(state) || skill->homing > 0.0f
         || (particle_skill_is_shape(state, PARTICLE_SHAPE_LANE_BITS)
-            && (skill->bounces || skill->orbit > 0.0f || (skill->path && skill->swing > 0.0f))
+            && (skill->bounces || particle_skill_orbit(state) > 0.0f || (skill->path && skill->swing > 0.0f))
         );
 }
 
@@ -336,9 +357,10 @@ f32 particle_skill_way_delay(const ParticleEmitterState* const state) NO_EXCEPT
         oms_min(length / (speed * factor), legs * PARTICLE_SHAPE_FLIGHT_MAX / oms_min(factor, 1.0f)) + 0.05f * legs,
         usual
     );
-    delay += way * ((skill->flags & PARTICLE_SKILL_FLAG_RETURNING) ? 2.0f : 1.0f) - usual;
-    if (is_flying && skill->orbit > 0.0f) {
-        delay += oms_min(skill->orbit, PARTICLE_SKILL_ORBIT_MAX) + PARTICLE_SHAPE_ORBIT_PAUSE * (f32) parts;
+    delay += way * (particle_skill_is_returning(state) ? 2.0f : 1.0f) - usual;
+    const f32 orbit = particle_skill_orbit(state);
+    if (is_flying && orbit > 0.0f) {
+        delay += orbit + PARTICLE_SHAPE_ORBIT_PAUSE * (f32) parts;
     }
 
     return delay;
