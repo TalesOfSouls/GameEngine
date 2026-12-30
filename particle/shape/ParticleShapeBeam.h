@@ -386,10 +386,10 @@ void particle_shape_wall(
                     width *= 0.6f;
                     sprite = PARTICLE_SPRITE_BONE;
                 } else if (element == PARTICLE_ELEMENT_BLADES) {
-                    particle_spell_pen(spell, 0.3f, 0.55f);
-                    spell->pen_flags = 0;
-                    width *= 0.6f;
-                    sprite = PARTICLE_SPRITE_SWORD;
+                    particle_spell_pen(spell, 0.3f, 0.5f);
+                    particle_spell_arc(spell, tip, vec3_direction(foot, tip), 0.3f * height, fade);
+
+                    continue;
                 } else if (element == PARTICLE_ELEMENT_ARROWS) {
                     particle_spell_pen_lit(spell, 0xB89868);
                     width *= 0.5f;

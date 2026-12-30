@@ -361,8 +361,8 @@ void particle_skill_animate_weapon(ParticleSpell* const spell, const ParticleSpe
         ), grip.z + out.z * sinf(tilt) * 1.05f };
         particle_spell_pen(spell, 0.7f);
         particle_spell_segment(spell, grip, tip, 0.34f, 0.5f * rise * fade, PARTICLE_SPRITE_STRIP);
-        particle_spell_pen_lit(spell, 0xC0C8D4);
-        particle_spell_segment(spell, grip, tip, state->size_start, fade, PARTICLE_SPRITE_SWORD);
+        particle_spell_pen(spell, 0.1f, 0.7f);
+        particle_spell_arc(spell, tip, vec3_direction(grip, tip), 2.3f * state->size_start, fade);
         particle_spell_pen(spell, 0.4f, 1.2f);
         particle_spell_glow(spell, grip, 0.12f, 0.9f * rise * fade);
         particle_spell_ground(

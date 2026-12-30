@@ -55,9 +55,8 @@ void particle_skill_swords(ParticleSpell* const spell, const ParticleSpellPart* 
         const v3_f32 top = { base.x, level + 1.3f, base.z };
         particle_spell_pen(spell, 1.0f, 0.8f);
         particle_spell_segment(spell, top, tip, 0.3f, 0.5f * alpha, PARTICLE_SPRITE_STRIP);
-        particle_spell_pen(spell, 0.2f, 0.6f);
-        spell->pen_flags = 0;
-        particle_spell_segment(spell, top, tip, state->size_start, alpha, PARTICLE_SPRITE_SWORD);
+        particle_spell_pen(spell, 0.1f, 0.7f);
+        particle_spell_arc(spell, tip, { 0.0f, -1.0f, 0.0f }, 3.5f * state->size_start, alpha);
         particle_skill_ring(spell, base, 0.8f, age, 0.4f);
         particle_spell_sparks(spell, { base.x, 0.05f, base.z }, h, 6, 2.6f, age, 0.5f);
     }
@@ -103,16 +102,14 @@ void particle_skill_blade_storm(ParticleSpell* const spell, const ParticleSpellP
         const f32 angle = turn + (f32) i / (f32) count * OMS_TWO_PI_F32;
         const f32 level = state->height * (0.55f + 0.18f * sinf(0.5f * turn + 2.1f * (f32) i));
 
-        // The swords point outwards, the air glows behind them
-        particle_spell_pen(spell, 0.2f, 0.6f);
-        spell->pen_flags = 0;
-        particle_spell_segment(
+        // The cuts fly around the figure, the air glows behind them
+        particle_spell_pen(spell, 0.1f, 0.7f);
+        particle_spell_arc(
             spell,
-            vec3_cylindrical(angle, 0.3f * spell->radius, level),
-            vec3_cylindrical(angle, spell->radius, level),
-            0.10f * spell->radius,
-            alpha,
-            PARTICLE_SPRITE_SWORD
+            vec3_cylindrical(angle, 0.65f * spell->radius, level),
+            vec3_cylindrical(angle + 0.5f * OMS_PI_F32, 1.0f, 0.0f),
+            0.38f * spell->radius,
+            alpha
         );
         v3_f32 points[POINTS];
         for (int32 k = 0; k < POINTS; ++k) {
@@ -377,15 +374,9 @@ void particle_skill_knives(ParticleSpell* const spell, const ParticleSpellPart* 
         const v3_f32 grip = t < 1.0f
             ? vec3_cylindrical(angle, away - 0.42f, level + 0.02f + 0.3f * t)
             : vec3_cylindrical(angle, away - 0.26f, 0.32f);
-        particle_spell_pen(spell, 0.1f, 0.6f);
-        spell->pen_flags = 0;
-        particle_spell_segment(
-            spell,
-            grip,
-            tip,
-            state->size_start,
-            particle_skill_fade(cast, 0.75f),
-            PARTICLE_SPRITE_SWORD
+        particle_spell_pen(spell, 0.1f, 0.7f);
+        particle_spell_arc(
+            spell, tip, vec3_direction(grip, tip), 2.8f * state->size_start, particle_skill_fade(cast, 0.75f)
         );
         if (t < 1.0f) {
             particle_spell_pen(spell, 0.8f);

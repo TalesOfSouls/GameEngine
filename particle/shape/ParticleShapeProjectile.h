@@ -585,16 +585,14 @@ void particle_shape_eruption(
                 foot.y + length,
                 foot.z + 0.35f * length * base.z / radius
             };
+            const f32 alpha = oms_min(4.0f * up, 1.0f);
             if (element == PARTICLE_ELEMENT_BLADES) {
-                particle_spell_pen(spell, 0.3f, 0.55f);
-                spell->pen_flags = 0;
+                particle_spell_pen(spell, 0.3f, 0.5f);
+                particle_spell_arc(spell, top, vec3_direction(foot, top), 0.4f * length, alpha);
             } else {
                 particle_spell_pen_lit(spell, 0xB89868);
+                particle_spell_segment(spell, foot, top, 0.09f, alpha, PARTICLE_SPRITE_SPIKE);
             }
-            particle_spell_segment(
-                spell, foot, top, element == PARTICLE_ELEMENT_BLADES ? 0.17f : 0.09f, oms_min(4.0f * up, 1.0f),
-                element == PARTICLE_ELEMENT_BLADES ? PARTICLE_SPRITE_SWORD : PARTICLE_SPRITE_SPIKE
-            );
         }
         particle_skill_ring(spell, position, 1.2f * radius, age, 0.45f);
         particle_spell_sparks(spell, { position.x, position.y + 0.1f, position.z }, hash, count, 3.0f, age, 0.5f);

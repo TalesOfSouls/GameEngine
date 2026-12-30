@@ -67,9 +67,10 @@ enum ParticleSprite : uint32 {
     PARTICLE_SPRITE_LETTER,
 
     // Along a line like the spike: round rope or root, two links of a chain, things with their top at the end of the line
+    // Arc = crescent of a cut without a weapon (particle_spell_arc)
     PARTICLE_SPRITE_ROPE,
     PARTICLE_SPRITE_CHAIN,
-    PARTICLE_SPRITE_SWORD,
+    PARTICLE_SPRITE_ARC,
     PARTICLE_SPRITE_HAMMER,
     PARTICLE_SPRITE_BONE,
     PARTICLE_SPRITE_HAND,

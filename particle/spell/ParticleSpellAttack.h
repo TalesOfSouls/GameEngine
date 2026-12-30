@@ -529,16 +529,8 @@ void particle_spell_arrow_rain(ParticleSpell* const spell) NO_EXCEPT
             particle_spell_pen_lit(spell, 0xD8C8A0);
         }
         if (state->variant == PARTICLE_RAIN_SWORDS) {
-            particle_spell_pen(spell, 0.3f, 0.5f);
-            spell->pen_flags = 0;
-            particle_spell_segment(
-                spell,
-                { end.x, end.y + 0.5f, end.z - 0.15f },
-                tip,
-                0.17f,
-                alpha,
-                PARTICLE_SPRITE_SWORD
-            );
+            particle_spell_pen(spell, 0.1f, 0.7f);
+            particle_spell_arc(spell, tip, DIRECTION, 0.35f, alpha);
         } else {
             particle_spell_segment(
                 spell,

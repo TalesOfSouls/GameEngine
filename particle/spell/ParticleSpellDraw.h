@@ -314,6 +314,30 @@ void particle_spell_segment(
     );
 }
 
+// Length of the visible part of an arc relative to its radius
+// WARNING: Same value as in particle.fs
+#define PARTICLE_ARC_LENGTH 1.18f
+
+/**
+ * Adds the arc of a cut, it always consists of light
+ *
+ * @param ParticleSpell*    spell       Spell
+ * @param v3_f32            front       Front of the arc relative to the emitter [world units]
+ * @param v3_f32            direction   Direction of the cut, normalized
+ * @param f32               radius      [world units]
+ * @param f32               alpha       0.0 - 1.0
+ *
+ * @return void
+ */
+inline
+void particle_spell_arc(ParticleSpell* const spell, v3_f32 front, v3_f32 direction, f32 radius, f32 alpha) NO_EXCEPT
+{
+    spell->pen_flags = PARTICLE_FLAG_ADDITIVE;
+    particle_spell_segment(
+        spell, vec3_fma(front, direction, -PARTICLE_ARC_LENGTH * radius), front, radius, alpha, PARTICLE_SPRITE_ARC
+    );
+}
+
 /**
  * Adds a shape that is turned to the camera
  *

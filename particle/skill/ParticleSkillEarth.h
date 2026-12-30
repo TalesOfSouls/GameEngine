@@ -605,14 +605,18 @@ void particle_skill_ravager(ParticleSpell* const spell, const ParticleSpellPart*
     const v3_f32 center = { 0.0f, level, 0.0f };
     const int32 count = oms_clamp(particle_spell_amount(spell), 2, 8);
 
-    // A star of blades turns so fast that it leaves a disc of light
+    // The cuts turn so fast that they leave a disc of light
     const f32 spin = 13.0f * cast->age;
     for (int32 i = 0; i < count; ++i) {
         const f32 angle = spin + (f32) i / (f32) count * OMS_TWO_PI_F32;
-        const v3_f32 grip = vec3_cylindrical(angle, 0.12f * spell->radius, level);
-        const v3_f32 tip = vec3_cylindrical(angle, spell->radius, level);
-        particle_spell_pen_lit(spell, 0xC8D0DC);
-        particle_spell_segment(spell, grip, tip, state->size_start, fade, PARTICLE_SPRITE_SWORD);
+        particle_spell_pen(spell, 0.1f, 0.7f);
+        particle_spell_arc(
+            spell,
+            vec3_cylindrical(angle, 0.65f * spell->radius, level),
+            vec3_cylindrical(angle + 0.5f * OMS_PI_F32, 1.0f, 0.0f),
+            2.5f * state->size_start,
+            fade
+        );
         for (int32 k = 1; k < 7; ++k) {
             const f32 a = angle - 0.09f * (f32) k;
             particle_spell_pen(spell, (f32) k / 6.0f);

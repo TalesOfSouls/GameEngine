@@ -279,11 +279,11 @@ void particle_shape_shield(ParticleSpell* const spell, const ParticleSpellPart* 
                 height + 0.06f * particle_wave(spell->time, 0.8f, particle_random(h, 1))
             );
 
-            // Blades + spikes point to the attackers, the wind blows around the figure
+            // Spikes point to the attackers, the wind + the cuts move around the figure
             v3_f32 direction = vec3_cylindrical(yaw, 0.94f, 0.34f);
-            if (element == PARTICLE_ELEMENT_WIND) {
+            if (element == PARTICLE_ELEMENT_WIND || element == PARTICLE_ELEMENT_BLADES) {
                 direction = vec3_cylindrical(yaw + 0.5f * OMS_PI_F32, 1.0f, 0.0f);
-            } else if (element == PARTICLE_ELEMENT_BLADES || element == PARTICLE_ELEMENT_BONE) {
+            } else if (element == PARTICLE_ELEMENT_BONE) {
                 direction = { 0.0f, 1.0f, 0.0f };
             }
             particle_shape_piece(spell, element, position, direction, size, h, 0.3f * cast->age, fade * open);

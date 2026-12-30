@@ -404,12 +404,8 @@ void particle_shape_piece(
                 );
             } break;
         case PARTICLE_ELEMENT_BLADES: {
-                particle_spell_pen(spell, 0.3f, 0.55f);
-                spell->pen_flags = 0;
-                particle_spell_segment(
-                    spell, vec3_fma(position, direction, -2.8f * size), vec3_fma(position, direction, 2.8f * size),
-                    size, alpha, PARTICLE_SPRITE_SWORD
-                );
+                particle_spell_pen(spell, 0.3f, 0.5f);
+                particle_spell_arc(spell, vec3_fma(position, direction, 1.1f * size), direction, 1.8f * size, alpha);
             } break;
         default: {
                 // Drops of poison, water + blood

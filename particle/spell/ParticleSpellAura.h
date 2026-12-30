@@ -208,17 +208,9 @@ void particle_spell_orbit(ParticleSpell* const spell) NO_EXCEPT
                             particle_spell_sprite(spell, point, 1.6f * size, 0.0f, 1.0f, PARTICLE_SPRITE_SKULL);
                         } break;
                     case PARTICLE_ORBIT_SWORDS: {
-                            // They point downwards
-                            particle_spell_pen(spell, 0.2f, 0.6f);
-                            spell->pen_flags = 0;
-                            particle_spell_segment(
-                                spell,
-                                { point.x, point.y + 0.45f, point.z },
-                                { point.x, point.y - 0.45f, point.z },
-                                0.13f,
-                                1.0f,
-                                PARTICLE_SPRITE_SWORD
-                            );
+                            const v3_f32 forward = { length * way.x, 0.0f, length * way.z };
+                            particle_spell_pen(spell, 0.1f, 0.7f);
+                            particle_spell_arc(spell, vec3_fma(point, forward, 0.2f), forward, 0.35f, 1.0f);
                         } break;
                     case PARTICLE_ORBIT_BONES: {
                             f32 sin_a;
