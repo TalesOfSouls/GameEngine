@@ -74,6 +74,7 @@ uint32 crc32_software_u8_table_update(uint32 crc, const uint8* data, size_t leng
     return crc;
 }
 
+// @todo remove, this function is useless and should be in-place
 CONSTEXPR inline
 uint32 crc32_software_u8_table(const uint8* data, uint32 length) NO_EXCEPT
 {
@@ -198,6 +199,7 @@ uint32 crc32_hash(const byte* data, uint32 length) NO_EXCEPT
 // WARNING: The intrin versions use the hardware CRC32 instruction which implements
 // CRC-32C (Castagnoli, polynomial 0x1EDC6F41) and NOT the CRC-32 (0xEDB88320) of the
 // software versions. They are not interchangeable.
+// @bug fix
 inline
 uint32 crc32_intrin_u8(const byte* data, size_t length) NO_EXCEPT
 {

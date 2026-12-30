@@ -122,6 +122,7 @@
 #include "tests/object/ObjectFarTest.cpp"
 #include "tests/physics/HitboxTest.cpp"
 #include "tests/physics/ChainTest.cpp"
+#include "tests/environment/WeatherTest.cpp"
 #include "tests/animation/SlotAnimatorTest.cpp"
 
 #if TEST_SYSTEMS
@@ -252,6 +253,7 @@ int main() {
     ObjectFarTest();
     PhysicsHitboxTest();
     PhysicsChainTest();
+    EnvironmentWeatherTest();
     SlotAnimatorTest();
 
     #if TEST_SYSTEMS

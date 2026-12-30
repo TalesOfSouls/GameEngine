@@ -177,6 +177,25 @@ struct Weather {
     uint32 rng;
 };
 
+// Side of a quadrant [world units]
+#define WEATHER_QUADRANT_SIZE 10.0f
+
+// Weather of one quadrant of the map
+struct WeatherQuadrant {
+    // Wind incl. gusts [world units/s]
+    f32 wind_x;
+    f32 wind_z;
+
+    // Current strength of the effects (0..1), index = WeatherType
+    f32 strength[WEATHER_TYPE_SIZE];
+
+    // How likely an effect starts (0..1), index = WeatherType
+    f32 probability[WEATHER_TYPE_SIZE];
+
+    // How strong the wind waves of the liquid are (0..1), without wind there is only a small swell = 0
+    f32 wave_strength;
+};
+
 /**
  * Weather data of a frame for the render thread (part of RenderFrame::data)
  * v[] is uploaded as "uniform vec4 weather[WEATHER_RENDER_VEC4]" to sky.fs + weather.vs
@@ -814,6 +833,47 @@ void weather_render_data(const Weather* const weather, WeatherRenderData* const 
     out->waterspout_count = weather->waterspout.active ? WEATHER_WATERSPOUT_PARTICLES : 0;
     out->dust_count = (int32) (c[WEATHER_DUST_STORM] * WEATHER_DUST_PARTICLES);
     out->bolt_segments = weather->bolt_seed >= 0.0f ? WEATHER_BOLT_SEGMENTS : 0;
+}
+
+
+/**
+ * Weather of a quadrant
+ *
+ * The weather is the same everywhere except of the tornado + waterspout, they are only in the quadrant of their base.
+ * It is only changed by the settings, nothing starts on its own -> all probabilities are 0.
+ *
+ * @param const Weather*    weather     Weather state
+ * @param f32               x           Min. corner of the quadrant [world units]
+ * @param f32               z           Min. corner of the quadrant [world units]
+ * @param int32             liquid      VoxelLiquidKind of the quadrant
+ * @param WeatherQuadrant*  out         Output
+ *
+ * @return void
+ */
+inline
+void weather_quadrant(
+    const Weather* const __restrict weather, f32 x, f32 z, int32 liquid, WeatherQuadrant* const __restrict out
+) NO_EXCEPT
+{
+    ZERO_PTR(out);
+    out->wind_x = weather->wind_x;
+    out->wind_z = weather->wind_z;
+    memcpy(out->strength, weather->current, sizeof(out->strength));
+
+    const WeatherFunnel* const funnels[] = { &weather->tornado, &weather->waterspout };
+    const WeatherType types[] = { WEATHER_TORNADO, WEATHER_WATERSPOUT };
+    for (int32 i = 0; i < (int32) ARRAY_COUNT(funnels); ++i) {
+        const WeatherFunnel* const funnel = funnels[i];
+        if (!funnel->active
+            || funnel->x < x || funnel->x >= x + WEATHER_QUADRANT_SIZE
+            || funnel->z < z || funnel->z >= z + WEATHER_QUADRANT_SIZE
+        ) {
+            out->strength[types[i]] = 0.0f;
+        }
+    }
+
+    const f32 speed = sqrtf(out->wind_x * out->wind_x + out->wind_z * out->wind_z);
+    out->wave_strength = VOXEL_LIQUID_WAVES[liquid] * oms_min(speed / WEATHER_WIND_SPEED_MAX, 1.0f);
 }
 
 #endif

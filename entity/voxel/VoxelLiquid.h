@@ -121,6 +121,12 @@ static CONSTEXPR VoxelLiquidInfo VOXEL_LIQUIDS[VOXEL_LIQUID_KIND_COUNT] = {
     {VOXEL_QUICKSILVER, 11, 5, 0, 0, {0.60f, 4.0f, -0.35f, 2.0f, 1.2f, 1.0f, 0.0f}},
 };
 
+// How strong the wind waves are (1 = water), index = VoxelLiquidKind
+// WARNING: Same values as LIQUID_WAVES of the water shaders
+static CONSTEXPR f32 VOXEL_LIQUID_WAVES[VOXEL_LIQUID_KIND_COUNT] = {
+    0.0f, 1.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.04f, 0.12f, 0.0f, 0.06f, 0.4f, 0.35f, 0.6f, 0.5f
+};
+
 // Max. depth of a liquid in voxels (12 bit)
 #define VOXEL_LIQUID_DEPTH_MAX 4095
 
