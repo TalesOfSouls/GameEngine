@@ -1504,24 +1504,19 @@ uint64 directory_last_modified(const char* path, int32 max_depth = 8) NO_EXCEPT
     return newest;
 }
 
-void iterate_directory(
-    const char* __restrict base_path,
-    const char* __restrict file_ending,
-    void (*handler)(const char *, void *),
-    ...
+// Recursive part of iterate_directory(), args is never read directly -> it can be copied for every file
+static
+void iterate_directory_args(
+    const char* __restrict base_path, const char* __restrict file_ending,
+    void (*handler)(const char *, va_list), va_list args
 ) NO_EXCEPT
 {
-    va_list args;
-    va_start(args, handler);
-
     WIN32_FIND_DATAW find_file_data;
     char search_path[PATH_MAX_LENGTH];
     sprintf_fast(search_path, (int32) sizeof(search_path), "%s/*", base_path);
 
     HANDLE hFind = FindFirstFileWrapper(search_path, &find_file_data);
     if (hFind == INVALID_HANDLE_VALUE) {
-        va_end(args);
-        ASSERT_THROW();
 
         return;
     }
@@ -1544,14 +1539,39 @@ void iterate_directory(
         wchar_to_char(full_path + full_length, find_file_data.cFileName, PATH_MAX_LENGTH - full_length - 1);
 
         if (find_file_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            iterate_directory(full_path, file_ending, handler, args);
+            iterate_directory_args(full_path, file_ending, handler, args);
         } else if (str_ends_with(full_path, file_ending)) {
-            handler(full_path, args);
+            // The handler consumes the arguments
+            va_list handler_args;
+            va_copy(handler_args, args);
+            handler(full_path, handler_args);
+            va_end(handler_args);
         }
     } while (FindNextFileW(hFind, &find_file_data) != 0);
 
     FindClose(hFind);
+}
 
+/**
+ * Calls a handler for every file of a directory incl. its sub directories (same as platform/linux/FileUtils.cpp)
+ *
+ * @param const char*   base_path   Directory
+ * @param const char*   file_ending Ending of the files
+ * @param void*         handler     Called with the path + the additional arguments (every call gets all of them)
+ * @param ...                       Additional arguments of the handler
+ *
+ * @return void
+ */
+void iterate_directory(
+    const char* __restrict base_path,
+    const char* __restrict file_ending,
+    void (*handler)(const char *, va_list),
+    ...
+) NO_EXCEPT
+{
+    va_list args;
+    va_start(args, handler);
+    iterate_directory_args(base_path, file_ending, handler, args);
     va_end(args);
 }
 

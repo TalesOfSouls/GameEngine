@@ -44,6 +44,9 @@ enum MapObjectFlag : uint32 {
 
     // MapObject::parent is a voxel of the map (map_object_parent_voxel), otherwise an object id
     MAP_OBJECT_FLAG_PARENT_VOXEL = 1 << 4,
+
+    // The object stays in its rest position: default animation, moving parts + chains of the model
+    MAP_OBJECT_FLAG_NO_ANIMATION = 1 << 5,
 };
 
 // Plain data, can be stored in a file as it is (little endian)

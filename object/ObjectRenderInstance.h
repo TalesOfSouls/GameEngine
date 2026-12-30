@@ -51,6 +51,9 @@ struct ObjectRenderInstance {
     // Cloth: index in the cloths of the app
     uint32 cloth;
 
+    // Rope or chain: index in the ropes of the app
+    uint32 rope;
+
     // Section colors that differ from the model: index in the section colors of the app
     uint32 sections;
 };
@@ -63,5 +66,8 @@ struct ObjectRenderInstance {
 
 // ObjectRenderInstance::cloth of all other objects
 #define OBJECT_CLOTH_NONE 0xFFFFFFFF
+
+// ObjectRenderInstance::rope of all other objects
+#define OBJECT_ROPE_NONE 0xFFFFFFFF
 
 #endif

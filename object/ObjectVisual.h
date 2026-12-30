@@ -24,6 +24,9 @@ enum ObjectVisualFlag : uint32 {
 
     // The object doesn't throw a shadow
     OBJECT_VISUAL_NO_SHADOW = 1 << 3,
+
+    // The default animation, the moving parts + chains of the model stay in their rest position
+    OBJECT_VISUAL_NO_ANIMATION = 1 << 4,
 };
 
 struct ObjectVisual {

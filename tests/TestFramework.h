@@ -8,6 +8,7 @@
 #define COMS_TEST_FRAMEWORK_H
 
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 #include <inttypes.h>
 #include "../stdlib/Types.h"

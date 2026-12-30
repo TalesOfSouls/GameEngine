@@ -314,6 +314,52 @@ static void test_file_utils_path_to_absolute() {
     TEST_TRUE(path[0] == '\0');
 }
 
+// Two arguments: the second one is only correct if every call starts with the first one
+static void file_test_iterate_handler(const char* path, va_list args) {
+    int32* const count = va_arg(args, int32*);
+    int32* const nested_count = va_arg(args, int32*);
+
+    ++(*count);
+    *nested_count += str_contains(path, "/sub/") ? 1 : 0;
+}
+
+static void test_file_utils_iterate_directory() {
+    TEST_TRUE(directory_tree_create("./iterate_test/sub/sub"));
+
+    const char* const files[] = {
+        "./iterate_test/a.itest", "./iterate_test/b.itest", "./iterate_test/other.txt",
+        "./iterate_test/sub/c.itest", "./iterate_test/sub/d.itest", "./iterate_test/sub/sub/e.itest"
+    };
+    const FileBody body = { 1, (byte *) "x" };
+    for (const char* const file : files) {
+        TEST_TRUE(file_write(file, &body));
+    }
+
+    int32 count = 0;
+    int32 nested_count = 0;
+    iterate_directory("./iterate_test", ".itest", file_test_iterate_handler, &count, &nested_count);
+    TEST_EQUALS(count, 5);
+    TEST_EQUALS(nested_count, 3);
+
+    // Missing directory
+    iterate_directory("./iterate_test_missing", ".itest", file_test_iterate_handler, &count, &nested_count);
+    TEST_EQUALS(count, 5);
+
+    for (const char* const file : files) {
+        file_delete(file);
+    }
+    for (const char* const directory : { "./iterate_test/sub/sub", "./iterate_test/sub", "./iterate_test" }) {
+        // "./" is the working directory on Windows + the directory of the executable on Linux
+        #if _WIN32
+            TEST_TRUE(RemoveDirectoryA(directory));
+        #else
+            char path[PATH_MAX_LENGTH];
+            relative_to_absolute(directory, path);
+            TEST_TRUE(rmdir(path) == 0);
+        #endif
+    }
+}
+
 #ifdef UBER_TEST
     #ifdef main
         #undef main
@@ -331,6 +377,7 @@ int main() {
     TEST_RUN(test_file_utils_write_read);
     TEST_RUN(test_file_utils_copy_move_delete);
     TEST_RUN(test_file_utils_utf8_paths);
+    TEST_RUN(test_file_utils_iterate_directory);
 
     TEST_FINALIZE();
 

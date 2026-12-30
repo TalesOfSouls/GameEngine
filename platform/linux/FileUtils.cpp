@@ -85,21 +85,23 @@ void file_mmf_close(MMFHandle fh) {
 /**
  * Path of the executable (same as platform/win32/FileUtils.cpp)
  *
+ * @param const char** path Output: cached path (valid for the lifetime of the program)
+ *
  * @return int32 Length of the path, 0 on failure
  */
 inline
-int32 self_file_path(char* path) NO_EXCEPT
+int32 self_file_path(const char** path) NO_EXCEPT
 {
     static char spath[PATH_MAX_LENGTH];
     static int32 spath_length = 0;
+
+    *path = spath;
 
     if (!spath_length) {
         #if __ANDROID__
             // The process is the java vm (app_process) -> virtual executable in the internal storage of the app
             // All "./" paths are relative to the internal storage (the assets are extracted to it)
             if (!_android.files_dir_length || !_android.self_name.length) {
-                path[0] = '\0';
-
                 return 0;
             }
 
@@ -112,8 +114,6 @@ int32 self_file_path(char* path) NO_EXCEPT
         // readlink doesn't null terminate
         const ssize_t length = readlink("/proc/self/exe", spath, PATH_MAX_LENGTH - 1);
         if (length <= 0) {
-            path[0] = '\0';
-
             return 0;
         }
 
@@ -121,6 +121,15 @@ int32 self_file_path(char* path) NO_EXCEPT
         spath_length = (int32) length;
         #endif
     }
+
+    return spath_length;
+}
+
+inline
+int32 self_file_path(char* path) NO_EXCEPT
+{
+    const char* spath;
+    const int32 spath_length = self_file_path(&spath);
 
     // +1 for '\0'
     memcpy(path, spath, spath_length + 1);
@@ -543,10 +552,12 @@ void file_close_handle(FileHandle fp)
     close(fp);
 }
 
-void iterate_directory(const char* __restrict base_path, const char* __restrict file_ending, void (*handler)(const char *, va_list), ...) {
-    va_list args;
-    va_start(args, handler);
-
+// Recursive part of iterate_directory(), args is never read directly -> it can be copied for every file
+static
+void iterate_directory_args(
+    const char* __restrict base_path, const char* __restrict file_ending,
+    void (*handler)(const char *, va_list), va_list args
+) {
     char full_base_path[PATH_MAX_LENGTH];
     relative_to_absolute(base_path, full_base_path);
 
@@ -582,14 +593,33 @@ void iterate_directory(const char* __restrict base_path, const char* __restrict 
         }
 
         if (S_ISDIR(statbuf.st_mode)) {
-            iterate_directory(full_path, file_ending, handler, args);
+            iterate_directory_args(full_path, file_ending, handler, args);
         } else if (str_ends_with(full_path, file_ending)) {
-            handler(full_path, args);
+            // The handler consumes the arguments
+            va_list handler_args;
+            va_copy(handler_args, args);
+            handler(full_path, handler_args);
+            va_end(handler_args);
         }
     }
 
     closedir(dir);
+}
 
+/**
+ * Calls a handler for every file of a directory incl. its sub directories
+ *
+ * @param const char*   base_path   Directory
+ * @param const char*   file_ending Ending of the files
+ * @param void*         handler     Called with the path + the additional arguments (every call gets all of them)
+ * @param ...                       Additional arguments of the handler
+ *
+ * @return void
+ */
+void iterate_directory(const char* __restrict base_path, const char* __restrict file_ending, void (*handler)(const char *, va_list), ...) {
+    va_list args;
+    va_start(args, handler);
+    iterate_directory_args(base_path, file_ending, handler, args);
     va_end(args);
 }
 
